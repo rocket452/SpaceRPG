@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Low-poly ship options</title>
-<meta name="claude:search" content="A 3D viewer for nine original low-poly spaceship designs for a space combat game, in flat-shaded 1990s polygon style. Three strike ships, three heavy ships and three support ships. Turn a ship by dragging, switch between a daylight showroom and the game's own camera and lights, pick one per role and copy the picks. Also: ship gallery, spaceship model picker.">
+<meta name="claude:search" content="A 3D viewer for eighteen original low-poly spaceship designs for a space combat game, in flat-shaded polygon style. Each role (strike, heavy, support) has three starship designs with saucers and engine pods and three arcade designs. Turn a ship by dragging, switch between a daylight showroom and the game's own camera and lights, pick one per role and copy the picks. Also: ship gallery, spaceship model picker.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@400;500;600&family=Saira+Semi+Condensed:wght@700;800&display=swap">
 <style>
@@ -32,6 +32,7 @@ h1{font-size:clamp(26px,3.4vw,38px);font-weight:800}
 .row h2{font-size:26px;font-weight:800}
 .row p{margin:4px 0 16px}
 .strike{background:#ffd8c7}.heavy{background:#cddfff}.support{background:#c9f2df}
+.set{font-size:19px;font-weight:700;margin:22px 0 10px}
 .ships{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 .ship{background:#fff;border-radius:8px;overflow:hidden;display:flex;flex-direction:column}
 .ship .see{background:none;padding:0;text-align:start;display:block;width:100%}
@@ -57,9 +58,9 @@ footer button{background:#fff;color:var(--ink);padding:0 20px;border-radius:6px}
   </div>
   <div class="card" aria-live="polite"><h2 id="name">Loading ships…</h2><p id="pitch">Drag to turn the ship.</p><p id="stats"></p></div>
 </section>
-<section class="row strike"><div><h2>Strike ships</h2><p>Fast damage dealers, sized to replace the Vector Dragoon.</p><div class="ships" id="dps"></div></div></section>
-<section class="row heavy"><div><h2>Heavy ships</h2><p>Tanks, sized to replace the Vanguard Brawler.</p><div class="ships" id="tank"></div></div></section>
-<section class="row support"><div><h2>Support ships</h2><p>Healers, sized to replace the Sanctuary Support.</p><div class="ships" id="support"></div></div></section>
+<section class="row strike"><div><h2>Strike ships</h2><p>Fast damage dealers, sized to replace the Vector Dragoon.</p><div id="dps"></div></div></section>
+<section class="row heavy"><div><h2>Heavy ships</h2><p>Tanks, sized to replace the Vanguard Brawler.</p><div id="tank"></div></div></section>
+<section class="row support"><div><h2>Support ships</h2><p>Healers, sized to replace the Sanctuary Support.</p><div id="support"></div></div></section>
 <footer><div><span id="picks">Pick one ship per role, then copy your picks into the chat.</span><button id="copy">Copy picks</button></div></footer>
 
 <script type="module">
@@ -112,8 +113,8 @@ const thumbs = {};
 let picks = {}; try { picks = JSON.parse(localStorage.getItem('ship-picks')) || {}; } catch {}
 let current, view = 'day', yaw = .62, pitch = .2, drag = null, touched = 0;
 for (const role of ['dps', 'tank', 'support']) {
-  $(role).innerHTML = SHIPS.filter(s => s.role === role).map(s =>
-    `<article class="ship" id="ship-${s.id}"><button class="see" data-see="${s.id}"><img alt="${s.name}, seen from the front and above" src="${thumbs[s.id]}"><h3>${s.name}</h3></button><button class="pick" data-pick="${s.id}">Pick</button></article>`).join('');
+  $(role).innerHTML = [['starship', 'Starship style'], ['arcade', 'Arcade style']].map(([series, title]) => `<h3 class="set">${title}</h3><div class="ships">` + SHIPS.filter(s => s.role === role && s.series === series).map(s =>
+    `<article class="ship" id="ship-${s.id}"><button class="see" data-see="${s.id}"><img alt="${s.name}, seen from the front and above" src="${thumbs[s.id]}"><h3>${s.name}</h3></button><button class="pick" data-pick="${s.id}">Pick</button></article>`).join('') + '</div>').join('');
 }
 const shipName = id => SHIPS.find(s => s.id === id)?.name;
 function showPicks() {
@@ -174,7 +175,7 @@ renderer.setAnimationLoop(now => {
   camera.position.y = Math.max(camera.position.y, -11); camera.lookAt(0, .3, 0);
   renderer.render(view === 'day' ? day : night, camera);
 });
-show('kestrel'); showPicks();
+show('paragon'); showPicks();
 }
 </script>
 </body>

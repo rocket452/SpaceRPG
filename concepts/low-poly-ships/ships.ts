@@ -1,158 +1,6 @@
-/**
- * Original low-poly ship concepts. Nothing in the game uses these yet.
- *
- * Conventions match the game: nose along +Z, up +Y, one unit is one world unit.
- * Each ship is two meshes: `hull` (one flat-shaded material, colour per face) and `glow` (unlit).
- * Glow stays unlit because ThreeCanvas resets the emissive value of every MeshStandardMaterial each frame.
- */
-import * as THREE from 'three';
-
-type V = [number, number, number];
-type Role = 'dps' | 'tank' | 'support';
-
-export interface ShipConcept {
-  id: string;
-  name: string;
-  role: Role;
-  /** Model type whose shield and hull radius this concept is sized for. */
-  modelType: 'interceptor' | 'dreadnought' | 'support';
-  pitch: string;
-  colours: number[];
-  build: () => THREE.Group;
-}
-
-const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const add = (a: V, b: V, s = 1): V => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
-const mix = (a: V, b: V, t: number): V => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const unit = (a: V): V => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
-const mean = (p: V[]): V => p.reduce<V>((s, q) => add(s, q, 1 / p.length), [0, 0, 0]);
-
-/** Six-sided hull slice, listed clockwise from the top-left when seen from the nose. */
-const slice = (z: number, w: number, top: number, bottom: number, flatTop = 0.5, flatBottom = 0.5, mid = 0, x = 0): V[] => [
-  [x - w * flatTop, top, z], [x + w * flatTop, top, z], [x + w, mid, z],
-  [x + w * flatBottom, bottom, z], [x - w * flatBottom, bottom, z], [x - w, mid, z],
-];
-/** Regular polygon slice around the Z axis. */
-const ngon = (z: number, r: number, n = 6, x = 0, y = 0, turn = 0): V[] =>
-  Array.from({ length: n }, (_, i) => {
-    const a = turn + (i / n) * Math.PI * 2;
-    return [x + Math.cos(a) * r, y + Math.sin(a) * r, z] as V;
-  });
-
-class Kit {
-  private hull = { pos: [] as number[], col: [] as number[] };
-  readonly glow = { pos: [] as number[], col: [] as number[] };
-  private colour = new THREE.Color();
-  /** While true, every face is also added mirrored across the ship's centre line. */
-  mirror = false;
-
-  /** Convex face, wound so that it faces away from `inside`. */
-  face(points: V[], colour: number, inside: V, target = this.hull) {
-    const put = (pts: V[], centre: V) => {
-      for (let i = 1; i < pts.length - 1; i++) {
-        const [a, b, c] = [pts[0], pts[i], pts[i + 1]];
-        const n = cross(sub(b, a), sub(c, a));
-        if (Math.hypot(...n) < 1e-5) continue;
-        const out = dot(n, sub(mean([a, b, c]), centre)) >= 0;
-        for (const p of out ? [a, b, c] : [a, c, b]) target.pos.push(...p);
-        this.colour.setHex(colour);
-        for (let k = 0; k < 3; k++) target.col.push(this.colour.r, this.colour.g, this.colour.b);
-      }
-    };
-    put(points, inside);
-    if (this.mirror) {
-      const flip = (p: V): V => [-p[0], p[1], p[2]];
-      put(points.map(flip), flip(inside));
-    }
-  }
-
-  /** Skin between slices. `paint(segment, side)` picks the colour, -1 and -2 are the front and back caps. */
-  loft(slices: V[][], paint: (segment: number, side: number) => number, target = this.hull) {
-    const n = slices[0].length;
-    for (let s = 0; s < slices.length - 1; s++) {
-      const [a, b] = [slices[s], slices[s + 1]];
-      const inside = mean([...a, ...b]);
-      for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n;
-        this.face([a[i], a[j], b[j], b[i]], paint(s, i), inside, target);
-      }
-    }
-    this.face(slices[0], paint(0, -1), mean(slices[1]), target);
-    this.face(slices[slices.length - 1], paint(slices.length - 2, -2), mean(slices[slices.length - 2]), target);
-  }
-
-  /** Six-sided hull painted by side: top, upper flank, lower flank, bottom. */
-  body(slices: V[][], [top, upper, lower, bottom]: number[], swap: Record<string, number> = {}) {
-    const bySide = [top, upper, lower, bottom, lower, upper];
-    this.loft(slices, (s, i) => swap[`${s}:${i}`] ?? swap[`${s}`] ?? (i < 0 ? lower : bySide[i]));
-  }
-
-  /** Gem-cut plate: an outline with a raised middle on both sides. Used for wings, fins and armour. */
-  plate(outline: V[], thickness: number, light: number, dark: number, under = dark) {
-    const c = mean(outline);
-    let n: V = [0, 0, 0];
-    outline.forEach((p, i) => { n = add(n, cross(sub(p, c), sub(outline[(i + 1) % outline.length], c))); });
-    n = unit(n);
-    if (n[1] < 0) n = [-n[0], -n[1], -n[2]];
-    for (const [side, first, second] of [[1, light, dark], [-1, under, dark]] as const) {
-      const apex = add(c, n, side * thickness);
-      outline.forEach((p, i) =>
-        this.face([p, outline[(i + 1) % outline.length], apex], i % 2 ? second : first, add(c, n, -side * thickness)));
-    }
-  }
-
-  /** Straight prism between two points, tapering from r0 to r1. */
-  bar(from: V, to: V, r0: number, r1: number, colour: number, n = 4, target = this.hull) {
-    const d = unit(sub(to, from));
-    const u = unit(cross(d, Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]));
-    const w = cross(d, u);
-    const ring = (c: V, r: number) => Array.from({ length: n }, (_, i) => {
-      const a = ((i + 0.5) / n) * Math.PI * 2;
-      return add(add(c, u, Math.cos(a) * r), w, Math.sin(a) * r);
-    });
-    this.loft([ring(from, r0), ring(to, r1)], () => colour, target);
-  }
-
-  /** Dark nozzle with a bright core and a short faceted flame behind it. */
-  engine(x: number, y: number, z: number, r: number, shell: number, hot: number, core = 0xffffff, n = 6) {
-    this.loft([ngon(z + r * 0.9, r * 0.8, n, x, y), ngon(z, r, n, x, y)], () => shell);
-    this.loft([ngon(z - 0.01, r * 0.78, n, x, y), ngon(z - r * 0.5, r * 0.6, n, x, y), ngon(z - r * 2.1, 0.01, n, x, y)],
-      (s, i) => (s === 0 || i % 2 ? hot : core), this.glow);
-  }
-
-  light(points: V[][], colour: number) { this.loft(points, () => colour, this.glow); }
-  crystal(c: V, rx: number, ry: number, rz: number, light: number, dark: number) {
-    const eq: V[] = [[c[0] + rx, c[1], c[2]], [c[0], c[1], c[2] + rz], [c[0] - rx, c[1], c[2]], [c[0], c[1], c[2] - rz]];
-    for (const s of [1, -1]) {
-      eq.forEach((p, i) => this.face([p, eq[(i + 1) % 4], [c[0], c[1] + ry * s, c[2]]], (i + (s > 0 ? 0 : 1)) % 2 ? dark : light, c, this.glow));
-    }
-  }
-
-  /** Runs `make` with mirroring on. */
-  both(make: () => void) { this.mirror = true; make(); this.mirror = false; }
-
-  finish(name: string, scale = 1): THREE.Group {
-    const mesh = (part: { pos: number[]; col: number[] }, material: THREE.Material, label: string) => {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(part.pos, 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(part.col, 3));
-      g.scale(scale, scale, scale);
-      g.computeVertexNormals(); // no shared vertices, so this gives one normal per face
-      const m = new THREE.Mesh(g, material);
-      m.name = label;
-      return m;
-    };
-    const group = new THREE.Group();
-    group.name = name;
-    group.add(
-      mesh(this.hull, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.05 }), 'hull'),
-      mesh(this.glow, new THREE.MeshBasicMaterial({ vertexColors: true }), 'glow'),
-    );
-    return group;
-  }
-}
+/** Original low-poly ship concepts. Nothing in the game uses these yet. */
+import { Kit, add, cross, ngon, slice, sub, unit, type ShipConcept, type V } from './kit.ts';
+import { STARSHIPS } from './starships.ts';
 
 // ---------------------------------------------------------------- Strike ships
 
@@ -385,23 +233,25 @@ function lotus() {
   return k.finish('lotus');
 }
 
-export const SHIPS: ShipConcept[] = [
-  { id: 'kestrel', name: 'Kestrel', role: 'dps', modelType: 'interceptor', build: kestrel, colours: [0xf4efe2, 0xff5b1f, 0x3a4350],
+const ARCADE: ShipConcept[] = [
+  { id: 'kestrel', name: 'Kestrel', series: 'arcade', role: 'dps', modelType: 'interceptor', build: kestrel, colours: [0xf4efe2, 0xff5b1f, 0x3a4350],
     pitch: 'Fighter with wings swept forward, a gun on each wingtip and two leaning tails.' },
-  { id: 'stingray', name: 'Stingray', role: 'dps', modelType: 'interceptor', build: stingray, colours: [0x37e0cf, 0xffd23f, 0x17324d],
+  { id: 'stingray', name: 'Stingray', series: 'arcade', role: 'dps', modelType: 'interceptor', build: stingray, colours: [0x37e0cf, 0xffd23f, 0x17324d],
     pitch: 'Flat, wide and curved like a ray, with horns at the front and a long tail.' },
-  { id: 'trident', name: 'Trident', role: 'dps', modelType: 'interceptor', build: trident, colours: [0xffcb1f, 0x24262e, 0x39e6ff],
+  { id: 'trident', name: 'Trident', series: 'arcade', role: 'dps', modelType: 'interceptor', build: trident, colours: [0xffcb1f, 0x24262e, 0x39e6ff],
     pitch: 'Racing rocket with three fins and four engines. Reads the same from every angle.' },
-  { id: 'bulwark', name: 'Bulwark', role: 'tank', modelType: 'dreadnought', build: bulwark, colours: [0xc9d3dd, 0xe2322d, 0x2b323d],
+  { id: 'bulwark', name: 'Bulwark', series: 'arcade', role: 'tank', modelType: 'dreadnought', build: bulwark, colours: [0xc9d3dd, 0xe2322d, 0x2b323d],
     pitch: 'Hammerhead gunship with three visible cannons down each side.' },
-  { id: 'ramhorn', name: 'Ramhorn', role: 'tank', modelType: 'dreadnought', build: ramhorn, colours: [0x2f6bff, 0xf3f6fb, 0xffe08a],
+  { id: 'ramhorn', name: 'Ramhorn', series: 'arcade', role: 'tank', modelType: 'dreadnought', build: ramhorn, colours: [0x2f6bff, 0xf3f6fb, 0xffe08a],
     pitch: 'A plough-shaped wedge with curled horns, back plates and two huge engines.' },
-  { id: 'castellan', name: 'Castellan', role: 'tank', modelType: 'dreadnought', build: castellan, colours: [0x3c9a55, 0xf0c24b, 0xf4ecd2],
+  { id: 'castellan', name: 'Castellan', series: 'arcade', role: 'tank', modelType: 'dreadnought', build: castellan, colours: [0x3c9a55, 0xf0c24b, 0xf4ecd2],
     pitch: 'Floating castle: two hulls with battlements and one big cannon between them.' },
-  { id: 'lantern', name: 'Lantern', role: 'support', modelType: 'support', build: lantern, colours: [0xf7faf7, 0x5af0b0, 0x2c3d42],
+  { id: 'lantern', name: 'Lantern', series: 'arcade', role: 'support', modelType: 'support', build: lantern, colours: [0xf7faf7, 0x5af0b0, 0x2c3d42],
     pitch: 'A flat ring around a caged, glowing crystal. Clearly the healer from above.' },
-  { id: 'pelican', name: 'Pelican', role: 'support', modelType: 'support', build: pelican, colours: [0xff7a5e, 0xfff3dd, 0x49e3ff],
+  { id: 'pelican', name: 'Pelican', series: 'arcade', role: 'support', modelType: 'support', build: pelican, colours: [0xff7a5e, 0xfff3dd, 0x49e3ff],
     pitch: 'Chubby rescue ship with a deep belly and a repair dish on each boom.' },
-  { id: 'lotus', name: 'Lotus', role: 'support', modelType: 'support', build: lotus, colours: [0x9068ff, 0xffa8d6, 0xfaf4ff],
+  { id: 'lotus', name: 'Lotus', series: 'arcade', role: 'support', modelType: 'support', build: lotus, colours: [0x9068ff, 0xffa8d6, 0xfaf4ff],
     pitch: 'A flower of armoured petals opens forward around its healing crystal.' },
 ];
+
+export const SHIPS: ShipConcept[] = [...STARSHIPS, ...ARCADE];
