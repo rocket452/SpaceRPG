@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Low-poly ship options</title>
+<meta name="claude:search" content="A 3D viewer for nine original low-poly spaceship designs for a space combat game, in flat-shaded 1990s polygon style. Three strike ships, three heavy ships and three support ships. Turn a ship by dragging, switch between a daylight showroom and the game's own camera and lights, pick one per role and copy the picks. Also: ship gallery, spaceship model picker.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@400;500;600&family=Saira+Semi+Condensed:wght@700;800&display=swap">
+<style>
+:root{color-scheme:light;--ink:#10243a;--paper:#fff;--hot:#e5400b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 Saira,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Saira Semi Condensed",Saira,system-ui,sans-serif;line-height:1.05;margin:0}
+button{font:600 16px/1 Saira,system-ui,sans-serif;color:inherit;border:0;cursor:pointer;min-height:44px}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#stage{position:relative;height:min(68vh,640px);min-height:440px;background:#69bfee;overflow:hidden}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:pan-y}
+#stage canvas:active{cursor:grabbing}
+.top{position:absolute;inset:0 0 auto;padding:20px max(4vw,16px);display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:start;pointer-events:none}
+.top>*{pointer-events:auto}
+h1{font-size:clamp(26px,3.4vw,38px);font-weight:800}
+.seg{display:flex;background:#fff;border-radius:6px;padding:3px}
+.seg button{background:none;padding:0 14px;border-radius:4px;min-height:38px}
+.seg [aria-pressed=true]{background:var(--ink);color:#fff}
+.card{position:absolute;left:max(4vw,16px);bottom:20px;width:min(400px,calc(100% - 32px));background:#fff;border-radius:8px;padding:16px 18px;pointer-events:none}
+.card h2{font-size:32px;font-weight:800}
+.card p{margin:6px 0 0}
+#stats{color:#4a6076;font-size:14px}
+.night h1{color:#fff}
+.row{padding:28px max(4vw,16px)}
+.row>div{max-width:1240px;margin:auto}
+.row h2{font-size:26px;font-weight:800}
+.row p{margin:4px 0 16px}
+.strike{background:#ffd8c7}.heavy{background:#cddfff}.support{background:#c9f2df}
+.ships{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.ship{background:#fff;border-radius:8px;overflow:hidden;display:flex;flex-direction:column}
+.ship .see{background:none;padding:0;text-align:start;display:block;width:100%}
+.ship img{display:block;background:#234566;border-radius:8px 8px 0 0;margin-bottom:12px;width:100%;aspect-ratio:4/3;object-fit:contain}
+.ship h3{font-size:22px;padding:0 14px 10px}
+.ship[data-on]{outline:4px solid var(--ink)}
+.pick{background:#e9eff5;margin:auto 10px 10px;border-radius:6px}
+.pick[aria-pressed=true]{background:var(--hot);color:#fff}
+footer{background:var(--ink);color:#fff;padding:24px max(4vw,16px)}
+footer>div{max-width:1240px;margin:auto;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+footer button{background:#fff;color:var(--ink);padding:0 20px;border-radius:6px}
+@media(max-width:560px){.ships{gap:8px}.ship h3{font-size:17px;padding:0 8px 8px}.pick{margin:auto 6px 6px;font-size:14px}.card{padding:12px 14px}.card h2{font-size:26px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js"}}</script>
+</head>
+<body>
+<section id="stage">
+  <div class="top">
+    <h1>Low-poly ship options</h1>
+    <div class="seg" role="group" aria-label="View">
+      <button id="day" aria-pressed="true">Showroom</button><button id="game" aria-pressed="false">Game view</button>
+    </div>
+  </div>
+  <div class="card" aria-live="polite"><h2 id="name">Loading ships…</h2><p id="pitch">Drag to turn the ship.</p><p id="stats"></p></div>
+</section>
+<section class="row strike"><div><h2>Strike ships</h2><p>Fast damage dealers, sized to replace the Vector Dragoon.</p><div class="ships" id="dps"></div></div></section>
+<section class="row heavy"><div><h2>Heavy ships</h2><p>Tanks, sized to replace the Vanguard Brawler.</p><div class="ships" id="tank"></div></div></section>
+<section class="row support"><div><h2>Support ships</h2><p>Healers, sized to replace the Sanctuary Support.</p><div class="ships" id="support"></div></div></section>
+<footer><div><span id="picks">Pick one ship per role, then copy your picks into the chat.</span><button id="copy">Copy picks</button></div></footer>
+
+<script type="module">
+import * as T from 'three';
+import { SHIPS } from './ships.ts';
+{
+const $ = id => document.getElementById(id);
+const stage = $('stage'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+const models = new Map(SHIPS.map(s => [s.id, s.build()]));
+const triangles = o => { let n = 0; o.traverse(m => { if (m.isMesh) n += m.geometry.attributes.position.count / 3; }); return n; };
+const reach = o => new T.Box3().setFromObject(o).getBoundingSphere(new T.Sphere());
+
+// Daylight set
+const day = new T.Scene();
+day.fog = new T.Fog(0xbfe6f7, 70, 210);
+const sun = new T.DirectionalLight(0xfff4dd, 3.1); sun.position.set(6, 11, 5);
+day.add(sun, new T.HemisphereLight(0xe4f6ff, 0xc79a6b, 1.7));
+const flat = c => new T.MeshLambertMaterial({ color: c, flatShading: true });
+const ground = new T.Mesh(new T.PlaneGeometry(700, 700), flat(0xe9b476)); ground.rotation.x = -Math.PI / 2; ground.position.y = -13; day.add(ground);
+for (let i = 0; i < 34; i++) {
+  const a = i * 2.399, d = 62 + (i * 37) % 80, h = 12 + (i * 13) % 22;
+  const hill = new T.Mesh(new T.ConeGeometry(h * 1.15, h, 4 + i % 3), flat([0xd9824f, 0xc96f4a, 0xb9655a][i % 3]));
+  hill.position.set(Math.cos(a) * d, -13 + h / 2, Math.sin(a) * d); hill.rotation.y = i; day.add(hill);
+}
+const dots = []; for (let x = -100; x <= 100; x += 8) for (let z = -100; z <= 100; z += 8) dots.push(x, -12.9, z);
+day.add(new T.Points(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(dots, 3)), new T.PointsMaterial({ color: 0xfff3dd, size: .5 })));
+
+// The game's own lights and background colour
+const night = new T.Scene(); night.background = new T.Color(0x030712);
+const key = new T.DirectionalLight(0xffffff, 2); key.position.set(100, 150, 100);
+const rim = new T.DirectionalLight(0x38bdf8, .8); rim.position.set(-100, -50, -100);
+night.add(new T.AmbientLight(0x404050, 1.2), key, rim);
+const stars = []; for (let i = 0; i < 700; i++) { const v = new T.Vector3().setFromSphericalCoords(180, Math.acos(1 - (2 * i + 1) / 700), i * 2.4); stars.push(v.x, v.y, v.z); }
+night.add(new T.Points(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(stars, 3)), new T.PointsMaterial({ color: 0xcfe4ff, size: 1.6, sizeAttenuation: false })));
+
+// Small pictures, drawn once with the same renderer
+const thumbs = {};
+{
+  const s = new T.Scene(), c = new T.PerspectiveCamera(28, 4 / 3, .1, 200);
+  const l = sun.clone(); s.add(l, new T.HemisphereLight(0xffffff, 0xb9c4d0, 1.9));
+  renderer.setSize(480, 360, false);
+  for (const ship of SHIPS) {
+    const m = models.get(ship.id), b = reach(m); s.add(m);
+    c.position.set(.72, .62, 1).setLength(b.radius * 3.25).add(b.center); c.lookAt(b.center);
+    renderer.render(s, c); thumbs[ship.id] = renderer.domElement.toDataURL('image/png'); s.remove(m);
+  }
+}
+
+let picks = {}; try { picks = JSON.parse(localStorage.getItem('ship-picks')) || {}; } catch {}
+let current, view = 'day', yaw = .62, pitch = .2, drag = null, touched = 0;
+for (const role of ['dps', 'tank', 'support']) {
+  $(role).innerHTML = SHIPS.filter(s => s.role === role).map(s =>
+    `<article class="ship" id="ship-${s.id}"><button class="see" data-see="${s.id}"><img alt="${s.name}, seen from the front and above" src="${thumbs[s.id]}"><h3>${s.name}</h3></button><button class="pick" data-pick="${s.id}">Pick</button></article>`).join('');
+}
+const shipName = id => SHIPS.find(s => s.id === id)?.name;
+function showPicks() {
+  for (const b of document.querySelectorAll('[data-pick]')) {
+    const s = SHIPS.find(x => x.id === b.dataset.pick), on = picks[s.role] === s.id;
+    b.setAttribute('aria-pressed', on); b.textContent = on ? 'Picked' : 'Pick'; b.setAttribute('aria-label', `${on ? 'Unpick' : 'Pick'} ${s.name}`);
+  }
+  const list = [['dps', 'Strike'], ['tank', 'Heavy'], ['support', 'Support']].filter(([r]) => shipName(picks[r])).map(([r, l]) => `${l}: ${shipName(picks[r])}`);
+  $('picks').textContent = list.length ? list.join(', ') : 'Pick one ship per role, then copy your picks into the chat.';
+  return list.join(', ');
+}
+function show(id) {
+  if (current) current.model.removeFromParent();
+  const ship = SHIPS.find(s => s.id === id), model = models.get(id), b = reach(model.clone());
+  current = { ship, model, radius: b.radius };
+  (view === 'day' ? day : night).add(model);
+  $('name').textContent = ship.name; $('pitch').textContent = ship.pitch;
+  $('stats').textContent = `${triangles(model)} triangles. Drag to turn.`;
+  document.querySelectorAll('.ship').forEach(e => e.toggleAttribute('data-on', e.id === 'ship-' + id));
+}
+function setView(v) {
+  view = v; stage.classList.toggle('night', v === 'game');
+  $('day').setAttribute('aria-pressed', v === 'day'); $('game').setAttribute('aria-pressed', v === 'game');
+  [yaw, pitch] = v === 'day' ? [.62, .2] : [Math.PI, .5]; touched = performance.now();
+  show(current.ship.id);
+}
+document.addEventListener('click', e => {
+  const see = e.target.closest('[data-see]'), pick = e.target.closest('[data-pick]');
+  if (see) { show(see.dataset.see); stage.scrollIntoView({ behavior: still ? 'auto' : 'smooth' }); }
+  if (pick) { const s = SHIPS.find(x => x.id === pick.dataset.pick); if (picks[s.role] === s.id) delete picks[s.role]; else picks[s.role] = s.id;
+    try { localStorage.setItem('ship-picks', JSON.stringify(picks)); } catch {} showPicks(); }
+});
+$('day').onclick = () => setView('day'); $('game').onclick = () => setView('game');
+$('copy').onclick = async () => {
+  const text = showPicks(); if (!text) return;
+  try { await navigator.clipboard.writeText('My ship picks. ' + text); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = 'Copy blocked, type the names'; }
+  setTimeout(() => { $('copy').textContent = 'Copy picks'; }, 2000);
+};
+
+const canvas = renderer.domElement; stage.prepend(canvas);
+canvas.onpointerdown = e => { drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); };
+canvas.onpointermove = e => { if (!drag) return; yaw -= (e.clientX - drag[0]) * .008; pitch = Math.max(-.35, Math.min(1.45, pitch + (e.clientY - drag[1]) * .006)); drag = [e.clientX, e.clientY]; touched = performance.now(); };
+canvas.onpointerup = canvas.onpointercancel = () => { drag = null; };
+const camera = new T.PerspectiveCamera(36, 1, .1, 600);
+const fit = () => { const w = stage.clientWidth, h = stage.clientHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
+const resize = new ResizeObserver(fit); resize.observe(stage); fit();
+let last = performance.now();
+renderer.setAnimationLoop(now => {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (!still && !drag && view === 'day' && now - touched > 2500) yaw += dt * .35;
+  const { model, radius } = current;
+  model.position.y = still ? 0 : Math.sin(now * .0014) * .22; model.rotation.z = still ? 0 : Math.sin(now * .0009) * .07;
+  const dist = radius * (view === 'day' ? 2.9 : 3.4) * Math.max(1, 1.25 / camera.aspect);
+  // aim a little to the side and below so the caption never covers the ship
+  const wide = camera.aspect > 1.3;
+  camera.setViewOffset(stage.clientWidth, stage.clientHeight, wide ? -stage.clientWidth * .1 : 0, stage.clientHeight * (wide ? .02 : .12), stage.clientWidth, stage.clientHeight);
+  camera.position.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(dist);
+  camera.position.y = Math.max(camera.position.y, -11); camera.lookAt(0, .3, 0);
+  renderer.render(view === 'day' ? day : night, camera);
+});
+show('kestrel'); showPicks();
+}
+</script>
+</body>
+</html>
