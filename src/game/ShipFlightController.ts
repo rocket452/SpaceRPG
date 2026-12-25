@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BALANCED, BOOST, flightOf, turnShare } from './flight';
+import { backOf, BALANCED, boostOf, flightOf, turnShare } from './flight';
 import { ShipEntity } from '../types';
 
 export enum SpeedStep {
@@ -23,6 +23,8 @@ export interface FlightState {
   /** Seconds that a boost still pushes, and until the next one. */
   boost: number;
   boostWait: number;
+  /** A jump to the side that is under way: its direction, its first speed and the seconds left. */
+  jump?: { x: number; z: number; speed: number; left: number; time: number };
 }
 
 export class ShipFlightController {
@@ -99,12 +101,21 @@ export class ShipFlightController {
     flight.engineInhibitorTimer = Math.max(flight.engineInhibitorTimer, durationSeconds);
   }
 
-  /** Pushes along the nose for a moment. The speed setting stays as it was. */
-  public static startBoost(ship: ShipEntity): boolean {
+  /**
+   * Pushes along the nose for a moment. The speed setting stays as it was. Some engines jump instead, to the side that
+   * `turn` says (1 is left) or straight back without one.
+   */
+  public static startBoost(ship: ShipEntity, turn = 0): boolean {
     const flight = this.getFlightState(ship);
     if (ship.isDestroyed || flight.boostWait > 0) return false;
-    flight.boost = BOOST.time;
-    flight.boostWait = BOOST.cooldown;
+    const { time, cooldown } = boostOf(ship);
+    flight.boostWait = cooldown;
+    const jump = ship.drive?.jump;
+    if (jump) {
+      const way = ship.rotation.y + (turn ? (Math.sign(turn) * Math.PI) / 2 : Math.PI);
+      // It slows down evenly to nothing, so it starts at twice the mean speed
+      flight.jump = { x: Math.sin(way), z: Math.cos(way), speed: (2 * jump.metres) / jump.time, left: jump.time, time: jump.time };
+    } else flight.boost = time;
     return true;
   }
 
@@ -174,10 +185,11 @@ export class ShipFlightController {
       ship.shipClass.maxSpeed * enginePowerFactor * inhibitorMultiplier
     );
 
-    const minReverseSpeed = -effectiveMaxSpeed * 0.25;
+    const minReverseSpeed = effectiveMaxSpeed * backOf(ship);
+    const boostNow = boostOf(ship);
 
     const targetSpeed = boosting
-      ? Math.min(ship.shipClass.maxSpeed, effectiveMaxSpeed) * BOOST.top
+      ? Math.min(ship.shipClass.maxSpeed, effectiveMaxSpeed) * boostNow.top
       : Math.max(minReverseSpeed, Math.min(ship.targetSpeed, effectiveMaxSpeed));
 
     // 3. Acceleration & Mass Mechanics (Mass-dependent thrust lerp)
@@ -198,7 +210,7 @@ export class ShipFlightController {
     // At high linear speed (>50%), linear momentum widens turn radius (overshoot drift).
     const speedTurnFactor = turnShare(speedRatio);
 
-    const turnRateMult = (boosting ? BOOST.turn : 1) * turnRatePowerMult * (ship.subsystems.engines / 100) * speedTurnFactor * inhibitorMultiplier;
+    const turnRateMult = (boosting ? boostNow.turn : 1) * turnRatePowerMult * (ship.subsystems.engines / 100) * speedTurnFactor * inhibitorMultiplier;
 
     const clampedTargetAngular = Math.max(
       -maxTurnRateRad * turnRateMult,
@@ -225,7 +237,7 @@ export class ShipFlightController {
 
     // Heavy inertia lateral slip lerp
     // While it slides, the engines hardly change where the ship is going, so the nose can turn freely
-    const driftLerpRate = Math.min(1.0, grip * (boosting ? BOOST.grip : 1) * delta) * (flight.sliding ? 0.05 : 1);
+    const driftLerpRate = Math.min(1.0, grip * (boosting ? boostNow.grip : 1) * delta) * (flight.sliding ? 0.05 : 1);
     if ((ship as any).isMinion && ship.targetSpeed === 0) {
       ship.speed = 0;
       flight.linearVelocity.x = 0;
@@ -238,6 +250,13 @@ export class ShipFlightController {
     // Update 3D world position
     ship.position.x += flight.linearVelocity.x * delta;
     ship.position.z += flight.linearVelocity.z * delta;
+    if (flight.jump) {
+      const { x, z, speed, left, time } = flight.jump;
+      ship.position.x += x * speed * (left / time) * delta;
+      ship.position.z += z * speed * (left / time) * delta;
+      flight.jump.left -= delta;
+      if (flight.jump.left <= 0) flight.jump = undefined;
+    }
 
     // World boundary containment ring
     const arenaLimit = 1500;

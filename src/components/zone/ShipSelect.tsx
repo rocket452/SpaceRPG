@@ -30,6 +30,7 @@ const KEYS: [string, string][] = [
   ['M', 'map'],
   ['I', 'inventory'],
   ['B', 'weapon shop'],
+  ['U', 'engines and shields'],
   ['P', 'pause'],
 ];
 

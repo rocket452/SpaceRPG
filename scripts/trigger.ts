@@ -1,7 +1,10 @@
-import type { SpaceCombatEngine } from '../src/game/spaceCombatEngine';
+import { SpaceCombatEngine as Engine, type SpaceCombatEngine } from '../src/game/spaceCombatEngine';
+import type { ShipEntity } from '../src/types';
 import type { AimedGun } from '../src/game/gunnery';
 import type { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { loadout } from '../src/game/zone/arsenal';
+import { fitModule, moduleOf } from '../src/game/zone/modules';
+import { chooseSide } from '../src/game/shieldRecharge';
 import type { Part } from '../src/game/zone/parts';
 
 /** Knocked-out parts since the last call: of the enemies, and of the pilot's own ship. */
@@ -16,6 +19,42 @@ export function countKnocks(zone: HuntingZoneController) {
   zone.mobs.forEach((m) => (knocks.done += fresh(m.mob!.parts.down)));
   knocks.taken += fresh(zone.player.hurt);
 }
+
+/** ENGINE=gyro SHIELD=prow before the command puts these into the slots, see MODULES. Call `useSlots` in every step to make use of them. */
+export function chooseSlots(zone: HuntingZoneController) {
+  const { ENGINE, SHIELD } = process.env;
+  [ENGINE, SHIELD].filter(Boolean).forEach((id) => {
+    const module = moduleOf(id);
+    if (!module) throw new Error(`There is no engine or shield called ${id}`);
+    zone.progress.modules.push(module.id);
+    fitModule(zone.progress, module);
+  });
+  if (ENGINE || SHIELD) zone.refitModules();
+}
+
+/**
+ * What a pilot does with the slots: picks the side that faces the closest enemy with the arrow keys, and boosts out of marked ground.
+ * With BOOST=1 it also boosts whenever it can while somebody is after it, which is what an Ember drive is for.
+ */
+export function useSlots(zone: HuntingZoneController, engine: SpaceCombatEngine) {
+  const { ship } = zone.player;
+  const far = (m: { position: { x: number; z: number } }) => Math.hypot(m.position.x - ship.position.x, m.position.z - ship.position.z);
+  const after = zone.mobs.filter((m) => !m.isDestroyed && m.mob!.mode === 'fight' && m.mob!.prey === ship.id).sort((a, b) => far(a) - far(b));
+  if (!after.length) return;
+  const { x, z } = after[0].position;
+  const side = SpaceSide(ship, { x, z });
+  if (process.env.ARROWS !== '0' && ship.recharge?.to !== side) chooseSide(ship, side);
+  const cast = zone.mobs.map((m) => m.mob!.cast).find((c) => c && c.left < c.total - 0.7 && zone.inDanger(c, ship.position));
+  if (!cast && !(process.env.BOOST && far(after[0]) < 45)) return;
+  if (cast) {
+    // To the side of the lane that is closer, as seen from the ship
+    const out = Math.sign((ship.position.x - cast.x) * Math.cos(cast.angle) - (ship.position.z - cast.z) * Math.sin(cast.angle)) || 1;
+    engine.helm.turn = Math.sign(Math.cos(cast.angle) * out * Math.cos(ship.rotation.y) + Math.sin(cast.angle) * out * Math.sin(ship.rotation.y)) || 1;
+  }
+  engine.boost();
+  engine.helm.turn = 0;
+}
+const SpaceSide = (ship: ShipEntity, at: { x: number; z: number }) => Engine.calculateShieldArcHit(ship.position, ship.rotation.y, { ...at, y: 0 });
 
 /** The torpedoes on board: PART=weapons before the command makes them all knock out that part, "none" takes them away. */
 export function choosePart(zone: HuntingZoneController) {

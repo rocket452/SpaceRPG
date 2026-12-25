@@ -1,4 +1,5 @@
 /** The combat testing map: one empty arena, one ship and as many enemies as asked for. The rules are those of Haven Reach. */
+import type { FitIds } from './modules';
 import type { Build } from './shipyard';
 import type { Camp, MobKind } from './zoneData';
 
@@ -6,6 +7,8 @@ export interface Trial {
   classId: string;
   /** A ship from the shipyard. Without one, the ship has the loadout of the progress that the arena was opened with. */
   build?: Build;
+  /** What is in its engine and shield slot, see modules.ts. */
+  fit?: FitIds;
   /** One of LINEUPS. */
   lineup: string;
   count: number;

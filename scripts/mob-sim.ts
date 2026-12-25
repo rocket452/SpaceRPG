@@ -3,6 +3,7 @@
  *
  *   npx tsx scripts/mob-sim.ts [fights] [Meridian|Wisp|Solace|all] [level] [loaded]
  *   PART=weapons npx tsx ...     what the torpedo knocks out: engines, weapons, shields, or none for a gun in its place
+ *   ENGINE=gyro SHIELD=prow npx tsx ...     what is in the engine and shield slots
  *
  * "careless" flies up, stops, points its nose and shoots. "dodger" also leaves marked ground. "flanker" flies round
  * behind the enemy while it cannot turn. Each fight starts whole. The last column is how many fights in a row,
@@ -14,7 +15,7 @@ import { ZONE_SHIPS, zoneShipFor } from '../src/game/zone/zoneData';
 import { newProgress } from '../src/game/zone/zoneProgress';
 import { setMobLevel } from '../src/game/zone/zoneShips';
 import type { ShipEntity } from '../src/types';
-import { choosePart, countKnocks, knocks, trigger } from './trigger';
+import { choosePart, chooseSlots, countKnocks, knocks, trigger, useSlots } from './trigger';
 
 (globalThis as any).window ??= {}; // the sound manager looks for an audio context
 
@@ -33,6 +34,7 @@ function open(classId: string, level: number, loaded: boolean) {
   (zone as any).gainXp = () => {}; // a new level repairs the ship, which would hide the damage
   const engine = zone.createEngine();
   choosePart(zone);
+  chooseSlots(zone);
   // Only the enemy of this fight, and nobody who helps
   const foe = zone.mobs.find((m) => m.mob!.kind === 'hauler')!;
   zone.mobs.splice(0, zone.mobs.length, foe);
@@ -46,7 +48,7 @@ function open(classId: string, level: number, loaded: boolean) {
     deal(...args);
   };
 
-  const share = (ship: ShipEntity) => (ship.hull + Object.values(ship.shields).reduce((s, a) => s + a.current, 0)) / (ship.maxHull + 4 * ship.shields.front.max);
+  const share = (ship: ShipEntity) => (ship.hull + Object.values(ship.shields).reduce((s, a) => s + a.current, 0)) / (ship.maxHull + Object.values(ship.shields).reduce((s, a) => s + a.max, 0));
 
   const finger = trigger(0.45);
 
@@ -89,6 +91,7 @@ function open(classId: string, level: number, loaded: boolean) {
       if (far < reach) finger.press(zone, engine, STEP, style === 'flanker' ? () => Math.abs(wrap(bearing(foe.position, ship.position) - foe.rotation.y)) < 0.79 : undefined);
       const angle = wrap(bearing(foe.position, ship.position) - foe.rotation.y); // where the ship is, seen from the enemy's bow
       if (Math.abs(angle) > 2.36) result.behind += STEP;
+      if (style !== 'careless') useSlots(zone, engine);
       const { cast } = mob;
       if (cast && !casting) {
         result.charges++;
@@ -168,7 +171,7 @@ for (const setup of ZONE_SHIPS.filter((s) => only === 'all' || s.title.toLowerCa
     Object.assign(knocks, { done: 0, taken: 0 });
     const all = Array.from({ length: fights }, () => open(setup.classId, level, loaded).fight(style));
     const { done, taken } = knocks;
-    const rows = Array.from({ length: Math.ceil(fights / 4) }, () => {
+    const rows = Array.from({ length: process.env.QUICK ? 0 : Math.ceil(fights / 4) }, () => {
       const run = open(setup.classId, level, loaded);
       let n = 0;
       for (; n < 8 && run.fight(style).won; n++) run.rest(12);

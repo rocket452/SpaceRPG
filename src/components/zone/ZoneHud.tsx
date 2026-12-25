@@ -5,11 +5,14 @@ import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import type { ShipEntity } from '../../types';
 import { HuntingZoneController, threatColor } from '../../game/zone/HuntingZoneController';
 import { AREAS, GEAR, GearSlot, MOBS, RARITY, xpToNext, ZONE_TUNING } from '../../game/zone/zoneData';
+import { shortName, SLOTS, STANDARD } from '../../game/zone/modules';
 import { contractDef, contractXp } from '../../game/zone/zoneProgress';
 import { Part, PART_NAMES, PART_TUNING, PARTS } from '../../game/zone/parts';
 import { Bar, FireSlot, GunKeys, PANEL, percent, Slot } from '../hudParts';
 import { ShieldArcs, shieldColor } from '../ShieldArcs';
 import { FlightPanel } from '../FlightPanel';
+import type { Page } from './Inventory';
+import { SLOT_NAMES } from './Modules';
 import { ZoneMap } from './ZoneMap';
 
 interface ZoneHudProps {
@@ -23,7 +26,7 @@ interface ZoneHudProps {
   onToggleMute: () => void;
   onShips?: () => void;
   /** Opens the inventory or the shop. */
-  onHold?: (page: 'hold' | 'shop') => void;
+  onHold?: (page: Page) => void;
   /** One gun, or every gun that points at an enemy. */
   onFire: (gun?: number) => void;
   onSkillDown: () => void;
@@ -89,9 +92,9 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
         </div>
         <div className="flex items-center justify-between text-xs text-slate-300">
           {safe ? 'Safe, repairing' : jump.running ? 'Jumping' : calm ? 'All quiet' : 'In combat'}
-          {safe && <button onClick={() => props.onHold?.('shop')} className="pointer-events-auto rounded-md bg-[#12384a] px-2 py-0.5 font-semibold text-white hover:bg-[#1b4f66]">Weapon shop (B)</button>}
+          {safe && <button onClick={() => props.onHold?.('shop')} className="pointer-events-auto rounded-md bg-[#12384a] px-2 py-0.5 font-semibold text-white hover:bg-[#1b4f66]">Shop (B)</button>}
         </div>
-        {Object.keys(p.gear).length > 0 && <div className="mt-2 grid grid-cols-4 gap-1.5">
+        {(Object.keys(p.gear).length > 0 || p.taughtSlots) && <div className="mt-2 grid grid-cols-[1fr_1fr_1.35fr_1.35fr] gap-1.5">
           {(Object.keys(GEAR) as GearSlot[]).map((slot) => {
             const piece = p.gear[slot];
             return (
@@ -101,6 +104,16 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
                 <div className="capitalize">{GEAR[slot].stat}</div>
                 <div className="font-semibold">{piece ? `+${Math.round(piece.bonus * 100)}%` : '-'}</div>
               </div>
+            );
+          })}
+          {SLOTS.map((slot) => {
+            const module = zone.modules.fit[slot];
+            return (
+              <button key={slot} onClick={() => props.onHold?.('parts')} title={`${module.name}: ${module.gives}. Change it (U)`}
+                className={`pointer-events-auto overflow-hidden rounded bg-black/40 px-0.5 py-1 text-center text-[11px] leading-tight hover:bg-[#12384a] ${module === STANDARD[slot] ? 'text-slate-300' : 'text-cyan-200'}`}>
+                <div>{SLOT_NAMES[slot]}</div>
+                <div className="font-semibold">{shortName(module)}</div>
+              </button>
             );
           })}
         </div>}
@@ -204,7 +217,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
       {/* Shields, skills and engines */}
       <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-end gap-2.5">
         <div className={`${PANEL} relative h-[196px] w-[172px] shrink-0 p-2.5`}>
-          <ShieldArcs ship={ship} filling={ship.recharge?.to} threats={zone.incoming().map((r) => r.from)} className="mx-auto h-[152px] w-[152px]" />
+          <ShieldArcs ship={ship} filling={zone.modules.mirrored ? null : ship.recharge?.to} tints={zone.modules.mirrored ? { [zone.modules.mirrored]: '#eaf6ff' } : undefined} threats={zone.incoming().map((r) => r.from)} className="mx-auto h-[152px] w-[152px]" />
           {PARTS.some((part) => hurt[part] > 0) && (
             <div className="absolute inset-x-0 -top-1 flex -translate-y-full flex-col gap-1">
               {PARTS.filter((part) => hurt[part] > 0).map((part) => (

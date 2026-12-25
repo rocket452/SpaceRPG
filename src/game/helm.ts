@@ -1,6 +1,6 @@
 /** The player's hands on the controls. Every map uses this and nothing else to fly a ship. */
 import type { ShipEntity } from '../types';
-import { flightOf, stopping, turnToward } from './flight';
+import { backOf, flightOf, stopping, turnToward } from './flight';
 import { ShipCollisionHandler } from './ShipCollisionHandler';
 import { ShipFlightController } from './ShipFlightController';
 
@@ -9,8 +9,6 @@ interface Spot { x: number; z: number }
 const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 const clamp = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
 
-/** Slowest setting of the engines, as a share of the top speed. */
-export const BACK = -0.25;
 /** Seconds that W has to be held to go from stop to full. */
 const LEVER = 1.3;
 
@@ -112,7 +110,7 @@ export class Helm {
     else if (!this.notch) {
       const top = ship.shipClass.maxSpeed;
       const before = ship.targetSpeed;
-      const after = clamp(before + (this.push * top * dt) / LEVER, top * BACK, top);
+      const after = clamp(before + (this.push * top * dt) / LEVER, top * backOf(ship), top);
       // The lever catches at zero, so that S stops the ship and only a second press goes backwards
       const stops = (before > 0 && after <= 0) || (before < 0 && after >= 0);
       ship.targetSpeed = stops ? 0 : after;

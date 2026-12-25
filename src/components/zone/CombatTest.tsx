@@ -3,6 +3,7 @@ import { RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { soundManager } from '../../audio/soundManager';
 import { HuntingZoneController } from '../../game/zone/HuntingZoneController';
 import { type Build, loadBuilds } from '../../game/zone/shipyard';
+import { MODULES, shortName, SLOTS } from '../../game/zone/modules';
 import { LINEUPS, Trial, TRIAL } from '../../game/zone/trial';
 import { ZONE_SHIPS, zoneShipFor } from '../../game/zone/zoneData';
 import { loadProgress, newProgress } from '../../game/zone/zoneProgress';
@@ -11,6 +12,7 @@ import { PANEL } from '../hudParts';
 import { MissionSelectModal } from '../MissionSelectModal';
 import { ThreeCanvas } from '../ThreeCanvas';
 import { PAD } from '../useGamepad';
+import { SLOT_NAMES } from './Modules';
 import { useZoneControls } from './useZoneControls';
 import { ZoneHud } from './ZoneHud';
 
@@ -45,7 +47,7 @@ const Choice: React.FC<{ label: string; value: string; options?: [string, string
 /** An arena for trying out fights: any ship against any number of enemies, started again with one key. */
 export const CombatTest: React.FC<CombatTestProps> = ({ mission, onSelectMission, builds: given, start, onBack }) => {
   const [builds] = useState(() => given ?? loadBuilds());
-  const [trial, setTrial] = useState<Trial>({ classId: start?.classId ?? ZONE_SHIPS[0].classId, build: start, lineup: start ? 'hauler' : 'skiff', count: 1 });
+  const [trial, setTrial] = useState<Trial>({ classId: start?.classId ?? ZONE_SHIPS[0].classId, build: start, fit: {}, lineup: start ? 'hauler' : 'skiff', count: 1 });
   const [round, setRound] = useState(0);
   const [showMissions, setShowMissions] = useState(false);
   const [isMuted, setIsMuted] = useState(soundManager.getMuted());
@@ -98,6 +100,12 @@ export const CombatTest: React.FC<CombatTestProps> = ({ mission, onSelectMission
         ['From Haven Reach', ZONE_SHIPS.map((s) => [s.classId, `${s.title} (${s.role})`])],
         ['From your shipyard', builds.map((b) => [b.id, `${b.name} (${zoneShipFor(b.classId).title})`])],
       ]} />
+      <div className="grid grid-cols-2 gap-2">
+        {SLOTS.map((slot) => (
+          <Choice key={slot} label={SLOT_NAMES[slot]} value={trial.fit?.[slot] ?? slot} onChange={(id) => change({ fit: { ...trial.fit, [slot]: id } })}
+            options={MODULES.filter((m) => m.slot === slot).map((m) => [m.id, shortName(m)])} />
+        ))}
+      </div>
       <Choice label="Enemy" value={trial.lineup} onChange={(lineup) => change({ lineup })} options={LINEUPS.map((l) => [l.id, l.name])} />
       <Choice label="How many" value={String(trial.count)} onChange={(count) => change({ count: Number(count) })} options={Array.from({ length: TRIAL.most }, (_, i) => [String(i + 1), String(i + 1)])} />
       <div className="flex gap-2 pt-1">

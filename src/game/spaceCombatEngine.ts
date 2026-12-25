@@ -748,7 +748,7 @@ export class SpaceCombatEngine {
   /** The player's emergency thrust. */
   public boost() {
     if (this.still) return;
-    if (!ShipFlightController.startBoost(this.player)) return;
+    if (!ShipFlightController.startBoost(this.player, this.helm.turn)) return;
     this.emitEffect({ kind: 'burst', shipId: this.player.id });
     soundManager.playPowerPreset();
   }

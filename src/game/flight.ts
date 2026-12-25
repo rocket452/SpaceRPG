@@ -40,5 +40,20 @@ export function turnToward(off: number, now: number, most: number, push: number)
 /** The one emergency manoeuvre that every ship has. It pushes along the nose, so it only helps those who point the right way. */
 export const BOOST = { time: 3, cooldown: 16, top: 1.5, grip: 2.6, turn: 0.6 };
 
+/** Slowest setting of the engines, as a share of the top speed. */
+export const BACK = -0.25;
+
+/** What the engine of a ship does differently from the usual one, see zone/modules.ts. */
+export interface Drive {
+  back?: number;
+  boost?: typeof BOOST;
+  /** The boost pushes the ship aside or back instead of ahead: this far, in so many seconds, whatever it weighs. */
+  jump?: { metres: number; time: number };
+}
+
+type Driven = { drive?: Drive };
+export const boostOf = (ship: Driven) => ship.drive?.boost ?? BOOST;
+export const backOf = (ship: Driven) => ship.drive?.back ?? BACK;
+
 /** How far a ship still goes once the engines are told to stop. */
 export const stopping = (f: Flight, speed: number): number => speed / f.grip + (speed * speed) / (2 * f.brake);

@@ -1,4 +1,5 @@
 import type { MobState } from './game/zone/zoneShips';
+import type { Drive } from './game/flight';
 import type { Recharge } from './game/shieldRecharge';
 
 import { MinionHealth } from './game/MinionHealth';
@@ -238,6 +239,8 @@ export interface ShipEntity {
   waypoint?: { x: number; z: number } | null;
   /** Which shield side recharges, see game/shieldRecharge.ts. */
   recharge?: Recharge;
+  /** Set when the engine is not the usual one. */
+  drive?: Drive;
 
   // Hangar Economy & Drone Swarm State
   hangarState?: HangarState;

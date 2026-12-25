@@ -5,6 +5,7 @@ import { isGun } from '../shipGuns';
 import { getShipAbilities } from '../shipPresets';
 import { MobDef, MOBS, Camp, MobKind, ZONE_TUNING, ZoneShip } from './zoneData';
 import type { Link } from './menders';
+import type { Module } from './modules';
 import { isDown, PartState, wholeParts } from './parts';
 import { SIDES } from '../shieldRecharge';
 import type { ZoneProgress } from './zoneProgress';
@@ -121,14 +122,16 @@ export function buildPilotShip(id: string, name: string, setup: ZoneShip, isPlay
   };
 }
 
-/** Sets a ship's strength for its level and gear. `heal` also makes it whole. */
-export function strengthen(ship: ShipEntity, setup: ZoneShip, level: number, gear: ZoneProgress['gear'], heal: boolean) {
-  const grow = (value: number, slot: 'hull' | 'shield') => Math.round(value * defenceAt(level) * (1 + (gear[slot]?.bonus ?? 0)));
-  const hull = grow(setup.hull, 'hull');
-  const shield = grow(setup.shield, 'shield');
+export const shieldAt = (level: number) => 1 + ZONE_TUNING.player.shield * (level - 1);
+
+/** Sets a ship's strength for its level, gear and kind of shield. `heal` also makes it whole. */
+export function strengthen(ship: ShipEntity, setup: ZoneShip, level: number, gear: ZoneProgress['gear'], heal: boolean, sides?: Module['sides']) {
+  const hull = Math.round(setup.hull * defenceAt(level) * (1 + (gear.hull?.bonus ?? 0)));
   ship.hull = heal ? hull : Math.min(hull, (ship.hull / ship.maxHull) * hull);
   ship.maxHull = hull;
-  Object.values(ship.shields).forEach((arc) => {
+  SIDES.forEach((side) => {
+    const arc = ship.shields[side];
+    const shield = Math.round(setup.shield * shieldAt(level) * (sides?.[side] ?? 1));
     arc.current = heal ? shield : Math.min(shield, (arc.current / (arc.max || 1)) * shield);
     arc.max = shield;
   });

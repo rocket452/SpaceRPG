@@ -22,7 +22,7 @@ type Spot = { x: number; z: number };
 const gap = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const bearing = (a: Spot, b: Spot) => Math.atan2(b.x - a.x, b.z - a.z);
-const share = (ship: ShipEntity) => (ship.hull + Object.values(ship.shields).reduce((s, a) => s + a.current, 0)) / (ship.maxHull + 4 * ship.shields.front.max);
+const share = (ship: ShipEntity) => (ship.hull + Object.values(ship.shields).reduce((s, a) => s + a.current, 0)) / (ship.maxHull + Object.values(ship.shields).reduce((s, a) => s + a.max, 0));
 
 /** [name, what is on each hardpoint in the order of the hull] */
 const SETS: Record<string, [string, string[]][]> = {

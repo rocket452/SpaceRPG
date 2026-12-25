@@ -4,7 +4,7 @@ import type { Part } from './parts';
 
 export type MobKind = 'ray' | 'skiff' | 'leader' | 'hauler' | 'mender' | 'jelly';
 export type AreaId = 'shoals' | 'yard' | 'ember' | 'works';
-export type GearSlot = 'weapon' | 'shield' | 'hull' | 'engine';
+export type GearSlot = 'weapon' | 'hull';
 
 export const ZONE_TUNING = {
   maxLevel: 10,
@@ -24,13 +24,13 @@ export const ZONE_TUNING = {
   chainStep: 0.08,            // extra experience per kill in the chain
   chainMax: 5,
   lootReach: 34,
-  gearChance: 0.1,
+  gearChance: 0.05,
   weaponChance: 0.1,          // per pod, like gear. Which one depends on who carried it, see `carries`
   /** One in so many siege ships is a loaded one: it fires twice, and carries gear and a good weapon for sure. */
   loaded: { chance: 0.12, hull: 1.2, xp: 1.8, credits: 2.5, again: 3.2, swing: 0.9 },
   /** Growth per level above the first. */
   mob: { hull: 0.17, damage: 0.13, xp: 0.12 },
-  player: { damage: 0.12, defence: 0.11 },
+  player: { damage: 0.12, defence: 0.11, shield: 0.14 },
 };
 
 /** Experience needed to leave a level. */
@@ -326,7 +326,5 @@ export const RARITY = [
 ];
 export const GEAR: Record<GearSlot, { name: string; stat: string }> = {
   weapon: { name: 'Focusing Coil', stat: 'damage' },
-  shield: { name: 'Shield Lattice', stat: 'shields' },
   hull: { name: 'Hull Weave', stat: 'hull' },
-  engine: { name: 'Drive Tuning', stat: 'speed' },
 };

@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { LEVELS } from '../../game/raid/crewData';
 import type { Crew, RaidBattle } from '../../game/raid/RaidBattle';
-import { fitted, rollRewards, takeReward } from '../../game/raid/raidRewards';
+import { fitted, type Reward, rollRewards, takeReward } from '../../game/raid/raidRewards';
 import { GEAR, RARITY } from '../../game/zone/zoneData';
 import { clock, ROLE_ICONS } from './RaidHud';
 import type { RaidKit } from './raidKit';
+
+const title = ({ piece, module, credits }: Reward) => (piece ? GEAR[piece.slot].name : module?.name ?? `${credits} credits`);
 
 interface RaidResultProps {
   raid: RaidBattle<any, any>;
@@ -18,7 +20,7 @@ interface RaidResultProps {
 
 export const RaidResult: React.FC<RaidResultProps> = ({ raid, kit, fastest, onAgain, onRoles, onLeave }) => {
   const won = raid.stage === 'won';
-  const [rewards] = useState(() => (won ? rollRewards(raid.difficulty, kit.reward).map((piece) => ({ piece, now: fitted(piece) })) : []));
+  const [rewards] = useState(() => (won ? rollRewards(raid.difficulty, kit.reward).map((reward) => ({ reward, now: fitted(reward.piece) })) : []));
   const [taken, setTaken] = useState<number | null>(null);
   const top = { dealt: Math.max(1, ...raid.crew.map((c) => c.tally.dealt)), healed: Math.max(1, ...raid.crew.map((c) => c.tally.healed)) };
   const row = (c: Crew) => {
@@ -64,14 +66,15 @@ export const RaidResult: React.FC<RaidResultProps> = ({ raid, kit, fastest, onAg
 
         {won && (
           <div>
-            <div className="mb-1.5 text-sm font-semibold text-amber-200">{taken === null ? `Choose one ${kit.reward} part. It works in Haven Reach and in every raid.` : `${GEAR[rewards[taken].piece.slot].name} fitted.`}</div>
+            <div className="mb-1.5 text-sm font-semibold text-amber-200">{taken === null ? 'Choose one. You keep it for good.' : taken === 2 ? 'It waits for you in Haven Reach.' : `${title(rewards[taken].reward)} fitted.`}</div>
             <div className="grid grid-cols-3 gap-2">
-              {rewards.map(({ piece, now }, i) => (
-                <button key={piece.slot} disabled={taken !== null} onClick={() => { takeReward(piece); setTaken(i); }}
+              {rewards.map(({ reward, now }, i) => (
+                <button key={i} disabled={taken !== null} onClick={() => { takeReward(reward); setTaken(i); }}
                   className={`rounded-xl border p-3 text-left ${taken === i ? 'border-amber-300 bg-[#3a2a12]' : taken !== null ? 'border-slate-800 opacity-40' : 'border-slate-600 bg-white/5 hover:border-amber-200'}`}>
-                  <span className="block text-sm font-semibold" style={{ color: RARITY[piece.rarity].color }}>{GEAR[piece.slot].name}</span>
-                  <span className="block text-sm text-white">+{Math.round(piece.bonus * 100)}% {GEAR[piece.slot].stat}</span>
-                  <span className="block text-xs text-slate-400">{now && taken === null ? `Now +${Math.round(now.bonus * 100)}%` : ''}&nbsp;</span>
+                  <span className="block text-sm font-semibold" style={{ color: reward.piece ? RARITY[reward.piece.rarity].color : '#8fe9ff' }}>{title(reward)}</span>
+                  {reward.piece && <span className="block text-sm text-white">+{Math.round(reward.piece.bonus * 100)}% {GEAR[reward.piece.slot].stat}, here and in Haven Reach</span>}
+                  {reward.module && <span className="block text-sm text-white">{reward.module.gives}. {reward.module.costs}.</span>}
+                  <span className="block text-xs text-slate-300">{reward.piece ? now && taken === null && `Now +${Math.round(now.bonus * 100)}%` : reward.module ? `For the ${reward.module.slot} slot in Haven Reach` : 'To spend in Haven Reach'}&nbsp;</span>
                 </button>
               ))}
             </div>

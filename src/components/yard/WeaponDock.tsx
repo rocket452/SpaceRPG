@@ -40,7 +40,8 @@ export function useCarry(can: (id: string, mountId: string) => boolean, onDrop: 
     let near = CATCH;
     document.querySelectorAll<HTMLElement>('[data-mount]').forEach((mark) => {
       const box = mark.getBoundingClientRect();
-      const far = Math.hypot(box.x + box.width / 2 - x, box.y + box.height / 2 - y);
+      const inside = x > box.left && x < box.right && y > box.top && y < box.bottom;
+      const far = inside ? 0 : Math.hypot(box.x + box.width / 2 - x, box.y + box.height / 2 - y);
       if (far < near && rules.current.can(id, mark.dataset.mount!)) [near, best] = [far, mark.dataset.mount!];
     });
     return best ?? (document.elementFromPoint(x, y)?.closest('[data-list]') ? LIST : null);
@@ -92,9 +93,9 @@ export function useCarry(can: (id: string, mountId: string) => boolean, onDrop: 
 }
 
 /** Follows the pointer while a weapon is dragged. */
-export const Ghost: React.FC<{ at: React.RefObject<HTMLDivElement | null>; weapon?: YardWeapon; name?: string }> = ({ at, weapon, name }) => (
-  <div ref={at} className={`pointer-events-none fixed left-0 top-0 z-[70] flex items-center gap-2 rounded-lg border border-cyan-300 bg-[#0e2836] px-2 py-1 text-sm font-semibold text-white shadow-lg ${weapon ? '' : 'hidden'}`}>
-    {weapon && <><ArcIcon arc={weapon.arc} color={weapon.color} />{name ?? weapon.name}</>}
+export const Ghost: React.FC<{ at: React.RefObject<HTMLDivElement | null>; weapon?: YardWeapon; name?: string; children?: React.ReactNode }> = ({ at, weapon, name, children }) => (
+  <div ref={at} className={`pointer-events-none fixed left-0 top-0 z-[70] flex items-center gap-2 rounded-lg border border-cyan-300 bg-[#0e2836] px-2 py-1 text-sm font-semibold text-white shadow-lg ${weapon || children ? '' : 'hidden'}`}>
+    {weapon ? <><ArcIcon arc={weapon.arc} color={weapon.color} />{name ?? weapon.name}</> : children}
   </div>
 );
 
@@ -210,26 +211,42 @@ export const Dock: React.FC<DockProps> = ({ classId, weapons, chosen, onChoose, 
   );
 };
 
+interface BarRow {
+  name: string;
+  now: number;
+  then: number;
+  most: number;
+  unit?: string;
+  /** Less is better. */
+  lower?: boolean;
+}
+
+/** Bars for a few numbers of the ship. `now` is what it has, `then` what it would have. */
+export const Bars: React.FC<{ title: string; rows: BarRow[]; label: string; note?: string; className?: string }> = ({ title, rows, label, note, className = 'w-56' }) => (
+  <div className={`rounded-xl bg-[#071621]/80 p-3 ${className}`}>
+    <div className="mb-1.5 text-xs text-slate-300">{title}</div>
+    {rows.map(({ name, now, then, most, unit = '', lower }) => {
+      const more = Math.round((then - now) * 10) / 10;
+      return (
+        <div key={name} className="grid items-center gap-2 text-xs text-slate-200" style={{ gridTemplateColumns: `${label} 1fr auto` }}>
+          {name}
+          <span className="h-1.5 rounded-full bg-black/50"><span className="block h-full rounded-full bg-cyan-300" style={{ width: percent(then, most) }} /></span>
+          <span className="min-w-[3.4rem] whitespace-nowrap text-right font-semibold tabular-nums text-white">
+            {more !== 0 && <span className={`mr-1.5 ${more > 0 === !lower ? 'text-emerald-300' : 'text-red-300'}`}>{more > 0 ? '+' : ''}{more}</span>}{then}{unit}
+          </span>
+        </div>
+      );
+    })}
+    {note && <div className="mt-1.5 text-xs text-slate-300">{note}</div>}
+  </div>
+);
+
 const SIDES = [['front', 'Front'], ['left', 'Left'], ['right', 'Right'], ['back', 'Back']] as const;
 /** Bars for each side. `now` is what the ship has, `then` what it would have. */
 export const Firepower: React.FC<{ now: Fitted[]; then?: Fitted[] }> = ({ now, then = now }) => {
   const [before, power] = [firepower(now), firepower(then)];
   const most = Math.max(30, ...Object.values(before), ...Object.values(power));
   return (
-    <div className="w-56 rounded-xl bg-[#071621]/80 p-3">
-      <div className="mb-1.5 text-xs text-slate-300">Gun damage per second</div>
-      {SIDES.map(([side, name]) => {
-        const more = Math.round(power[side]) - Math.round(before[side]);
-        return (
-          <div key={side} className="grid grid-cols-[2.6rem_1fr_3.4rem] items-center gap-2 text-xs text-slate-200">
-            {name}
-            <span className="h-1.5 rounded-full bg-black/50"><span className="block h-full rounded-full bg-cyan-300" style={{ width: percent(power[side], most) }} /></span>
-            <span className="text-right font-semibold tabular-nums text-white">
-              {more !== 0 && <span className={`mr-1.5 ${more > 0 ? 'text-emerald-300' : 'text-red-300'}`}>{more > 0 ? '+' : ''}{more}</span>}{Math.round(power[side])}
-            </span>
-          </div>
-        );
-      })}
-    </div>
+    <Bars title="Gun damage per second" label="2.6rem" rows={SIDES.map(([side, name]) => ({ name, most, now: Math.round(before[side]), then: Math.round(power[side]) }))} />
   );
 };

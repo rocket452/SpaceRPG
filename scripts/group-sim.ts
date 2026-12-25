@@ -3,6 +3,7 @@
  *
  *   npx tsx scripts/group-sim.ts pack|bells|mender [fights] [Meridian|Wisp|Solace|all] [level] [others]
  *   PART=weapons npx tsx ...     what the torpedo knocks out: engines, weapons, shields, or none for a gun in its place
+ *   ENGINE=gyro SHIELD=prow npx tsx ...     what is in the engine and shield slots
  *
  * pack: a Pack Leader and `others` skiffs. bells: `others` Ember Bells and one more. mender: a Mender Drone and
  * `others` skiffs, 9 puts a Pack Leader with one skiff in front of it.
@@ -19,7 +20,7 @@ import { MobKind, ZONE_SHIPS } from '../src/game/zone/zoneData';
 import { newProgress } from '../src/game/zone/zoneProgress';
 import { buildMob, setMobLevel } from '../src/game/zone/zoneShips';
 import type { ShipEntity } from '../src/types';
-import { choosePart, countKnocks, knocks, trigger } from './trigger';
+import { choosePart, chooseSlots, countKnocks, knocks, trigger, useSlots } from './trigger';
 
 (globalThis as any).window ??= {}; // the sound manager looks for an audio context
 
@@ -31,7 +32,7 @@ const gap = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z);
 type Kind = 'pack' | 'bells' | 'mender';
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const bearing = (a: Spot, b: Spot) => Math.atan2(b.x - a.x, b.z - a.z);
-const share = (ship: ShipEntity) => (ship.hull + Object.values(ship.shields).reduce((s, a) => s + a.current, 0)) / (ship.maxHull + 4 * ship.shields.front.max);
+const share = (ship: ShipEntity) => (ship.hull + Object.values(ship.shields).reduce((s, a) => s + a.current, 0)) / (ship.maxHull + Object.values(ship.shields).reduce((s, a) => s + a.max, 0));
 
 interface Fight { time: number; won: boolean; left: number; hits: number; attacks: number; paid: number }
 /** Of all double runs: how many degrees lie between the two, seen from the prey. */
@@ -42,6 +43,7 @@ function open(kind: Kind, classId: string, level: number, others: number) {
   (zone as any).gainXp = () => {}; // a new level repairs the ship, which would hide the damage
   const engine = zone.createEngine();
   choosePart(zone);
+  chooseSlots(zone);
   const wanted: MobKind[] = kind === 'bells' ? Array(others + 1).fill('jelly')
     : kind === 'pack' ? ['leader', ...Array(others).fill('skiff')]
     : others === 9 ? ['leader', 'skiff', 'mender'] : [...Array(others).fill('skiff'), 'mender'];
@@ -99,6 +101,7 @@ function open(kind: Kind, classId: string, level: number, others: number) {
       const alive = pack.filter((m) => !m.isDestroyed);
       if (!alive.length || ship.isDestroyed) return { time: time - begun, won: !ship.isDestroyed, left: ship.isDestroyed ? 0 : share(ship), hits, attacks, paid };
       if (!begun && alive.some((m) => m.mob!.mode === 'fight')) begun = time;
+      if (style !== 'careless') useSlots(zone, engine);
       const pair = alive.filter((m) => m.mob!.def.pack && m.mob!.cast && m.mob!.cast.left > m.mob!.cast.total - STEP * 1.5);
       if (pair.length === 2) apart.push(Math.abs(wrap(bearing(ship.position, pair[0].position) - bearing(ship.position, pair[1].position))) * 180 / Math.PI);
       pack.forEach((m) => {
@@ -216,7 +219,7 @@ for (const setup of ZONE_SHIPS.filter((s) => only === 'all' || s.title.toLowerCa
     Object.assign(knocks, { done: 0, taken: 0 });
     const all = Array.from({ length: fights }, () => open(kind, setup.classId, level, others).fight(style));
     const { done, taken } = knocks;
-    const rows = Array.from({ length: Math.ceil(fights / 4) }, () => {
+    const rows = Array.from({ length: process.env.QUICK ? 0 : Math.ceil(fights / 4) }, () => {
       const run = open(kind, setup.classId, level, others);
       let n = 0;
       for (; n < 6 && run.fight(style).won; n++) run.rest(15);

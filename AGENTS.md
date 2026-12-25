@@ -142,8 +142,28 @@ The player's ship is a hull with hardpoints from the shipyard, and its weapons a
 - The inventory (`I`, `components/zone/Inventory.tsx`) stops the time. Weapons change between fights only (`canRefit`). `refit()` gives them to the ship in flight, and `ship.refits` tells `ThreeCanvas` to build the ship and its arcs again.
 - The dock, the cards and the dragging are shared with the shipyard (`components/yard/WeaponDock.tsx`). A click on a card does the same as a drag, and a finger still scrolls the list.
 - The outpost sells weapons (`zone/shop.ts`, `B`, a second page of the inventory): six different offers, one of them always rare, new ones every 25 kills. The player can keep one offer for later. Anybody can look, but only a ship inside the ring can buy (`canBuy`). Prices are a multiple of what a weapon sells for; two or three purchases in ten minutes is the aim.
+- The first page of gear only has damage and hull left. Engines and shields have slots of their own, see below.
 - Weapons from the shipyard do not come to Haven Reach, otherwise nobody would need finds.
 - Computer pilots and the raids still use the fixed weapons of `ZONE_SHIPS`.
+
+### Engine slot and shield slot
+
+`zone/modules.ts` lists everything that fits into the two slots, `zone/moduleEffects.ts` does what cannot be put into a number. They are a choice, not progress: every one gives something and costs something, none has a level or a rarity, and the standard ones stay good for ever. Keep it that way. A new one needs a cost that is felt by whoever uses what it gives.
+
+- Half of them are sold for one price. The others are built from what one kind of enemy leaves (`built`), one for each kind, and do what that enemy does: a Skiff rushes, a Bell burns, a Hauler blows up when it is cracked.
+- They belong to the pilot (`progress.modules`), and every hull remembers its own (`progress.fits`). Buying needs the outpost (`canBuy`), changing needs the end of the fight (`canRefit`). The page is `U`, `components/zone/Modules.tsx`.
+- `ship.drive` (`flight.ts`) carries what an engine changes in the flight code: how fast it goes backwards, its boost, or a jump instead of the boost. Every other map leaves it out, so ships fly there as before. Computer pilots and raids do not use the slots.
+- The four sides can have different strengths, so never take `shields.front.max` for all of them. `zone.shieldMost(ship)` is the sum.
+- Damage that comes from a slot goes through `zone.hurt`, and only to enemies that are in the fight already.
+- Old saves had engines and shields as gear with a bonus. `tidyModules` turns them into credits.
+- The combat test has both slots as lists, with everything in them.
+
+Compare them after every change of a number. No line should be the best in every column:
+
+    npx tsx scripts/slot-sim.ts shield 16 Wisp           # engine or shield, fights, ship, level
+    HARD=1 ONLY=engine,comet npx tsx scripts/slot-sim.ts engine 24   # harder fights, only these
+
+The pilots there pick the side towards the enemy and boost out of marked ground, but they always fly at the same share of their top speed. So a fast engine looks worse than it is, because they do not slow down for a turn.
 
 ## Shipyard
 

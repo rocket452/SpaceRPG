@@ -10,6 +10,8 @@ import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { PART_TUNING, PARTS, POINTS, runParts } from '../src/game/zone/parts';
 import { type Build, fits, HULLS, toWeapon, YARD_WEAPONS, yardWeapon } from '../src/game/zone/shipyard';
 import { buy, costOf, SHOP, shopOf, whyNot } from '../src/game/zone/shop';
+import { acquire, fitModule, fitOf, missing, moduleOf, MODULES, owns, STANDARD } from '../src/game/zone/modules';
+import { rollRewards, takeReward } from '../src/game/raid/raidRewards';
 import { MOBS, type MobKind, zoneShipFor } from '../src/game/zone/zoneData';
 import { burnOut, drifting } from '../src/game/zone/zoneShips';
 import { ShipModelBuilder } from '../src/game/shipModelBuilder';
@@ -233,6 +235,130 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   check('and nowhere else', !zone.player.safe && !zone.canBuy);
 }
 {
+  // Engines and shields: another way to fly, never simply a better one
+  const special = MODULES.filter((m) => m !== STANDARD[m.slot]);
+  check('every engine and shield gives something and costs something', special.every((m) => m.gives && m.costs));
+  check('and is either sold or built, for one price for all', special.every((m) => !!m.price !== !!m.built) && new Set(special.filter((m) => m.price).map((m) => m.price)).size === 1);
+  check('every kind of enemy has one that is built from what it leaves', (Object.keys(MOBS) as MobKind[]).every((kind) => special.filter((m) => m.built?.from === kind).length === 1));
+
+  const progress = { ...newProgress('vanguard_brawler'), level: 3 };
+  const [gyro, sprint, prow] = ['gyro', 'sprint', 'prow'].map((id) => moduleOf(id)!);
+  check('nothing comes without paying', !acquire(progress, gyro) && !acquire(progress, sprint) && !fitModule(progress, gyro) && fitOf(progress).engine === STANDARD.engine && !!missing(progress, sprint));
+  progress.credits = 700;
+  progress.materials.skiff = 9;
+  check('one is bought with credits', acquire(progress, gyro) && progress.credits === 400 && !acquire(progress, gyro) && progress.credits === 400, progress.credits);
+  check('another one is built from materials', acquire(progress, sprint) && progress.materials.skiff === 1 && progress.credits === 400, progress.materials);
+  acquire(progress, prow);
+  const zone = new HuntingZoneController(progress);
+  zone.createEngine();
+  const { ship } = zone.player;
+  const usual = { turn: ship.shipClass.turnRate, front: ship.shields.front.max, back: ship.shields.back.max };
+  ship.shields.front.current = usual.front / 2;
+  fitModule(progress, gyro);
+  fitModule(progress, prow);
+  zone.refitModules();
+  check('a Gyro drive turns faster and flies slower', ship.shipClass.turnRate > usual.turn * 1.3 && ship.shipClass.maxSpeed < 10 && zone.player.speed === ship.shipClass.maxSpeed, ship.shipClass.turnRate);
+  check('a Prow shield is strong in front and weak behind', Math.abs(ship.shields.front.max - usual.front * 1.5) < 1 && Math.abs(ship.shields.back.max - usual.back * 0.4) < 1, ship.shields);
+  check('changing it does not repair a side', Math.abs(ship.shields.front.current / ship.shields.front.max - 0.5) < 0.01, ship.shields.front);
+  progress.classId = 'vector_dragoon';
+  check('every hull has its own slots', fitOf(progress).engine === STANDARD.engine && fitModule(progress, sprint) && fitOf(progress).engine === sprint);
+  progress.classId = 'vanguard_brawler';
+  check('and the others keep theirs', fitOf(progress).engine === gyro && fitOf(progress).shield === prow);
+  fitModule(progress, STANDARD.engine);
+  fitModule(progress, STANDARD.shield);
+  zone.refitModules();
+  check('the standard ones bring everything back', ship.shipClass.turnRate === usual.turn && ship.shields.front.max === usual.front && ship.shields.back.max === usual.back && ship.shipClass.maxSpeed === 10);
+}
+{
+  // What they do in flight and in a fight
+  const fly = (classId: string, fit: { engine?: string; shield?: string }) => {
+    const zone = new HuntingZoneController(newProgress(classId), { classId, fit, lineup: 'skiff', count: 1 });
+    const engine = zone.createEngine();
+    const run = (seconds: number, each?: () => void) => { for (let t = 0; t < seconds; t += 1 / 60) { each?.(); engine.update(1 / 60); } };
+    // The enemy stays out of it
+    Object.assign(zone.mobs[0].position, { x: 0, z: 150 });
+    Object.assign(engine.player.position, { x: 0, z: 0 });
+    engine.player.rotation.y = 0;
+    return { zone, engine, me: engine.player, foe: zone.mobs[0], run };
+  };
+  for (const classId of ['vanguard_brawler', 'vector_dragoon']) {
+    const { engine, me, run } = fly(classId, { engine: 'sidestep' });
+    engine.helm.turn = 1;
+    engine.boost();
+    engine.helm.turn = 0;
+    run(1.5);
+    check(`a Sidestep drive jumps 15 m to the left (${me.shipClass.name})`, Math.abs(me.position.x - 15) < 1 && Math.abs(me.position.z) < 1, me.position);
+    engine.boost();
+    run(1);
+    check('and not again before it is ready', Math.abs(me.position.x - 15) < 1, me.position);
+  }
+  const reverse = (engineId: string) => {
+    const { engine, me, run } = fly('vanguard_brawler', { engine: engineId });
+    engine.helm.push = -1;
+    run(12);
+    return -me.speed;
+  };
+  const [slow, fast] = [reverse('engine'), reverse('tug')];
+  check('a Tug drive flies backwards much faster', slow > 2 && slow < 3.2 && fast > 6.5, [slow, fast]);
+
+  const wake = fly('vanguard_brawler', { engine: 'ember' });
+  wake.foe.position.z = 3;
+  wake.engine.boost();
+  const { hull } = wake.foe;
+  wake.run(0.6, () => { wake.foe.mob!.mode = 'idle'; Object.assign(wake.foe.position, { x: 0, z: 3 }); });
+  check('the fire of an Ember drive spares whoever is not in the fight', wake.zone.modules.fires.length > 0 && wake.foe.hull === hull, wake.foe.hull);
+  wake.foe.shields = { front: { current: 0, max: 98 }, back: { current: 0, max: 98 }, port: { current: 0, max: 98 }, starboard: { current: 0, max: 98 } };
+  wake.run(1.2, () => { Object.assign(wake.foe.mob!, { mode: 'fight', prey: wake.me.id, attackIn: 9 }); Object.assign(wake.foe.position, { x: 0, z: 3 }); });
+  check('and burns whoever is', wake.foe.hull < hull, wake.foe.hull);
+  wake.run(12);
+  check('it goes out', wake.zone.modules.fires.length === 0);
+
+  const powder = fly('vanguard_brawler', { shield: 'powder' });
+  Object.assign(powder.foe.position, { x: 0, z: 15 });
+  powder.zone.provoke(powder.foe, powder.zone.player, 1);
+  powder.run(0.05);
+  const all = () => powder.foe.hull + powder.zone.shieldOf(powder.foe);
+  const full = all();
+  powder.engine.applyDamage(powder.foe, powder.me, 400, 'mob_blast');
+  powder.run(0.1);
+  const after = all();
+  check('a side of a Powder shield that breaks hurts the enemy', after < full - 40, [full, after]);
+  powder.engine.applyDamage({ ...powder.foe, position: { x: 15, y: 0, z: 0 } }, powder.me, 400, 'mob_blast');
+  powder.run(0.1);
+  check('but not twice in a row', all() === after && powder.me.shields.port.current < 1, [after, all()]);
+
+  const mirror = fly('vanguard_brawler', { shield: 'mirror' });
+  Object.assign(mirror.foe.position, { x: 0, z: 15 });
+  mirror.zone.provoke(mirror.foe, mirror.zone.player, 1);
+  mirror.run(0.05);
+  const health = () => mirror.foe.hull + mirror.zone.shieldOf(mirror.foe);
+  const before = health();
+  mirror.engine.applyDamage(mirror.foe, mirror.me, 40, 'mob_blast');
+  mirror.run(0.05);
+  const without = health();
+  mirror.engine.rechargeSide('front');
+  mirror.engine.applyDamage(mirror.foe, mirror.me, 40, 'mob_blast');
+  mirror.run(0.05);
+  check('a Mirror shield throws half of a hit back, only with the picked side', without === before && Math.abs(before - health() - 20) < 3, [before, without, health()]);
+  mirror.zone.mobs[0].position.z = 160;
+  mirror.zone.player.lastHit = 1e9; // or it repairs itself between fights
+  const low = mirror.me.shields.front.current;
+  mirror.run(3);
+  check('and does not recharge meanwhile', mirror.me.shields.front.current === low, [low, mirror.me.shields.front.current]);
+
+  const gain = (speed: number) => {
+    const { zone, me, run } = fly('vector_dragoon', { shield: 'slipstream' });
+    zone.player.lastHit = 1e9;
+    me.targetSpeed = speed;
+    run(3);
+    me.shields.back.current = 0;
+    run(1);
+    return me.shields.back.current;
+  };
+  const [still, moving] = [gain(0), gain(99)];
+  check('a Slipstream shield lives from speed', moving > 8 * still && still > 0, [still, moving]);
+}
+{
   // Saves
   const store: Record<string, string> = {};
   (globalThis as any).localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } };
@@ -251,6 +377,19 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   again.shop!.stock[0].kind = 'no such weapon';
   saveProgress(again);
   check('a shop that makes no sense is filled anew', !loadProgress()!.shop);
+  // Engines and shields used to be gear that only made numbers bigger
+  store['spacerpg.zone.v1'] = JSON.stringify({ ...old, credits: 100, materials: { ray: 3, 'no such thing': 2 }, gear: { hull: { slot: 'hull', rarity: 0, bonus: 0.04 }, engine: { slot: 'engine', rarity: 1, bonus: 0.05 }, shield: { slot: 'shield', rarity: 1, bonus: 0.09 } }, fits: { sanctuary_support: { engine: 'gyro', shield: 'gyro' } }, modules: ['nonsense', 'comet', 'comet'] });
+  const traded = loadProgress()!;
+  check('old engine and shield gear becomes credits, once', traded.credits === 700 && traded.traded === 600 && Object.keys(traded.gear).join() === 'hull', traded);
+  saveProgress(traded);
+  check('really only once', loadProgress()!.credits === 700);
+  check('slots only hold what fits there and belongs to the pilot', traded.modules.join() === 'comet' && traded.fits.sanctuary_support.engine === 'engine' && traded.fits.sanctuary_support.shield === 'shield' && Object.keys(traded.materials).join() === 'ray', traded);
+  const prize = rollRewards('normal', 'Sunforged');
+  check('a raid offers two pieces of gear and something new for a slot', prize.length === 3 && prize.filter((r) => r.piece).length === 2 && !!prize[2].module && !owns(traded, prize[2].module), prize);
+  takeReward(prize[2]);
+  check('which the pilot then has', loadProgress()!.modules.includes(prize[2].module!.id));
+  saveProgress({ ...traded, modules: MODULES.map((m) => m.id) });
+  check('or credits, for those who have everything', !!rollRewards('normal', 'Sunforged')[2].credits);
   check('weapons that no longer exist disappear', again.weapons.length === 4 && loadout(again).length === 3, again.loadouts);
 }
 

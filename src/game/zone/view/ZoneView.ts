@@ -12,9 +12,25 @@ import { ZoneScenery } from './ZoneScenery';
 import { zoneFog, ZoneSky } from './ZoneSky';
 
 const PODS = 40;
+/** Fires of a wake that are drawn at once. A boost of the fastest ship leaves fewer. */
+const FIRES = 48;
 const GOOD = 0x5ff0a8;
 /** Length that a repair line is built with, it is stretched to fit. */
 const LINE = 40;
+
+/** Discs on the ground that are bright in the middle and fade out to their rim. */
+function fireMesh(): THREE.InstancedMesh {
+  const disc = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
+  const shade = new Float32Array(disc.attributes.position.count * 3).fill(0);
+  shade.fill(1, 0, 3);
+  disc.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+  const mesh = new THREE.InstancedMesh(disc, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), FIRES);
+  mesh.frustumCulled = false;
+  mesh.setColorAt(0, new THREE.Color());
+  mesh.renderOrder = 1;
+  mesh.count = 0;
+  return mesh;
+}
 
 /** Draws what only the hunting zone has: its scenery, marked ground, loot, target ring and names. */
 export class ZoneView implements MapView {
@@ -24,6 +40,7 @@ export class ZoneView implements MapView {
   private readonly labels = new ZoneLabels();
   private readonly marks = new Map<string, { mesh: THREE.Mesh; cast: MobCast }>();
   private readonly pods: THREE.InstancedMesh;
+  private readonly fires = fireMesh();
   private readonly ring: THREE.Mesh;
   /** Ground in front of an open side: a gap in the shields, or behind a siege ship. */
   private readonly behind: THREE.Mesh;
@@ -50,7 +67,7 @@ export class ZoneView implements MapView {
     this.behind = createSector(6, 27, Math.PI / 4, Math.PI / 2, 0xffffff);
     this.behind.rotation.order = 'YXZ';
     this.lines.forEach((mesh) => (mesh.rotation.order = 'YXZ'));
-    this.group.add(this.sky.group, this.scenery.group, this.pods, this.ring, this.behind, this.lamp, ...this.lines);
+    this.group.add(this.sky.group, this.scenery.group, this.pods, this.fires, this.ring, this.behind, this.lamp, ...this.lines);
     scene.add(this.group);
     this.before = { fog: scene.fog };
     scene.fog = zoneFog();
@@ -150,6 +167,7 @@ export class ZoneView implements MapView {
     this.drawMarks();
     this.drawLines();
     this.drawPods();
+    this.drawFires();
 
     const target = zone.mobById(me.targetId) ?? zone.pilotById(me.targetId)?.ship;
     this.drawBehind(target);
@@ -244,6 +262,27 @@ export class ZoneView implements MapView {
     mesh.geometry.dispose();
     (mesh.material as THREE.Material).dispose();
     this.marks.delete(id);
+  }
+
+  /** What an Ember drive left behind: two glowing discs that flicker against each other, and go out at the end. */
+  private drawFires() {
+    const { modules: { fires, fit }, time } = this.zone;
+    const { wide = 1, time: lasts = 1 } = fit.engine.wake ?? {};
+    const count = Math.min(FIRES / 2, fires.length);
+    for (let i = 0; i < count; i++) {
+      const { x, z, age } = fires[fires.length - 1 - i];
+      const light = Math.min(1, age * 4) * Math.min(1, (lasts - age) / 2);
+      [0, 1].forEach((layer) => {
+        const beat = 0.5 + 0.5 * Math.sin(time * (layer ? 7 : 4.6) + x * 0.7 + z);
+        const size = wide * (layer ? 0.42 + 0.12 * beat : 0.92 + 0.08 * beat);
+        this.matrix.makeScale(size, 1, size).setPosition(x, -0.5 + layer * 0.1, z);
+        this.fires.setMatrixAt(i * 2 + layer, this.matrix);
+        this.fires.setColorAt(i * 2 + layer, this.tint.set(layer ? '#ffb347' : '#ff5a1c').multiplyScalar(light * (layer ? 0.6 + 0.5 * beat : 0.34 + 0.12 * beat)));
+      });
+    }
+    this.fires.count = count * 2;
+    this.fires.instanceMatrix.needsUpdate = true;
+    if (this.fires.instanceColor) this.fires.instanceColor.needsUpdate = true;
   }
 
   private drawPods() {

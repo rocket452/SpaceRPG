@@ -12,6 +12,7 @@ import { CAMPS, ZONE_SHIPS, zoneShipFor } from '../src/game/zone/zoneData';
 import { fitsOn, inHold, loadout, mountFound, weaponOf } from '../src/game/zone/arsenal';
 import type { YardWeapon } from '../src/game/zone/shipyard';
 import { buy, shopOf, whyNot } from '../src/game/zone/shop';
+import { acquire, fitModule, fitOf, MODULES, owns, shortName, SLOTS } from '../src/game/zone/modules';
 import { newProgress } from '../src/game/zone/zoneProgress';
 import { ShipEntity } from '../src/types';
 import { trigger } from './trigger';
@@ -48,6 +49,19 @@ function shopping(zone: HuntingZoneController): number {
   return best && buy(progress, best.item.id) ? 1 : 0;
 }
 
+/** Gets every engine and shield as soon as it can, and changes them now and then as somebody would who tries them out. */
+function slots(zone: HuntingZoneController, got: string[], minutes: number) {
+  const { progress } = zone;
+  MODULES.forEach((m) => {
+    if (acquire(progress, m)) got.push(`${shortName(m)} ${minutes.toFixed(0)}`);
+  });
+  SLOTS.forEach((slot) => {
+    const mine = MODULES.filter((m) => m.slot === slot && owns(progress, m));
+    const next = mine[Math.floor(minutes / 2) % mine.length];
+    if (fitOf(progress)[slot] !== next && fitModule(progress, next)) zone.refitModules();
+  });
+}
+
 function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
   const zone = new HuntingZoneController(newProgress(classId));
   const engine = zone.createEngine();
@@ -56,6 +70,7 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
   const levelAt: number[] = [0];
   let deaths = 0;
   let bought = 0;
+  const got: string[] = [];
   let wasLost = false;
   let fighting = 0;
   let lowest = 1;
@@ -101,7 +116,7 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
     const hunters = zone.mobs.filter((m) => m.mob!.mode === 'fight' && m.mob!.prey === ship.id);
     if (hunters.length) {
       fighting += STEP;
-      lowest = Math.min(lowest, (ship.hull + Object.values(ship.shields).reduce((s, a) => s + a.current, 0)) / (ship.maxHull + 4 * ship.shields.front.max));
+      lowest = Math.min(lowest, (ship.hull + Object.values(ship.shields).reduce((s, a) => s + a.current, 0)) / (ship.maxHull + Object.values(ship.shields).reduce((s, a) => s + a.max, 0)));
     }
     if (!hunters.length && wasFighting) {
       packs++;
@@ -110,12 +125,14 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
     }
     wasFighting = hunters.length > 0;
     if (!hunters.length && zone.canRefit) {
-      bought += shopping(zone);
+      // Weapons and parts compete for the same credits, so the pilot takes turns
+      if (Math.floor(time / 60) % 2) slots(zone, got, time / 60);
+      else bought += shopping(zone);
       useFinds(zone);
     }
 
     // Rests when hurt, as people do
-    const share = (ship.hull + Object.values(ship.shields).reduce((s, a) => s + a.current, 0)) / (ship.maxHull + 4 * ship.shields.front.max);
+    const share = (ship.hull + Object.values(ship.shields).reduce((s, a) => s + a.current, 0)) / (ship.maxHull + Object.values(ship.shields).reduce((s, a) => s + a.max, 0));
     if (!hunters.length && share < 0.7) {
       ship.targetSpeed = 0;
       ship.targetAngularVelocity = 0;
@@ -178,6 +195,7 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
     low: lows / Math.max(1, packs), packTime: fighting / Math.max(1, packs), credits: p.credits, levelAt, contracts: p.finished.length,
     gear: Object.values(p.gear).map((g) => `${g!.slot} +${Math.round(g!.bonus * 100)}%`).join(', '),
     finds: `${p.finds} found, ${bought} bought, on board: ${loadout(p).map(({ item, weapon }) => `${item.standard ? '' : ['', 'fine ', 'rare '][item.rarity] + '+' + Math.round(item.bonus * 100) + '% '}${weapon.short}`).join(', ')}`,
+    slots: `minute of each part: ${got.join(', ') || 'none'}; left over: ${Object.entries(p.materials).map(([kind, count]) => `${count} ${kind}`).join(', ')}`,
     captains: zone.pilots.filter((c) => c.captain).map((c) => (c.ship.isDestroyed ? 'lost' : 'alive')).join(' '),
   };
 }
@@ -192,7 +210,7 @@ for (const ship of ZONE_SHIPS.filter((s) => !only || s.title.toLowerCase() === o
       console.log(
         `${ship.title.padEnd(9)}${style.padEnd(6)} level ${String(r.level).padStart(2)}  kills ${String(r.kills).padStart(3)}  lost ${r.deaths}` +
         `  ${r.perKill.toFixed(1)}s per kill  ${r.packTime.toFixed(0)}s per fight  health low ${Math.round(r.low * 100)}%  fighting ${Math.round(r.fightShare * 100)}%` +
-        `  contracts ${r.contracts}  credits ${r.credits}  levels at ${r.levelAt.slice(1).map((t) => t.toFixed(1)).join(' ')}  [${r.gear}] [${r.finds}] ${r.captains}`
+        `  contracts ${r.contracts}  credits ${r.credits}  levels at ${r.levelAt.slice(1).map((t) => t.toFixed(1)).join(' ')}  [${r.gear}] [${r.finds}] [${r.slots}] ${r.captains}`
       );
     }
   }

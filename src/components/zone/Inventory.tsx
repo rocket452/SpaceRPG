@@ -5,11 +5,13 @@ import {
 } from '../../game/zone/arsenal';
 import type { HuntingZoneController } from '../../game/zone/HuntingZoneController';
 import { hullOf, yardWeapon } from '../../game/zone/shipyard';
+import { acquire, fitModule, type Fit, fitOf, missing, type Module, moduleOf, type ModuleSlot, owns, priceText, SLOTS, STANDARD } from '../../game/zone/modules';
 import { buy, costOf, shopOf, whyNot } from '../../game/zone/shop';
-import { GEAR, type GearSlot, MOBS, RARITY, zoneShipFor } from '../../game/zone/zoneData';
+import { GEAR, type GearSlot, type MobKind, MOBS, RARITY, zoneShipFor } from '../../game/zone/zoneData';
 import type { ZoneProgress } from '../../game/zone/zoneProgress';
 import { soundManager } from '../../audio/soundManager';
 import { Dock, Firepower, Ghost, LIST, useCarry, WeaponCard } from '../yard/WeaponDock';
+import { Effects, ModuleIcon, ModuleList, SLOT_NAMES, Slots } from './Modules';
 
 const quiet = 'rounded-lg border border-slate-600 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800';
 
@@ -25,7 +27,8 @@ function tried(progress: ZoneProgress, change: (copy: ZoneProgress) => void) {
   return loadout(copy);
 }
 
-export type Page = 'hold' | 'shop';
+export type Page = 'hold' | 'shop' | 'parts';
+const KEYS: Record<string, Page> = { KeyI: 'hold', KeyB: 'shop', KeyU: 'parts' };
 
 interface InventoryProps {
   zone: HuntingZoneController;
@@ -36,7 +39,7 @@ interface InventoryProps {
 
 /**
  * What the pilot owns, and what the outpost sells. Weapons are dragged from the lists onto the hardpoints, and the arcs
- * show where they shoot. An offer can be tried on the ship before it is paid.
+ * show where they shoot. Engines and shields go into their two slots. All can be tried on the ship before they are paid.
  */
 export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose }) => {
   const { progress } = zone;
@@ -48,6 +51,10 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose
   /** The offer that the player looks at. */
   const [deal, setDeal] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
+  const [slot, setSlot] = useState<ModuleSlot>('engine');
+  /** An engine or shield that the pilot does not have and looks at, and the one under the mouse. */
+  const [want, setWant] = useState<Module | null>(null);
+  const [touched, setTouched] = useState<Module | null>(null);
   const [sure, setSure] = useState<string | null>(null);
   const [changes, setChanges] = useState(0);
   const mount = hull.mounts.find((m) => m.id === spot) ?? hull.mounts[0];
@@ -65,8 +72,11 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose
     setChanges((n) => n + 1);
   };
   const can = (id: string, mountId: string) => {
+    const module = moduleOf(id);
+    if (module) return module.slot === mountId;
     const item = find(id);
-    return !!item && fitsOn(hull.mounts.find((m) => m.id === mountId)!, item);
+    const place = hull.mounts.find((m) => m.id === mountId);
+    return !!item && !!place && fitsOn(place, item);
   };
   const drop = (copy: ZoneProgress, id: string, over: string, from?: string) => (over === LIST ? from && takeOff(copy, from) : mountFound(copy, over, id));
   /** Looks at an offer, on the hardpoint where it was dropped or on the first one that takes it. */
@@ -74,7 +84,25 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose
     setDeal(id);
     setSpot(mountId ?? (can(id, mount.id) ? mount.id : hull.mounts.find((m) => can(id, m.id))!.id));
   };
+  /** Puts an engine or shield into its slot, or only looks at it if it is not there yet to put in. */
+  const choose = (module: Module) => {
+    setSlot(module.slot);
+    setWant(owns(progress, module) ? null : module);
+    if (!owns(progress, module) || !zone.canRefit || fitOf(progress)[module.slot] === module) return;
+    fitModule(progress, module);
+    zone.refitModules();
+    setTouched(null);
+    setChanges((n) => n + 1);
+  };
+  const get = () => {
+    if (!want || !zone.canBuy || !acquire(progress, want)) return;
+    soundManager.playPickup();
+    zone.revision++;
+    choose(want);
+  };
   const { carry, grab, ghost } = useCarry(can, (id, over, from) => {
+    const module = moduleOf(id);
+    if (module) return over !== LIST ? choose(module) : from ? choose(STANDARD[module.slot]) : undefined;
     if (isOffer(id)) return over === LIST ? undefined : look(id, over);
     if (!zone.canRefit) return;
     drop(progress, id, over, from);
@@ -115,22 +143,26 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose
 
   const turn = (to: Page) => {
     setPage(to);
+    setWant(null);
+    setTouched(null);
     setSure(null);
     setHover(null);
   };
   // Seeing the shop is as good as being told about it
   useEffect(() => {
     if (page === 'shop') progress.taughtShop = true;
+    if (page === 'parts') progress.taughtSlots = true;
+    if (zone.hint?.text.startsWith(`Press ${page === 'shop' ? 'B' : page === 'parts' ? 'U' : 'I'} `)) zone.hint = null;
   }, [page]);
   const act = useRef((_: string) => {});
   act.current = (code) => {
-    const to: Page | null = code === 'KeyI' ? 'hold' : code === 'KeyB' ? 'shop' : null;
+    const to = KEYS[code];
     if (!to || to === page) onClose();
     else turn(to);
   };
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !['KeyI', 'KeyB', 'Escape'].includes(e.code)) return;
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !(e.code in KEYS || e.code === 'Escape')) return;
       e.preventDefault();
       act.current(e.code);
     };
@@ -189,6 +221,11 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose
   const common = hold.filter((item) => !item.rarity && canSell(progress, item));
   const materials = Object.entries(progress.materials).filter(([, count]) => count);
   const carried = find(carry?.id);
+  const carriedModule = moduleOf(carry?.id);
+  const fit = fitOf(progress);
+  const tryOut = (carry ? carriedModule && carry.over === carriedModule.slot && carriedModule : touched) || want;
+  const wouldFit: Fit = tryOut ? { ...fit, [tryOut.slot]: tryOut } : fit;
+  const barrier = want && (missing(progress, want) ?? (zone.canBuy ? null : `Fly to the outpost to ${want.built ? 'build' : 'buy'} it`));
 
   return (
     <div className="absolute inset-0 z-50 grid select-none grid-cols-[13.5rem_1fr_20.5rem] overflow-hidden bg-[#06131d] font-sans text-slate-100">
@@ -197,6 +234,8 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose
           <h1 className="text-2xl font-bold text-white">Inventory</h1>
           <div className="text-sm text-slate-300">Level {progress.level}, <span className="text-amber-200">{progress.credits.toLocaleString()} credits</span></div>
         </div>
+        <Slots fit={fit} open={page === 'parts' ? slot : undefined} carry={carry} can={can} onOpen={(to) => { turn('parts'); setSlot(to); }}
+          onGrab={free ? (e, from) => grab(e, fit[from].id, from) : undefined} />
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 text-xs text-slate-300">
           <section>
             <h2 className="mb-1 text-sm font-bold text-white">Gear</h2>
@@ -213,7 +252,7 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose
           {materials.length > 0 && (
             <section>
               <h2 className="mb-1 text-sm font-bold text-white">Materials</h2>
-              {materials.map(([name, count]) => <div key={name} className="flex justify-between leading-relaxed"><span>{name}</span><span className="tabular-nums">{count}</span></div>)}
+              {materials.map(([kind, count]) => <div key={kind} className="flex justify-between leading-relaxed"><span>{MOBS[kind as MobKind].drop}</span><span className="tabular-nums">{count}</span></div>)}
             </section>
           )}
           <section>
@@ -236,24 +275,47 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose
         <div className="pointer-events-none absolute inset-x-3 top-4">
           <div className="text-xl font-bold text-white">{setup.title}</div>
           <p className={`max-w-sm text-sm leading-snug ${free || page === 'shop' ? 'text-slate-300' : 'font-semibold text-amber-300'}`}>
-            {page === 'shop' ? 'Pick a weapon to try it on your ship before you buy it.' : free ? 'Drag a weapon onto a hardpoint. The coloured fields show where it can shoot.' : 'You are in a fight. Weapons can be changed when it is over.'}
+            {page === 'parts' ? (free ? 'Every engine and shield is good at one thing and pays for it with another.' : 'You are in a fight. Engines and shields can be changed when it is over.')
+              : page === 'shop' ? 'Pick a weapon to try it on your ship before you buy it.' : free ? 'Drag a weapon onto a hardpoint. The coloured fields show where it can shoot.' : 'You are in a fight. Weapons can be changed when it is over.'}
           </p>
         </div>
         <div className="pointer-events-none absolute inset-x-3 bottom-4 flex items-end justify-between gap-4">
-          <Firepower now={mounted} then={shown} />
-          <div className="rounded-xl bg-[#071621]/80 px-3 py-2 text-right text-xs text-slate-300">{Math.round(zone.player.ship.maxHull)} hull,<br />{Math.round(zone.player.ship.shields.front.max)} shield on each side</div>
+          {page === 'parts' ? <Effects zone={zone} then={wouldFit} /> : (<>
+            <Firepower now={mounted} then={shown} />
+            <div className="rounded-xl bg-[#071621]/80 px-3 py-2 text-right text-xs text-slate-300">{Math.round(zone.player.ship.maxHull)} hull,<br />{Math.round(zone.shieldMost(zone.player.ship))} shield in all</div>
+          </>)}
         </div>
       </main>
 
       <aside data-list className={`flex min-h-0 flex-col gap-1.5 p-4 pl-2 ${carry?.from && carry.over === LIST ? 'bg-cyan-300/10' : ''}`}>
-        <div className="mb-1 grid shrink-0 grid-cols-2 gap-1 rounded-lg bg-black/30 p-1" role="tablist">
-          {([['hold', 'Your weapons', 'I'], ['shop', 'Weapon shop', 'B']] as const).map(([to, name, key]) => (
-            <button key={to} role="tab" aria-selected={page === to} onClick={() => turn(to)} className={`rounded-md py-1.5 text-sm font-semibold ${page === to ? 'bg-[#12384a] text-white' : 'text-slate-300 hover:text-white'}`}>
+        <div className="mb-1 grid shrink-0 grid-cols-[1fr_0.8fr_1.5fr] gap-1 rounded-lg bg-black/30 p-1" role="tablist">
+          {([['hold', 'Weapons', 'I'], ['shop', 'Shop', 'B'], ['parts', 'Engine, shield', 'U']] as const).map(([to, name, key]) => (
+            <button key={to} role="tab" aria-selected={page === to} onClick={() => turn(to)} className={`whitespace-nowrap rounded-md py-1.5 text-[13px] font-semibold ${page === to ? 'bg-[#12384a] text-white' : 'text-slate-300 hover:text-white'}`}>
               {name} <span className="text-xs font-normal text-slate-400">{key}</span>
             </button>
           ))}
         </div>
-        {page === 'shop' ? (<>
+        {page === 'parts' ? (<>
+        <div className="flex items-center justify-between">
+          <div className="flex gap-1">
+            {SLOTS.map((to) => (
+              <button key={to} aria-pressed={slot === to} onClick={() => { setSlot(to); setWant(null); }} className={`rounded-md px-3 py-1 text-sm font-semibold ${slot === to ? 'bg-cyan-300 text-slate-950' : 'text-slate-300 hover:text-white'}`}>{SLOT_NAMES[to]}s</button>
+            ))}
+          </div>
+          <span className="text-sm font-semibold text-amber-200">{progress.credits.toLocaleString()} credits</span>
+        </div>
+        <div className="-mr-2 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-2">
+          <ModuleList zone={zone} slot={slot} chosen={want?.id ?? null} onPick={choose} onGrab={(e, module) => (free || !owns(progress, module)) && grab(e, module.id)} onHover={setTouched} />
+        </div>
+        {want && (
+          <div className="shrink-0 space-y-1.5 pt-1">
+            <div className={`text-xs ${barrier ? 'font-semibold text-amber-300' : 'text-slate-300'}`}>{barrier ?? 'Every ship of yours can use it afterwards'}</div>
+            <button disabled={!!barrier} onClick={get} className="w-full rounded-lg bg-cyan-300 px-3 py-2 text-sm font-bold text-slate-950 enabled:hover:bg-cyan-200 disabled:opacity-40">
+              {want.built ? 'Build' : 'Buy'} and fit for {priceText(want)}
+            </button>
+          </div>
+        )}
+        </>) : page === 'shop' ? (<>
         <div className="flex items-baseline justify-between text-xs text-slate-300">
           <span>New ones after {shop.until - progress.kills} more kills</span>
           <span className="text-sm font-semibold text-amber-200">{progress.credits.toLocaleString()} credits</span>
@@ -295,7 +357,7 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose
         )}
         </>)}
       </aside>
-      <Ghost at={ghost} weapon={carried && weaponOf(carried)} name={carried && foundName(carried)} />
+      <Ghost at={ghost} weapon={carried && weaponOf(carried)} name={carried && foundName(carried)}>{carriedModule && <><ModuleIcon module={carriedModule} size={26} />{carriedModule.name}</>}</Ghost>
     </div>
   );
 };

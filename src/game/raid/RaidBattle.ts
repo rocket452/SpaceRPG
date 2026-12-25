@@ -232,10 +232,8 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
 
   protected equip(c: Crew, gear: GearBonus) {
     const { ship } = c;
-    c.flight.top *= 1 + gear.engine;
     c.might = 1 + gear.weapon;
     ship.hull = ship.maxHull = Math.round(ship.maxHull * (1 + gear.hull));
-    SIDES.forEach((side) => (ship.shields[side].current = ship.shields[side].max = Math.round(ship.shields[side].max * (1 + gear.shield))));
   }
 
   protected enlist(id: string, name: string, color: string, kit: RaidShip, human: boolean): Crew {
