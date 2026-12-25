@@ -17,6 +17,7 @@ import {
 } from '../types';
 import { soundManager } from '../audio/soundManager';
 import { followCourse, Helm } from './helm';
+import { playerGuns, Trigger } from './gunnery';
 import { ShipFlightController } from './ShipFlightController';
 import { DirectionalShieldSystem } from './DirectionalShieldSystem';
 import { StarbaseSiegeModeController } from './StarbaseSiegeModeController';
@@ -50,6 +51,8 @@ export class SpaceCombatEngine {
   public get still(): boolean {
     return hold.on || this.paused || !!this.huntingZone?.paused || !!this.raid?.paused;
   }
+  /** The player's finger on the guns, see gunnery.ts. */
+  public readonly trigger = new Trigger();
   /** Where the camera looks, as a bearing. The radar has the same side up. */
   public viewYaw = 0;
   public siegeController: StarbaseSiegeModeController | null = null;
@@ -805,6 +808,7 @@ export class SpaceCombatEngine {
 
     this.huntingZone?.update(delta, this);
     this.duel?.update(delta);
+    if (this.player.isPlayer && !this.player.isDestroyed) this.trigger.update(delta, this, this.player, playerGuns(this));
 
     // 3. Update Projectiles
     this.updateProjectiles(delta);
@@ -1597,105 +1601,6 @@ export class SpaceCombatEngine {
     }
 
     return true;
-  }
-
-  // Fire all ready weapons in a specific weapon group on target
-  public fireWeaponGroup(shooter: ShipEntity, weaponIndices: number[], target?: ShipEntity): boolean {
-    if (shooter.isDestroyed) return false;
-    let firedAny = false;
-    let readyCount = 0;
-    let outOfArcCount = 0;
-
-    weaponIndices.forEach((idx) => {
-      const w = shooter.weapons[idx];
-      if (w && w.currentCooldown <= 0) {
-        readyCount++;
-        const isHealingWeapon =
-          w.isHealShield ||
-          w.isHealHull ||
-          w.type === 'shield_transfer_beam' ||
-          w.type === 'hull_repair_beam';
-
-        if (isHealingWeapon) {
-          if (this.fireWeapon(shooter, idx, target)) {
-            firedAny = true;
-          }
-        } else if (w.isTorpedo) {
-          if (!target || !target.isDestroyed) {
-            if (this.fireWeapon(shooter, idx, target)) {
-              firedAny = true;
-            }
-          }
-        } else if (target && !target.isDestroyed) {
-          const inArc = SpaceCombatEngine.isInFiringArc(shooter.position, shooter.rotation.y, target.position, w.firingArc, w);
-          const inRange = this.getDistance(shooter.position, target.position) <= w.range;
-          if (inArc && inRange) {
-            if (this.fireWeapon(shooter, idx, target)) {
-              firedAny = true;
-            }
-          } else if (!inArc) {
-            outOfArcCount++;
-          }
-        }
-      }
-    });
-
-    if (!firedAny && readyCount > 0 && outOfArcCount > 0 && shooter.isPlayer && target) {
-      const firstW = shooter.weapons[weaponIndices[0]];
-      const wName = firstW ? firstW.name : 'Weapon';
-      this.addLog(`${wName} does not point at the target.`, 'system');
-      soundManager.playErrorAlert?.();
-    }
-
-    return firedAny;
-  }
-
-  // Fire all ready Phaser / Beam weapons on target
-  public firePhasers(shooter: ShipEntity, target?: ShipEntity): boolean {
-    if (shooter.isDestroyed || (target && target.isDestroyed)) return false;
-    if (!target) return false;
-    let firedAny = false;
-    let readyCount = 0;
-    let outOfArcCount = 0;
-
-    shooter.weapons.forEach((w, idx) => {
-      if (!w.isTorpedo && w.currentCooldown <= 0) {
-        readyCount++;
-        const inArc = SpaceCombatEngine.isInFiringArc(shooter.position, shooter.rotation.y, target.position, w.firingArc, w);
-        const inRange = this.getDistance(shooter.position, target.position) <= w.range;
-        if (inArc && inRange) {
-          if (this.fireWeapon(shooter, idx, target)) {
-            firedAny = true;
-          }
-        } else if (!inArc) {
-          outOfArcCount++;
-        }
-      }
-    });
-
-    if (!firedAny && readyCount > 0 && outOfArcCount > 0 && shooter.isPlayer) {
-      this.addLog(`The guns do not point at the target.`, 'system');
-      soundManager.playErrorAlert?.();
-    }
-
-    return firedAny;
-  }
-
-  // Fire all ready Torpedo launchers on target
-  public fireTorpedoes(shooter: ShipEntity, target?: ShipEntity): boolean {
-    if (shooter.isDestroyed) return false;
-    if (target && target.isDestroyed) return false;
-    let firedAny = false;
-
-    shooter.weapons.forEach((w, idx) => {
-      if (w.isTorpedo && w.currentCooldown <= 0) {
-        if (this.fireWeapon(shooter, idx, target)) {
-          firedAny = true;
-        }
-      }
-    });
-
-    return firedAny;
   }
 
   // Calculate exact weapon impact point (Shield Arc surface if shield active, or Hull surface if depleted/invisible)

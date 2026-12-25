@@ -17,10 +17,8 @@ export interface FleetHudProps {
   engine: SpaceCombatEngine;
   mission: Mission;
   target: ShipEntity | null;
-  autoFire: boolean;
   cameraMode: CameraMode;
   isMuted: boolean;
-  onAutoFire: () => void;
   onCamera: (mode: CameraMode) => void;
   onMute: () => void;
   onShips: () => void;

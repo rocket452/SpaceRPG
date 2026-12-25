@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Menu, Target as TargetIcon, X } from 'lucide-react';
 import { adviseLeviathan, callName } from '../../game/leviathanAdvice';
 import type { ShieldArcKey } from '../../types';
-import { gunsOf } from '../../game/shipGuns';
-import { Bar, Guns, PANEL, Slot } from '../hudParts';
+import { fireGuns, playerGuns } from '../../game/gunnery';
+import { Bar, FireSlot, GunKeys, PANEL, Slot } from '../hudParts';
 import { ShipFlightController } from '../../game/ShipFlightController';
 import { ShieldArcs } from '../ShieldArcs';
 import { allStop } from '../useHelm';
@@ -24,13 +24,14 @@ const TAP = 250; // ms: a shorter press still turns the ship a little
 
 /** The same display for phones and tablets, with buttons to steer. */
 export const FleetTouch: React.FC<FleetHudProps> = (props) => {
-  const { engine, mission, target, autoFire, cameraMode, isMuted } = props;
+  const { engine, mission, target, cameraMode, isMuted } = props;
   const { player, bossRaidController: raid, siegeController: siege, duel } = engine;
   const [open, setOpen] = useState(false);
   const turning = useRef({ timer: 0, since: 0 });
   const select = (id: string) => (player.targetId = id);
   const advice = raid ? adviseLeviathan(raid, player) : duel?.advice();
   const aim = aimHint(engine, target);
+  const guns = playerGuns(engine);
   const profile = player.powerController?.getActiveProfile() ?? player.powerPreset;
   const views = Object.keys(VIEWS) as CameraMode[];
   const top = player.shipClass.maxSpeed;
@@ -104,10 +105,10 @@ export const FleetTouch: React.FC<FleetHudProps> = (props) => {
           </div>
           <div className="order-1 w-full sm:order-3 sm:w-[340px]">
             {aim && !(duel && advice) && <div className="mb-1.5 text-center sm:text-right"><span className={`rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold ${aim.urgent ? 'text-red-300' : 'text-amber-300'}`}>{aim.text}</span></div>}
-            {duel && <div className="mb-1.5 flex justify-end"><Guns list={gunsOf(player, duel.foe.ship)} /></div>}
+            <div className="mb-1.5 flex justify-end"><GunKeys guns={guns} onFire={(gun) => fireGuns(engine, gun)} /></div>
             <div className="flex flex-wrap justify-end gap-1.5">
               {!duel && <button onClick={() => engine.cycleTarget(player)} aria-label="Next target" className={`${ROUND} h-16 w-[62px]`}><TargetIcon size={22} /></button>}
-              {!duel && <div className="pointer-events-auto touch-none"><Slot wide="w-[62px]" hotkey={autoFire ? 'On' : 'Off'} name="Auto" hint="All weapons fire by themselves when they can hit" wait={0} total={1} active={autoFire} onDown={props.onAutoFire} /></div>}
+              <div className="pointer-events-auto touch-none"><FireSlot guns={guns} wide="w-[62px]" hotkey="" onFire={() => fireGuns(engine)} /></div>
               {buttonsOf(engine, target).map(({ id, main, hotkey, ...button }) => <div key={id} className="pointer-events-auto touch-none"><Slot wide="w-[62px]" hotkey={hotkey.startsWith('Hold') ? 'Hold' : ''} {...button} /></div>)}
             </div>
           </div>

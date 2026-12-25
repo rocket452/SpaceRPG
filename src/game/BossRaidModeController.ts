@@ -43,7 +43,7 @@ export const RAID_TUNING = {
     maxDamage: 80,
   },
   /** The support ship's own phaser, so that it heals more than it fights. */
-  supportPhaserDamage: 7,
+  supportPhaserDamage: 13,
 };
 
 export type GeneratorState = 'online' | 'open' | 'rebuilding';

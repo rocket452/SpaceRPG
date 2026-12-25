@@ -42,7 +42,7 @@ export interface AbilityDef {
   cooldown: number;
 }
 
-export const DASH: AbilityDef = { key: 'Space', name: 'Dash', hint: 'A quick burst the way you are moving. Nothing can hit you during it', cooldown: 6 };
+export const DASH: AbilityDef = { key: 'C', name: 'Dash', hint: 'A quick burst the way you are moving. Nothing can hit you during it', cooldown: 6 };
 
 export interface RaidShip {
   role: Role;
@@ -55,6 +55,7 @@ export interface RaidShip {
   flies: 'vanguard_brawler' | 'vector_dragoon' | 'sanctuary_support';
   hull: number;
   shield: number;
+  /** Few and heavy shots, because the player presses a key for each. */
   guns: { damage: number; every: number; color: string };
   abilities: AbilityDef[];
   stats: { toughness: number; speed: number; damage: number; support: number };
@@ -66,7 +67,7 @@ export const SHIPS: Record<Role, RaidShip> = {
     pitch: 'The boss always turns to you. Take a hit on one side, then turn the next one to it.',
     duties: ['Turn a fresh side to each big hit', 'Brace just before a hit to throw it back', 'Where you stand decides which sides the others can reach'],
     flies: 'vanguard_brawler', hull: 3300, shield: 1350,
-    guns: { damage: 152, every: 2, color: '#ffd27a' },
+    guns: { damage: 325, every: 4, color: '#ffd27a' },
     abilities: [
       { key: '1', name: 'Brace', hint: 'The side facing the boss takes a third of the damage for 2.6 s. Timed right before a hit, it throws it back', cooldown: 8 },
       { key: '2', name: 'Reroute', hint: 'Moves strength from your other sides to the one facing the boss and cools its scorch', cooldown: 12 },
@@ -80,7 +81,7 @@ export const SHIPS: Record<Role, RaidShip> = {
     pitch: 'Every two seconds its beam refills the weakest side of one ship. Choose who needs it, and be ready for the big hits.',
     duties: ['Click a crew member, or press Tab, to choose who is healed', 'Mend worn sides before the next hit', 'Bring lost ships back with Rekindle'],
     flies: 'sanctuary_support', hull: 2000, shield: 720,
-    guns: { damage: 96, every: 2.4, color: '#8ff5c8' },
+    guns: { damage: 172, every: 4, color: '#8ff5c8' },
     abilities: [
       { key: '1', name: 'Mend', hint: 'Refills the weakest side of your chosen ship and cools its scorch', cooldown: 3.5 },
       { key: '2', name: 'Tide', hint: 'Heals every side and the hull of all ships near you', cooldown: 13 },
@@ -91,15 +92,15 @@ export const SHIPS: Record<Role, RaidShip> = {
   },
   dps: {
     role: 'dps', roleName: 'Damage', name: 'Javelin', model: 'raid_javelin',
-    pitch: 'Its guns fire by themselves and build charge. Point the nose at an open side and spend it all with the Spear.',
+    pitch: 'Every hit of its guns builds charge. Point the nose at an open side and spend it all with the Spear.',
     duties: ['Break the side that is called', 'Save charge for the open side behind it', 'Shoot small enemies as soon as they appear'],
     flies: 'vector_dragoon', hull: 1750, shield: 640,
-    guns: { damage: 96, every: 1.6, color: '#7fe9ff' },
+    guns: { damage: 200, every: 3, color: '#7fe9ff' },
     abilities: [
       { key: '1', name: 'Spear', hint: 'Spends all charge in one beam along your nose. Aim before you fire', cooldown: 3 },
       { key: '2', name: 'Breaker', hint: 'A torpedo that does triple damage to a side that still stands', cooldown: 11 },
       { key: '3', name: 'Storm', hint: 'Lightning that jumps between all small enemies near you and slows them', cooldown: 14 },
-      { key: '4', name: 'Overdrive', hint: 'Guns fire twice as fast for 9 s. Best against an open side', cooldown: 40 },
+      { key: '4', name: 'Overdrive', hint: 'Your guns reload twice as fast for 9 s. Best against an open side', cooldown: 40 },
     ],
     stats: { toughness: 0.45, speed: 1, damage: 1, support: 0.1 },
   },
@@ -117,7 +118,7 @@ export const SKILL = {
   sanctuary: { time: 8, radius: 16, share: 0.55, perSecond: 60 },
   rekindle: { share: 0.7, bonus: 1.35, time: 10 },
   spear: { perCharge: 9, least: 20, half: 0.13, reach: 95 },
-  charge: { hit: 24, open: 36 },
+  charge: { hit: 50, open: 75 },
   breaker: { damage: 430, faces: 3, speed: 62 },
   storm: { damage: 480, reach: 65, slow: 4 },
   overdrive: { time: 9, speed: 1.2 },

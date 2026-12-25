@@ -1,9 +1,6 @@
 import type { ShipEntity, Weapon } from '../types';
 import { SpaceCombatEngine } from './spaceCombatEngine';
 
-/** A weapon and its cooldown, for the display. */
-export interface Gun { name: string; wait: number; total: number; hint?: string; /** It cannot hit the target from here. */ idle?: boolean }
-
 const SHORT: Record<string, string> = {
   brawler_fore_shield_stripper: 'Bow beam',
   brawler_port_pulse_battery: 'Left guns',
@@ -25,10 +22,6 @@ export const gunName = (w: Weapon): string => SHORT[w.id] ?? w.name;
 export const bears = (ship: ShipEntity, target: { position: ShipEntity['position'] }, w: Weapon): boolean =>
   Math.hypot(target.position.x - ship.position.x, target.position.z - ship.position.z) <= w.range &&
   SpaceCombatEngine.isInFiringArc(ship.position, ship.rotation.y, target.position, w.firingArc, w);
-
-/** The weapons that fire by themselves or in volleys. Plasma and healing beams have their own buttons. */
-export const gunsOf = (ship: ShipEntity, target?: ShipEntity | null): Gun[] =>
-  ship.weapons.filter((w) => !w.isTorpedo && !isHeal(w)).map((w) => ({ name: gunName(w), wait: Math.max(0, w.currentCooldown), total: w.cooldown, idle: !!target && !bears(ship, target, w) }));
 
 /** What the pilot has to do so that a gun reaches the target. */
 export function whyNoGun(ship: ShipEntity, target: ShipEntity, guns = ship.weapons.filter((w) => !w.isTorpedo && !isHeal(w))): string | null {

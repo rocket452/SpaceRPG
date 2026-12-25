@@ -13,6 +13,7 @@ import { HollowSunRaid } from '../game/hollowSun/HollowSunRaid';
 import { SunView } from '../game/hollowSun/view/SunView';
 import { SingingStormRaid } from '../game/singingStorm/SingingStormRaid';
 import { StormView } from '../game/singingStorm/view/StormView';
+import { playerGuns } from '../game/gunnery';
 import { setCourse } from '../game/helm';
 import type { MapView } from '../game/mapView';
 import { isCarrier } from './fleet/controls';
@@ -944,7 +945,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
           const rest = shown + (wanted - shown) * Math.min(1, delta * 4);
           weaponArcVisualizer.userData.shown = rest;
 
-          const guns = zone?.guns();
+          const guns = combatEngine.raid ? [] : playerGuns(combatEngine);
 
           const currentTarget = allShips.find(
             (s) => s.id === selectedTargetIdRef.current && !s.isDestroyed
@@ -968,8 +969,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
               if (ship.weapons && ship.weapons.length > 0) {
                 const matchingWeapons = ship.weapons.filter((w) => w.firingArc === arcType);
                 if (matchingWeapons.length > 0) {
-                  // In the duel the guns stay lit for as long as they reach
-                  isWeaponReady = matchingWeapons.some((w) => w.currentCooldown <= 0 || (combatEngine.duel && !w.isTorpedo));
+                  isWeaponReady = matchingWeapons.some((w) => w.currentCooldown <= 0);
                 }
               }
 
@@ -1016,10 +1016,12 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
               const baseColor = child.userData.baseColor ?? 0x38bdf8;
 
               const isLane = !!child.userData.isTorpedoLine;
-              const gun = guns?.find((g) => g.weapon.firingArc === arcType);
+              const gun = guns.find((g) => g.weapon.firingArc === arcType);
               if (gun) {
-                // Here the pilot fires: a lit arc means that a shot would hit, amber that it does extra damage
-                const [fill, line] = !gun.ready ? [0.05 * rest, (child.userData.rim ? 0.45 : 0.2) * rest] : [arcType === 'broadside_360' ? 0.03 : 0.28, child.userData.rim ? 1.4 : 0.8];
+                // The pilot fires: a lit arc means that a shot would hit, amber that this is a good moment
+                const [fill, line] = gun.ready ? [arcType === 'broadside_360' ? 0.03 : combatEngine.duel ? 0.15 : 0.28, child.userData.rim ? 1.4 : 0.8]
+                  : gun.mark && combatEngine.duel ? [0.1, child.userData.rim ? 0.8 : 0.34] // on target, but still loading
+                  : [0.05 * rest, (child.userData.rim ? 0.45 : 0.2) * rest];
                 lightZone(child, gun.ready && gun.open ? 0xffb52e : baseColor, fill, line, false);
               } else if (isInArcAndRange && isWeaponReady) {
                 // Target in arc, in range and weapon ready: bright, with light running outwards

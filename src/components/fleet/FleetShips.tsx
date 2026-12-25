@@ -14,10 +14,10 @@ interface FleetShipsProps {
 
 const { vanguard_brawler, vector_dragoon, sanctuary_support, aegis_hive_carrier } = PLAYABLE_SHIP_ARCHETYPES;
 const SHIPS: { ship: ShipClass; name: string; role: string; pitch: string; keys: string[] }[] = [
-  { ship: vanguard_brawler, name: 'Vanguard', role: 'Tank', pitch: 'Slow, but hard to break. Its strongest guns are on its sides.', keys: ['E Side Guns', 'Q Gravity Mine'] },
-  { ship: vector_dragoon, name: 'Dragoon', role: 'Damage', pitch: 'Fast and fragile. A charged Plasma Shot hits hard where a shield is down.', keys: ['E Plasma Shot', 'Q Vector Burst'] },
-  { ship: sanctuary_support, name: 'Sanctuary', role: 'Healer', pitch: 'Repairs the shields and hulls of its friends, with a few light guns.', keys: ['E Repair Beam', 'Q Aegis Wave'] },
-  { ship: aegis_hive_carrier, name: 'Hive Carrier', role: 'Carrier', pitch: 'Heavy and slow. Sends out six fighters that do its fighting.', keys: ['Space launch', 'E Detonate'] },
+  { ship: vanguard_brawler, name: 'Vanguard', role: 'Tank', pitch: 'Slow, but hard to break. Its strongest guns are on its sides.', keys: ['Space Fire', 'Q Gravity Mine'] },
+  { ship: vector_dragoon, name: 'Dragoon', role: 'Damage', pitch: 'Fast and fragile. A charged Plasma Shot hits hard where a shield is down.', keys: ['Space Turret', 'E Plasma Shot', 'Q Vector Burst'] },
+  { ship: sanctuary_support, name: 'Sanctuary', role: 'Healer', pitch: 'Repairs the shields and hulls of its friends, with a few light guns.', keys: ['E Repair Beam', 'R Shield Beam', 'Q Aegis Wave'] },
+  { ship: aegis_hive_carrier, name: 'Hive Carrier', role: 'Carrier', pitch: 'Heavy and slow. Sends out six fighters that do its fighting.', keys: ['Space Twin cannons', 'E Launch', 'Q Detonate'] },
 ];
 const STAGE = 'w-full overflow-hidden bg-[radial-gradient(ellipse_at_center,#15394a_0%,transparent_70%)]';
 

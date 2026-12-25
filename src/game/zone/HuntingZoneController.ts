@@ -2,6 +2,7 @@
 import { soundManager } from '../../audio/soundManager';
 import type { Asteroid, ShieldArcKey, ShipEntity, Weapon } from '../../types';
 import { around, steerTo } from '../helm';
+import { AimedGun, aimGuns, FIRE_HINT } from '../gunnery';
 import { isHeal, whyNoGun } from '../shipGuns';
 import { AsteroidObject } from '../Asteroid';
 import { DirectionalShieldSystem } from '../DirectionalShieldSystem';
@@ -19,21 +20,6 @@ import { Trial, TRIAL, trialCamp } from './trial';
 import { buildMob, classOf, buildPilotShip, damageAt, defenceAt, MobState, setMobLevel, strengthen } from './zoneShips';
 
 type Spot = { x: number; z: number };
-
-/** A key that is pressed this many seconds too early still counts. */
-export const EARLY = 0.45;
-
-export interface AimedGun {
-  weapon: Weapon;
-  /** Its place in the ship's list of weapons. */
-  index: number;
-  /** Whom it would hit from here. */
-  mark?: ShipEntity;
-  /** Cooled down and pointing at somebody. */
-  ready: boolean;
-  /** The hit would do extra damage. */
-  open: boolean;
-}
 
 /** A ship flown by the player or by the computer on the same side. */
 export interface Pilot {
@@ -204,15 +190,7 @@ export class HuntingZoneController {
   guns(): AimedGun[] {
     const { ship, safe } = this.me;
     const foes = this.foesOf(ship);
-    return ship.weapons
-      .map((weapon, index) => ({ weapon, index }))
-      .filter(({ weapon }) => !weapon.isTorpedo && !isHeal(weapon))
-      .sort((a, b) => (b.weapon.localFacingAngle ?? 0) - (a.weapon.localFacingAngle ?? 0))
-      .map(({ weapon, index }) => {
-        const mark = safe || ship.isDestroyed ? undefined : this.markFor(this.me, weapon, foes, true);
-        const ready = weapon.currentCooldown <= 0;
-        return { weapon, index, mark, ready: ready && !!mark, open: !!mark && this.isOpen(mark) };
-      });
+    return aimGuns(ship, (weapon) => (safe ? undefined : this.markFor(this.me, weapon, foes, true)), (mark) => this.isOpen(mark));
   }
 
   /** A hit from here does extra damage: burnt-out engines, or the open back of a siege ship. */
@@ -239,31 +217,10 @@ export class HuntingZoneController {
       return;
     }
     this.me.attacking = !!this.mobById(ship.targetId);
-    const fired = chosen.filter((gun) => gun.ready && this.discharge(engine, gun)).length > 0;
-    chosen.forEach((gun) => {
-      // A press a moment too early counts for a gun that cools down, and before anything points at an enemy
-      if (gun.weapon.currentCooldown < EARLY && (gun.mark ? !gun.ready : !fired)) this.early.set(gun.index, this.time + Math.max(0, gun.weapon.currentCooldown) + EARLY);
-    });
+    const fired = engine.trigger.press(engine, ship, chosen);
     if (fired || chosen.some((g) => g.mark)) return;
     this.aimless = 1; // says at once what is wrong
     if (guns.some((g) => g.mark)) this.say(ship.position, 'Not in its arc', 'note');
-  }
-
-  /** Guns whose key was pressed a moment too early, and until when that counts. */
-  private readonly early = new Map<number, number>();
-  private shots = 0;
-
-  private discharge(engine: SpaceCombatEngine, { index, mark }: AimedGun): boolean {
-    this.early.delete(index);
-    if (!mark || !engine.fireWeapon(this.me.ship, index, mark)) return false;
-    this.shots++;
-    return true;
-  }
-
-  private fireEarly(engine: SpaceCombatEngine) {
-    if (!this.early.size) return;
-    this.guns().forEach((gun) => this.early.has(gun.index) && gun.ready && this.discharge(engine, gun));
-    this.early.forEach((until, index) => this.time > until && this.early.delete(index));
   }
 
   private holdFire() {
@@ -349,9 +306,8 @@ export class HuntingZoneController {
   /** Why no gun reaches the target, or which key fires, for the display. */
   aim: string | null = null;
   private aimless = 0;
-  private idle = 0;
 
-  private checkAim(dt: number) {
+  private checkAim(dt: number, engine: SpaceCombatEngine) {
     const { ship, attacking, safe } = this.me;
     const chosen = this.mobById(ship.targetId);
     const fighting = chosen?.mob!.mode === 'fight' && chosen.mob!.prey === ship.id;
@@ -360,9 +316,7 @@ export class HuntingZoneController {
     const guns = this.guns();
     const wrong = target && !guns.some((g) => g.mark) && (safe ? 'Weapons are off here, leave the ring first' : whyNoGun(ship, target));
     this.aimless = wrong ? this.aimless + dt : 0;
-    // The first shots need a word, because nothing fires by itself
-    this.idle = this.shots < 3 && guns.some((g) => g.ready) ? this.idle + dt : 0;
-    this.aim = wrong && this.aimless > 0.4 ? wrong : this.idle > 1.2 ? 'In your sights, press Space to fire' : null;
+    this.aim = wrong && this.aimless > 0.4 ? wrong : engine.trigger.unsure ? FIRE_HINT : null;
   }
 
   /** The skill on E for ships that do not charge plasma. */
@@ -805,13 +759,12 @@ export class HuntingZoneController {
     if (charge) charge.chargeTime = Math.min(charge.chargeTime, charge.maxChargeTime);
 
     if (pilot === this.me) {
-      this.checkAim(dt);
+      this.checkAim(dt, engine);
     }
     if (pilot.captain) this.flyCaptain(dt, engine, pilot);
     if (!pilot.captain || ship.waypoint) this.runJump(dt, engine, pilot);
     else if (hunted && !this.mobById(ship.targetId) && !this.byId.has(ship.targetId ?? '')) this.nextTarget(pilot);
     if (pilot.captain) this.fireAtWill(engine, pilot);
-    else this.fireEarly(engine);
   }
 
   private revive(pilot: Pilot) {

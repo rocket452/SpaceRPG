@@ -1,5 +1,6 @@
 import type { SpaceCombatEngine } from '../src/game/spaceCombatEngine';
-import type { AimedGun, HuntingZoneController } from '../src/game/zone/HuntingZoneController';
+import type { AimedGun } from '../src/game/gunnery';
+import type { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 
 /**
  * The finger of a simulated pilot, asked in every step: presses the fire key `delay` seconds after a gun is ready and

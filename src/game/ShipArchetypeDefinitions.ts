@@ -8,6 +8,8 @@ export interface ShipArchetypeDefinition extends ShipClass {
 }
 
 /**
+ * The player presses a key for every shot (gunnery.ts), so guns and healing beams are few and heavy: 3 to 4 seconds apart.
+ *
  * 1. Existing Asset Model Mapping & Playable Ship Archetypes
  * 
  * Maps Max Parata Voxel Spaceships asset models:
@@ -43,8 +45,8 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
         id: 'brawler_fore_shield_stripper',
         name: 'Fore Shield-Stripper Beam',
         weaponType: 'disruptor_beam',
-        baseDamage: 48,
-        cooldown: 2.0,
+        baseDamage: 96,
+        cooldown: 4,
         currentCooldown: 0,
         energyCost: 15,
         range: 100,
@@ -61,8 +63,8 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
         id: 'brawler_port_pulse_battery',
         name: 'Port Pulse Battery',
         weaponType: 'phaser_beam',
-        baseDamage: 34,
-        cooldown: 1.8,
+        baseDamage: 76,
+        cooldown: 4,
         currentCooldown: 0,
         energyCost: 12,
         range: 88,
@@ -79,8 +81,8 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
         id: 'brawler_starboard_pulse_battery',
         name: 'Starboard Pulse Battery',
         weaponType: 'phaser_beam',
-        baseDamage: 34,
-        cooldown: 1.8,
+        baseDamage: 76,
+        cooldown: 4,
         currentCooldown: 0,
         energyCost: 12,
         range: 88,
@@ -190,8 +192,8 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
         id: 'carrier_twin_pdc',
         name: 'Twin Point-Defense Cannons',
         weaponType: 'phaser_beam',
-        baseDamage: 150, // one salvo, ~100 damage per second
-        cooldown: 1.5,
+        baseDamage: 400, // one salvo, ~100 damage per second
+        cooldown: 4,
         currentCooldown: 0,
         energyCost: 0,
         range: 150,
@@ -318,8 +320,8 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
         id: 'support_shield_transfer_beam',
         name: 'Shield Transfer Beam',
         weaponType: 'shield_transfer_beam',
-        baseDamage: 160, // Shield HP restored
-        cooldown: 1.6,
+        baseDamage: 400, // Shield HP restored
+        cooldown: 4,
         currentCooldown: 0,
         energyCost: 10,
         range: 220,
@@ -336,8 +338,8 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
         id: 'support_hull_repair_beam',
         name: 'Nanite Hull Repair Beam',
         weaponType: 'hull_repair_beam',
-        baseDamage: 145, // Hull HP restored
-        cooldown: 2.0,
+        baseDamage: 218, // Hull HP restored
+        cooldown: 3,
         currentCooldown: 0,
         energyCost: 10,
         range: 220,
@@ -354,8 +356,8 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
         id: 'support_defensive_phaser',
         name: 'Defensive Light Phaser',
         weaponType: 'phaser_beam',
-        baseDamage: 20,
-        cooldown: 2.2,
+        baseDamage: 36,
+        cooldown: 4,
         currentCooldown: 0,
         energyCost: 8,
         range: 115,

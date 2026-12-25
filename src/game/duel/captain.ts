@@ -25,6 +25,8 @@ export class Captain {
   private wanted = 0;
   private look = 0;
   private sinceChange = 9;
+  /** Seconds that a gun has been ready and on target. */
+  private sighted = 0;
   /** Torpedoes that this captain has thought about, and whether it saw them. */
   private seen = new Map<string, boolean>();
 
@@ -42,7 +44,7 @@ export class Captain {
     }
     this.dodge(duel);
     this.steer(foe, duel);
-    this.shoot(foe, duel);
+    this.shoot(dt, foe, duel);
   }
 
   private share = (ship: ShipEntity, side: ShieldArcKey) => ship.shields[side].current / ship.shields[side].max;
@@ -121,9 +123,11 @@ export class Captain {
     if (across > 0.6 && threat.left < 2.6) ShipFlightController.startBoost(ship);
   }
 
-  private shoot(foe: Fighter, duel: Duel) {
+  private shoot(dt: number, foe: Fighter, duel: Duel) {
     const { ship } = this.own;
-    duel.fireGuns(this.own);
+    // Captains press a key too, some later than others
+    this.sighted = duel.readyGuns(this.own).length ? this.sighted + dt : 0;
+    if (this.sighted > this.skill.trigger) duel.fire(this.own);
     const theirs = sideAt(wrap(bearingTo(foe.ship, ship) - foe.ship.rotation.y));
     const torpedo = ship.weapons.find((w) => w.isTorpedo)!;
     if (torpedo.currentCooldown > 0) return;

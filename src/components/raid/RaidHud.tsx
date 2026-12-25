@@ -3,7 +3,8 @@ import { Crosshair, Eye, Hand, Heart, Menu, MousePointer2, Shield, Volume2, Volu
 import { DASH, Role, RULES, Side, SIDES, SKILL } from '../../game/raid/crewData';
 import type { Crew, RaidBattle } from '../../game/raid/RaidBattle';
 import { bearing, wrap } from '../../game/raid/space';
-import { Bar, Guns, PANEL, percent, Slot } from '../hudParts';
+import { FIRE_HINT } from '../../game/gunnery';
+import { Bar, Beat, PANEL, percent, Slot } from '../hudParts';
 import { ShieldArcs } from '../ShieldArcs';
 import { Radar } from './Radar';
 import type { RaidKit } from './raidKit';
@@ -64,6 +65,7 @@ export const RaidHud: React.FC<RaidHudProps> = ({ raid, kit: map, isMuted, onTog
   const icon = 'rounded-lg bg-[#071621]/80 p-2 text-slate-200 hover:bg-[#12384a]';
   const low = player.down === null && raid.fighting ? Math.max(0, 1 - ship.hull / ship.maxHull - 0.45) * 1.6 : 0;
   const steering = raid.view?.alwaysSteer;
+  const inReach = player.down === null && raid.fighting ? raid.gunTarget(player) : null;
   const said = raid.chat.filter((line) => raid.time - line.at < 9).slice(-3);
 
   return (
@@ -165,9 +167,12 @@ export const RaidHud: React.FC<RaidHudProps> = ({ raid, kit: map, isMuted, onTog
                 </div>
               </div>
             )}
-            <Guns list={raid.weapons(player)} />
+            {role === 'healer' && <Beat {...raid.beam(player)} />}
+            {raid.unsure && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{FIRE_HINT}</div>}
             <div className="pointer-events-auto flex gap-1.5">
-              <Slot wide="w-[74px]" hotkey="Space" name={DASH.name} hint={DASH.hint} wait={player.wait[0]} total={DASH.cooldown} active={player.dash.left > 0} onDown={() => raid.press(0)} />
+              <Slot wide="w-[74px]" hotkey="Space" name="Fire" hint={`Your guns, up to ${SKILL.gunReach} m. A small enemy that you picked comes first`} wait={player.gunIn} total={kit.guns.every} dim={!inReach} active={!!inReach && player.gunIn <= 0}
+                now={!!inReach && player.gunIn <= 0 && raid.isOpen(player, inReach)} onDown={() => raid.fire()} />
+              <Slot wide="w-[74px]" hotkey={DASH.key} name={DASH.name} hint={DASH.hint} wait={player.wait[0]} total={DASH.cooldown} active={player.dash.left > 0} onDown={() => raid.press(0)} />
               {kit.abilities.map((ability, i) => (
                 <Slot key={ability.key} wide="w-[92px]" hotkey={i ? ability.key : 'Click or 1'} name={ability.name} hint={ability.hint} wait={player.wait[i + 1]} total={ability.cooldown} now={map.goodMoment(raid, i + 1) && player.wait[i + 1] <= 0}
                   active={(role === 'tank' && ((i === 0 && !!player.brace) || (i === 3 && !!raid.wall))) || (role === 'healer' && i === 2 && !!raid.dome) || (role === 'dps' && i === 3 && player.overdrive > 0)} onDown={() => raid.press(i + 1)} />
@@ -188,9 +193,10 @@ export const RaidHud: React.FC<RaidHudProps> = ({ raid, kit: map, isMuted, onTog
                   <span><kbd className={KEY}>W A S D</kbd> fly, W is towards the boss</span>
                   <span><kbd className={KEY}>Q</kbd> <kbd className={KEY}>E</kbd> or <kbd className={KEY}>hold right mouse</kbd> turn</span>
                   <span><kbd className={KEY}>Click</kbd> or <kbd className={KEY}>1</kbd> {kit.abilities[0].name}, <kbd className={KEY}>2 3 4</kbd> the rest</span>
-                  <span><kbd className={KEY}>Space</kbd> dash, nothing can hit you</span>
+                  <span><kbd className={KEY}>Space</kbd> fire your guns</span>
+                  <span><kbd className={KEY}>C</kbd> dash, nothing can hit you</span>
                   <span><kbd className={KEY}>F</kbd> {map.callHint}</span>
-                  <span>{role === 'healer' ? <><kbd className={KEY}>Tab</kbd> choose who to heal</> : <><kbd className={KEY}>C</kbd> camera behind the ship</>}</span>
+                  <span>{role === 'healer' ? <><kbd className={KEY}>Tab</kbd> choose who to heal</> : <><kbd className={KEY}>V</kbd> camera behind the ship</>}</span>
                   <span className="col-span-full"><kbd className={KEY}>Arrow keys</kbd> choose the shield side that recharges. It hardly works on a side that is being hit. <kbd className={KEY}>P</kbd> pauses</span>
                 </div>
                 <ul className="space-y-1 text-sm">

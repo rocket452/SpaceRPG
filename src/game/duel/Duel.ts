@@ -1,6 +1,7 @@
 /** Two equal cruisers and nobody else. The engine does the flying and shooting, this keeps the rules, the enemy captain and the score. */
 import type { Projectile, ShieldArcKey, ShipEntity } from '../../types';
 import { soundManager } from '../../audio/soundManager';
+import { FIRE_HINT } from '../gunnery';
 import { bears } from '../shipGuns';
 import { rechargeOf } from '../shieldRecharge';
 import { ShipFlightController } from '../ShipFlightController';
@@ -22,8 +23,9 @@ export interface Tally {
   struck: number;
   caught: number;
   stopped: number;
-  /** Seconds in which a main gun could fire. */
+  /** Seconds in which a main gun reaches the enemy, and in which one is ready as well and waits for the key. */
   reach: number;
+  held: number;
 }
 
 export interface Fighter {
@@ -44,7 +46,7 @@ function cruiser(id: string, name: string, loadout: Loadout, mine: boolean): Fig
   const x = mine ? -14 : 14;
   return {
     loadout, wait: 0, ready: 0,
-    tally: { taken: { front: 0, port: 0, back: 0, starboard: 0 }, hull: 0, dealt: 0, fired: 0, struck: 0, caught: 0, stopped: 0, reach: 0 },
+    tally: { taken: { front: 0, port: 0, back: 0, starboard: 0 }, hull: 0, dealt: 0, fired: 0, struck: 0, caught: 0, stopped: 0, reach: 0, held: 0 },
     ship: {
       id, name, isPlayer: mine, team: mine ? 'alpha' : 'beta', faction: mine ? 'federation' : 'klingon', shipClass: { ...CRUISER },
       position: { x, y: 0, z }, rotation: { x: 0, y: mine ? 0 : Math.PI, z: 0 }, speed: 5, targetSpeed: 5,
@@ -94,25 +96,27 @@ export class Duel {
     if (this.result) return;
     this.time += dt;
     this.captains.forEach((captain) => captain.update(dt, this));
-    this.fireGuns(this.me);
     const guns = this.me.ship.weapons.filter((w) => !w.isTorpedo);
     this.partial = guns.every((w) => bears(this.me.ship, this.foe.ship, w)) ? 0 : this.partial + dt;
     [this.me, this.foe].forEach((f) => {
       f.wait = Math.max(0, f.wait - dt);
       const target = this.other(f).ship;
       if (f.ship.weapons.some((w) => !w.isTorpedo && bears(f.ship, target, w))) f.tally.reach += dt;
+      if (this.readyGuns(f).length) f.tally.held += dt;
     });
     if (this.me.ship.isDestroyed || this.foe.ship.isDestroyed) this.result = this.me.ship.isDestroyed ? 'lost' : 'won';
   }
 
   // ---------------------------------------------------------------- Weapons
 
-  /** Beams and cannons fire by themselves as soon as they can hit. */
-  fireGuns(f: Fighter) {
+  /** Beams and cannons that would hit now. The player fires them with fireGuns in gunnery.ts. */
+  readyGuns(f: Fighter): number[] {
     const target = this.other(f).ship;
-    f.ship.weapons.forEach((w, i) => {
-      if (!w.isTorpedo && w.currentCooldown <= 0 && bears(f.ship, target, w)) this.engine.fireWeapon(f.ship, i, target);
-    });
+    return f.ship.weapons.flatMap((w, i) => (!w.isTorpedo && w.currentCooldown <= 0 && bears(f.ship, target, w) ? [i] : []));
+  }
+
+  fire(f: Fighter) {
+    this.readyGuns(f).forEach((i) => this.engine.fireWeapon(f.ship, i, this.other(f).ship));
   }
 
   launch(f: Fighter): boolean {
@@ -221,10 +225,11 @@ export class Duel {
     const cannon = foe.ship.weapons.find((w) => w.isPulse);
     if (cannon && this.share(me.ship, mine) < 0.6 && bears(foe.ship, me.ship, cannon)) return { text: `Their cannons are wearing down your ${SIDE_NAME[mine]}. Fly out of the red zone`, color: warn };
     // The basics, while there is nothing more important
+    if (this.engine.trigger.unsure) return { text: FIRE_HINT, color: good };
     const far = Math.hypot(foe.ship.position.x - me.ship.position.x, foe.ship.position.z - me.ship.position.z);
     if (this.time < 6) return { text: me.loadout.tips[0], color: calm };
     if (far > me.loadout.distance + 28) return { text: 'Too far away. Speed up and close in', color: calm };
-    if (me.loadout.id === 'broadside' && this.partial > 4) return { text: 'Turn your left or right side to them, then both beams fire', color: calm };
+    if (me.loadout.id === 'broadside' && this.partial > 4) return { text: 'Turn your left or right side to them, then both beams reach', color: calm };
     if (me.loadout.id === 'cannons' && this.partial > 4 && this.share(me.ship, mine) > 0.6 && !bears(me.ship, foe.ship, me.ship.weapons[0])) return { text: 'Bring them in front of your cannons', color: calm };
     return null;
   }
@@ -244,6 +249,7 @@ export class Duel {
     if (me.tally.struck) lines.push(`${times(me.tally.struck)} of yours hit bare hull.`);
     else if (me.tally.fired) lines.push('Your torpedoes only hit shields. Wait until the side facing you is open.');
     else lines.push('You never fired a torpedo. They do the most damage to an open side.');
+    if (me.tally.held > 0.15 * time) lines.push(`Your guns were ready and on target for ${Math.round(me.tally.held)} s without a shot. Space fires both.`);
     if (reach < theirs - 0.12) lines.push(`Your guns reached them ${Math.round(reach * 100)}% of the time, theirs reached you ${Math.round(theirs * 100)}%.`);
     return lines.slice(0, 3);
   }

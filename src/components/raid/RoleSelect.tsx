@@ -96,6 +96,7 @@ export const RoleSelect: React.FC<RoleSelectProps> = ({ kit, raids, record, gear
                     ))}
                   </div>
                   <div className="mt-auto space-y-1 text-xs text-slate-300">
+                    <div><span className="font-semibold text-white">Space Fire.</span> Guns every {ship.guns.every} s.</div>
                     {ship.abilities.map((ability) => <div key={ability.key}><span className="font-semibold text-white">{ability.key} {ability.name}.</span> {ability.hint}.</div>)}
                   </div>
                 </div>

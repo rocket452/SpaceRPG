@@ -89,7 +89,7 @@ export const DuelSetup: React.FC<DuelSetupProps> = ({ record, onChange, onStart,
           );
         })}
       </div>
-      <p className="-mt-1 text-xs text-slate-400">Blue: beams. Orange: cannons. Yellow line: torpedo. Beams and cannons fire by themselves as soon as they reach. You do not know what the enemy brings until you meet.</p>
+      <p className="-mt-1 text-xs text-slate-400">Blue: beams. Orange: cannons. Yellow line: torpedo. Space fires every beam and cannon that points at the enemy, E the torpedo. You do not know what the enemy brings until you meet.</p>
 
       <div className="sticky bottom-0 -mx-5 flex flex-wrap items-center justify-between gap-4 bg-[#06131d]/95 px-5 py-3">
         <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Enemy captain">

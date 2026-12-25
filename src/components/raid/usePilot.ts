@@ -6,8 +6,9 @@ import { PAD, useGamepad } from '../useGamepad';
 const MOVE: Record<string, [ahead: number, side: number]> = {
   KeyW: [1, 0], KeyS: [-1, 0], KeyA: [0, 1], KeyD: [0, -1],
 };
-const SLOTS: Record<string, number> = { Space: 0, Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4 };
-const PAD_SLOTS: Record<number, number> = { [PAD.a]: 0, [PAD.rt]: 1, [PAD.x]: 1, [PAD.y]: 2, [PAD.b]: 3, [PAD.rb]: 4 };
+/** C boosts in the other maps, here it is the dash. */
+const SLOTS: Record<string, number> = { KeyC: 0, Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4 };
+const PAD_SLOTS: Record<number, number> = { [PAD.lt]: 0, [PAD.leftStick]: 0, [PAD.x]: 1, [PAD.y]: 2, [PAD.b]: 3, [PAD.rb]: 4 };
 
 interface PilotKeys {
   onMenu: () => void;
@@ -29,18 +30,19 @@ export function usePilot(raid: RaidBattle<any, any> | null, busy: boolean, { onM
     const press = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const { code } = e;
-      const known = code in MOVE || code in SLOTS || code in SIDE_KEYS || ['KeyQ', 'KeyE', 'Tab', 'KeyF', 'KeyR', 'KeyC', 'KeyX', 'Escape'].includes(code);
+      const known = code in MOVE || code in SLOTS || code in SIDE_KEYS || ['Space', 'KeyQ', 'KeyE', 'Tab', 'KeyF', 'KeyR', 'KeyV', 'KeyX', 'Escape'].includes(code);
       if (!known) return;
       e.preventDefault();
       if (down.has(code)) return;
       down.add(code);
       steer();
-      if (code in SLOTS) raid.press(SLOTS[code]);
+      if (code === 'Space') raid.fire();
+      else if (code in SLOTS) raid.press(SLOTS[code]);
       else if (code in SIDE_KEYS) raid.rechargeSide(SIDE_KEYS[code]);
       else if (code === 'Tab') raid.cycle(e.shiftKey);
       else if (code === 'KeyF') raid.callNext();
       else if (code === 'KeyR') raid.start();
-      else if (code === 'KeyC' && raid.view) raid.view.lockOn = !raid.view.lockOn;
+      else if (code === 'KeyV' && raid.view) raid.view.lockOn = !raid.view.lockOn;
       else if (code === 'KeyX') onSteer();
       else if (code === 'Escape') onMenu();
     };
@@ -74,7 +76,8 @@ export function usePilot(raid: RaidBattle<any, any> | null, busy: boolean, { onM
       if (view) view.stick = right && Math.atan2(-right.x, -right.y);
     },
     onPress: (button) => {
-      if (button in PAD_SLOTS) raid!.press(PAD_SLOTS[button]);
+      if (button === PAD.a || button === PAD.rt) raid!.fire();
+      else if (button in PAD_SLOTS) raid!.press(PAD_SLOTS[button]);
       else if (button === PAD.lb) raid!.cycle();
       else if (button === PAD.up) raid!.callNext();
       else if (button === PAD.rightStick && raid!.view) raid!.view.lockOn = !raid!.view.lockOn;

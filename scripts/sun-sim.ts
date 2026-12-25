@@ -20,8 +20,10 @@ function fight(role: Role, style: 'good' | 'clumsy' | 'beginner' | 'idle') {
   const raid = new HollowSunRaid(role, difficulty as Difficulty);
   const engine = raid.createEngine();
   raid.autopilot = style !== 'idle';
-  if (style === 'clumsy') Object.assign(raid.player.mind, { react: 1.2, slip: 0.33, pause: 3 });
-  if (style === 'beginner') Object.assign(raid.player.mind, { react: 1.6, slip: 0.65, pause: 6 });
+  // `trigger` is how late the player presses the key for the guns
+  raid.player.mind.trigger = 0.25;
+  if (style === 'clumsy') Object.assign(raid.player.mind, { react: 1.2, slip: 0.33, pause: 3, trigger: 0.7 });
+  if (style === 'beginner') Object.assign(raid.player.mind, { react: 1.6, slip: 0.65, pause: 6, trigger: 1.2 });
   raid.start();
   const phases: number[] = [];
   let low = 0; // share of the time in which the own ship is in trouble

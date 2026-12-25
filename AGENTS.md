@@ -13,13 +13,17 @@ There is no automated test suite. Run lint and build, then check the change in t
 ## Flight, shields and weapons in every map
 
 - `src/game/flight.ts` holds acceleration, sliding, turning and top speed for every map. The numbers come from the three ship classes of the Leviathan fight in `ShipArchetypeDefinitions.ts`: raid ships name their class in `flies` (`raid/crewData.ts`), Haven Reach ships in `classId`. Never give a map its own speeds. The tank needs about 5 seconds for a quarter turn and 8 to reach full speed, so attacks and advice have to come early enough (`lead` in `SingingStormRaid.ts`, `stopping` for autopilots).
-- In Haven Reach and the combat test the player fires every shot: `Space` is every ready gun that points at an enemy, `1`, `2` and `3` are single guns from left to right (`fire` and `guns` in `HuntingZoneController.ts`). A gun hits the target, or somebody else in the fight if the target is out of its arc. Its arc on the ground, its button and the ring around the target light up when a shot would hit, amber when it does extra damage. Few and heavy shots: cooldowns of 3 to 4.5 s in `ZONE_SHIPS`. Captains fire by themselves. The owner does not like auto fire; the other maps still have it until the owner has judged this one.
+- The owner does not want auto fire. On every map the player fires every shot, and `Space` is every ready gun that points at an enemy. The rules are in `gunnery.ts`: `playerGuns` finds what each gun would hit (the target, or another enemy if the target is out of its arc), `fireGuns` shoots, and `Trigger` keeps a press that came up to `EARLY` seconds too soon. The two raids for five ships have no arcs, so `RaidBattle.fire` does the same there.
+- `1`, `2` and `3` are single guns from left to right in Haven Reach, the combat test and the duel. In the missions of `App.tsx` those keys set the power, so single guns are fired by clicking their button. In the raids they are abilities.
+- The arc on the ground, the button and, in Haven Reach, the ring around the target light up when a shot would hit, amber when the side is open or the hit does extra damage.
+- Shots are few and heavy, 3 to 4.5 s apart, so that each press matters. Keep that for new guns.
+- Computer pilots fire by themselves, after `trigger` seconds with the enemy in their sights. The healer's beam in the raids also works by itself, because it is a heal.
 - One helm flies the ship in the duel, the older missions and Haven Reach: `src/game/helm.ts` (rules) and `components/useHelm.ts` (keys and gamepad). W and S set a speed that stays, A and D turn, Shift slides on, C boosts, X stops. The two five-ship raids still have their own controls in `components/raid/usePilot.ts` until they are rebuilt.
 - `ship.speed` is what the engines push for, the movement of the ship follows it slowly. Engine flames, glow and trails belong to `ship.speed` (`drawEngines` in `CombatEffects.ts`) and are off below half a metre per second. The small flames in the models themselves shrink with them (`thrust` in `lowPolyKit.ts`).
 - `P` pauses every map: `components/Pause.tsx`, which is part of `ThreeCanvas`, sets `hold.on` (`game/hold.ts`). Ask `engine.still` whether time stands still, for a pause or behind a menu.
 - The ship never turns by itself, except on a course that the player clicked.
 - Shields come back through `src/game/shieldRecharge.ts`: one stream for all four sides, and an arrow key picks the side that gets it. A side under fire takes in only a third of it. That is on purpose: when a tap on an arrow could refill the side that was being hit, parking with the nose on the enemy beat every other way to fly.
-- Every weapon has a cooldown, and the player sees it (`shipGuns.ts`, `Guns` in `hudParts.tsx`).
+- Every weapon has a cooldown, and the player sees it (`FireSlot` and `GunKeys` in `hudParts.tsx`).
 
 ## One interface for every map
 
@@ -28,7 +32,7 @@ Every map uses the same look and layout: crew or ship at the top left, boss or t
 - The duel: `components/fleet/FleetHud.tsx`, with its own setup and result screen in `components/duel/`.
 - Raids: `components/raid/RaidHud.tsx`. Haven Reach: `components/zone/ZoneHud.tsx`. The Leviathan fight, duel, patrol, defense and siege: `components/fleet/FleetHud.tsx`.
 - `components/fleet/FleetTouch.tsx` is the same display for phones and tablets, with steering buttons. Only the missions of `fleet/` have a touch layout.
-- `fleet/controls.ts` lists the buttons of each ship. The keys themselves are in `App.tsx`, so change both together.
+- `fleet/controls.ts` lists the buttons of each ship and `fleet/useFleetControls.ts` has the keys and the gamepad, so change both together.
 - `game/leviathanAdvice.ts` picks the one instruction shown in the Leviathan fight.
 - Text is short and plain, without words in capitals. Everything has to fit at 1024 x 600.
 

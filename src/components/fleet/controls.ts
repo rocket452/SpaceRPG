@@ -1,12 +1,11 @@
 import { setCourse } from '../../game/helm';
 import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { INTERCEPT, OPEN } from '../../game/duel/duelData';
-import { bears, gunName, isHeal, whyNoGun } from '../../game/shipGuns';
-import type { ShipEntity } from '../../types';
-import { groupShipWeapons, WeaponGroup } from '../../utils/weaponUtils';
+import { FIRE_HINT } from '../../game/gunnery';
+import { bears, isHeal, whyNoGun } from '../../game/shipGuns';
+import type { ShipEntity, Weapon } from '../../types';
 
 const NAME: Record<string, string> = {
-  brawler_port_pulse_battery: 'Side Guns',
   dragoon_charged_bow_plasma: 'Plasma Shot',
   support_shield_transfer_beam: 'Shield Beam',
   support_hull_repair_beam: 'Repair Beam',
@@ -32,7 +31,10 @@ export interface Button {
 export const isCarrier = ({ shipClass, hangarState }: ShipEntity) => shipClass.modelType === 'carrier' || /carrier|aegis|hive/.test(shipClass.id) || !!hangarState;
 const isDragoon = ({ shipClass }: ShipEntity) => /dragoon|interceptor/.test(shipClass.id);
 
-/** What the keys of a ship do in the older missions, in the order of its buttons. App.tsx presses them with the keys named here, useHelm.ts flies the ship. */
+/**
+ * What the keys of a ship do besides its guns, in the order of its buttons. App.tsx presses them with the keys named here,
+ * and Space for the guns (gunnery.ts). useHelm.ts flies the ship.
+ */
 export function buttonsOf(engine: SpaceCombatEngine, target: ShipEntity | null): Button[] {
   const { player, duel } = engine;
   if (duel) {
@@ -47,15 +49,13 @@ export function buttonsOf(engine: SpaceCombatEngine, target: ShipEntity | null):
     ];
   }
   const carrier = isCarrier(player);
-  const weapon = (group: WeaponGroup, i: number): Button => {
-    const [first] = group.weapons;
-    const heals = isHeal(first);
+  const weapon = (w: Weapon, i: number): Button => {
+    const heals = isHeal(w);
     const base = {
-      id: group.id, name: NAME[first.id] ?? gunName(first).replace(/ \w/g, (c) => c.toUpperCase()), main: true, heals,
-      hint: heals ? `${group.name}: helps the friend you target, or whoever needs it most` : group.name,
-      wait: Math.max(0, Math.min(...group.weapons.map((w) => w.currentCooldown))), total: first.cooldown,
+      id: w.id, name: NAME[w.id] ?? w.name, main: true, heals, wait: Math.max(0, w.currentCooldown), total: w.cooldown,
+      hint: heals ? `Restores ${w.isHealHull ? 'the hull' : 'the shields'} of the friend you target, or of whoever needs it most` : w.name,
     };
-    if (group.isTorpedo && isDragoon(player)) {
+    if (w.isTorpedo && isDragoon(player)) {
       const { isCharging, chargeTime = 0, maxChargeTime = 1 } = player.plasmaCharge ?? { isCharging: false };
       return {
         ...base, hotkey: 'Hold E', hint: 'Hold to charge, let go to fire. Three times the damage where the shield is down', active: isCharging,
@@ -63,7 +63,7 @@ export function buttonsOf(engine: SpaceCombatEngine, target: ShipEntity | null):
         onDown: () => engine.startPlasmaCharge(player), onUp: () => engine.releasePlasmaCharge(player, target ?? undefined),
       };
     }
-    return { ...base, hotkey: carrier ? 'T' : ['Space', 'E', 'T'][i] ?? 'Click', onDown: () => engine.fireWeaponGroup(player, group.indices, target ?? undefined) };
+    return { ...base, hotkey: ['E', 'R'][i] ?? 'Click', onDown: () => engine.fireWeapon(player, player.weapons.indexOf(w), target ?? undefined) };
   };
   const skill = (id: string, hotkey: string, main = false): Button[] => {
     const ability = player.abilities.find((a) => a.id === id);
@@ -71,28 +71,28 @@ export function buttonsOf(engine: SpaceCombatEngine, target: ShipEntity | null):
     return [{ id, hotkey, main, ...SKILLS[id], wait: Math.max(0, ability.currentCooldown), total: ability.cooldown, onDown: () => engine.useAbility(player, id) }];
   };
 
-  const weapons = groupShipWeapons(player.weapons);
-  const list = weapons.map(weapon);
+  // Repair first, a shield can wait
+  const weapons = player.weapons.filter((w) => w.isTorpedo || isHeal(w)).sort((a, b) => +!!b.isHealHull - +!!a.isHealHull);
   if (carrier) {
     const drones = player.hangarState?.drones ?? [];
     const wait = player.hangarState?.launchCooldown ?? 0;
     return [
-      { id: 'launch', hotkey: 'Space', main: true, ...SKILLS.launch_drone, wait: Math.max(0, wait), total: 0.8, onDown: () => engine.launchDrone(player) },
+      { id: 'launch', hotkey: 'E', main: true, ...SKILLS.launch_drone, wait: Math.max(0, wait), total: 0.8, onDown: () => engine.launchDrone(player) },
+      ...skill('swarm_detonation', 'Q', true),
       { id: 'recall', hotkey: 'R', main: true, name: 'Recall', hint: 'Calls all fighters back', wait: 0, total: 1, active: drones.some((d) => d.state === 'active'), onDown: () => engine.recallSwarm(player) },
-      ...skill('swarm_detonation', 'E', true),
-      ...list,
     ];
   }
   return [
-    ...list,
+    ...weapons.map(weapon),
     ...['inertial_mine', 'vector_burst', 'aegis_restoration_pulse'].flatMap((id) => skill(id, 'Q', true)),
-    ...(weapons.some((g) => g.isTorpedo) ? skill('torpedo_high_yield', 'F') : []),
+    ...(weapons.some((w) => w.isTorpedo) ? skill('torpedo_high_yield', 'F') : []),
     ...skill('hazard_emitters', 'G'),
   ];
 }
 
 /** What keeps the ship from hitting anything, or what to do with a charged shot. */
-export function aimHint({ player, enemies }: SpaceCombatEngine, target: ShipEntity | null): { text: string; urgent?: boolean } | null {
+export function aimHint(engine: SpaceCombatEngine, target: ShipEntity | null): { text: string; urgent?: boolean } | null {
+  const { player, enemies } = engine;
   if (player.isDestroyed || !enemies.some((e) => !e.isDestroyed && e.team !== player.team && e.raidRole !== 'generator')) return null;
   if (player.hardpointOverheatTimer && player.hardpointOverheatTimer > 0) return { text: `Plasma overheated, ${player.hardpointOverheatTimer.toFixed(1)} s`, urgent: true };
   const { plasmaCharge: plasma } = player;
@@ -105,7 +105,7 @@ export function aimHint({ player, enemies }: SpaceCombatEngine, target: ShipEnti
   if (!target) return { text: 'No target. Tab picks the nearest enemy' };
   if (target.team === player.team) return null;
   const wrong = whyNoGun(player, target);
-  return wrong ? { text: wrong } : null;
+  return wrong ? { text: wrong } : engine.trigger.unsure ? { text: FIRE_HINT } : null;
 }
 
 /** A course for the ship, and for the fighters of a carrier. */

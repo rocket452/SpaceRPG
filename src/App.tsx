@@ -3,8 +3,8 @@ import { SpaceCombatEngine } from './game/spaceCombatEngine';
 import { StarbaseSiegeModeController } from './game/StarbaseSiegeModeController';
 import { SHIP_CLASSES, MISSIONS, getShipAbilities } from './game/shipPresets';
 import { PLAYABLE_SHIP_ARCHETYPES } from './game/ShipArchetypeDefinitions';
-import { SIDE_KEYS } from './game/shieldRecharge';
-import { ShieldArcKey, ShipClass, ShipEntity, Mission, Weapon } from './types';
+import { fireGuns } from './game/gunnery';
+import { ShipClass, ShipEntity, Mission, Weapon } from './types';
 import { WeaponHardpoint } from './game/WeaponHardpoint';
 import { ThreeCanvas } from './components/ThreeCanvas';
 import { clock } from './components/raid/RaidHud';
@@ -12,8 +12,7 @@ import { FleetHud } from './components/fleet/FleetHud';
 import { FleetResult } from './components/fleet/FleetResult';
 import { FleetShips } from './components/fleet/FleetShips';
 import { FleetTouch } from './components/fleet/FleetTouch';
-import { buttonsOf } from './components/fleet/controls';
-import { POWER } from './components/fleet/parts';
+import { useFleetControls } from './components/fleet/useFleetControls';
 import { useHelm } from './components/useHelm';
 import { MissionSelectModal } from './components/MissionSelectModal';
 import { BossRaidModeController, RaidRole } from './game/BossRaidModeController';
@@ -45,7 +44,6 @@ export default function App() {
   // Settings & Responsive Detection
   const [cameraMode, setCameraMode] = useState<'follow' | 'target' | 'isometric'>('follow');
   const [isMuted, setIsMuted] = useState(false);
-  const [autoFire, setAutoFire] = useState(false);
   const [duelRecord, setDuelRecord] = useState(loadDuel);
   useEffect(() => saveDuel(duelRecord), [duelRecord]);
 
@@ -343,7 +341,7 @@ export default function App() {
     setTick((t) => t + 1);
   }, []);
 
-  // Redraws the display and fires the guns
+  // Redraws the display
   useEffect(() => {
     const interval = setInterval(() => {
       setTick((t) => t + 1);
@@ -354,80 +352,25 @@ export default function App() {
       // Raid: when your ship goes down you carry on in a surviving one
       const survivor = engine.player.isDestroyed ? engine.bossRaidController?.getSurvivors()[0] : undefined;
       if (survivor) handleTakeControlOfShip(survivor.id);
-      if (engine.player.isDestroyed || engine.still || engine.duel) return; // in the duel the guns fire by themselves
-
-      const player = engine.player;
-      // Auto fire logic (supports healing beams even without hostile lock)
-      if (autoFire) {
-        const target = player.targetId
-          ? engine.enemies.find((e) => e.id === player.targetId && !e.isDestroyed)
-          : undefined;
-        player.weapons.forEach((w, idx) => {
-          const isHeal = w.isHealShield || w.isHealHull || w.type === 'shield_transfer_beam' || w.type === 'hull_repair_beam';
-          if (w.currentCooldown <= 0 && (isHeal || target)) {
-            engine.fireWeapon(player, idx, target);
-          }
-        });
-      }
     }, 33);
 
     return () => clearInterval(interval);
-  }, [autoFire, handleTakeControlOfShip]);
+  }, [handleTakeControlOfShip]);
 
   const engineNow = engineRef.current;
-  useHelm(engineNow, !!engineNow && !showHangar && !showMissions);
+  const inBattle = !!engineNow && !showHangar && !showMissions;
+  useHelm(engineNow, inBattle);
+  useFleetControls(engineNow, inBattle);
 
-  // Weapons, abilities, power and shields. The keys that fly the ship are in useHelm.ts
+  // Escape goes back from the ships and missions to the battle
   useEffect(() => {
-    const held = new Set<string>();
-    const buttonFor = (engine: SpaceCombatEngine, key: string) => {
-      const { player } = engine;
-      const find = (target: ShipEntity | null) => buttonsOf(engine, target).find((b) => b.hotkey.replace('Hold ', '') === key);
-      const target = engine.enemies.find((e) => e.id === player.targetId && !e.isDestroyed) ?? null;
-      const button = find(target);
-      if (!button || target || button.heals) return button;
-      const nearest = engine.getSortedTargets(player)[0] ?? null;
-      player.targetId = nearest?.id ?? null;
-      return find(nearest);
-    };
     const press = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
-      const engine = engineRef.current;
-      if (engine?.paused && e.code === 'Escape') {
-        setShowHangar(false);
-        setShowMissions(false);
-      }
-      if (!engine || engine.player.isDestroyed || engine.paused) return;
-      const { player } = engine;
-      const first = !held.has(e.code);
-      const side = SIDE_KEYS[e.code] ?? { Numpad8: 'front', Numpad2: 'back', Numpad4: 'port', Numpad6: 'starboard' }[e.code];
-      const preset = !engine.duel && POWER[+e.code.replace('Digit', '') - 1]?.preset;
-      const key = e.code === 'Space' ? (engine.duel ? 'E' : 'Space') : e.code.replace('Key', '');
-      const ability = ['Space', 'E', 'T', 'Q', 'R', 'F', 'G'].includes(key);
-      if (!side && !preset && !ability && !['Digit5', 'Numpad5', 'Tab', 'KeyH'].includes(e.code)) return;
-      e.preventDefault();
-      if (!first) return;
-      held.add(e.code);
-      if (side) engine.rechargeSide(side as ShieldArcKey);
-      else if (preset) engine.setPowerPreset(player, preset);
-      else if (ability) buttonFor(engine, key)?.onDown();
-      else if (e.code === 'Tab' || e.code === 'KeyH') engine.cycleTarget(player);
-      else engine.rechargeSide(null);
+      if (e.code !== 'Escape' || !engineRef.current?.paused) return;
+      setShowHangar(false);
+      setShowMissions(false);
     };
-    const release = (e: KeyboardEvent) => {
-      held.delete(e.code);
-      const engine = engineRef.current;
-      if (e.code === 'KeyE' && engine?.player.plasmaCharge?.isCharging) buttonFor(engine, 'E')?.onUp?.();
-    };
-    const blur = () => held.clear();
     window.addEventListener('keydown', press);
-    window.addEventListener('keyup', release);
-    window.addEventListener('blur', blur);
-    return () => {
-      window.removeEventListener('keydown', press);
-      window.removeEventListener('keyup', release);
-      window.removeEventListener('blur', blur);
-    };
+    return () => window.removeEventListener('keydown', press);
   }, []);
 
   const selectMission = (mission: Mission, role = raidRole) => {
@@ -474,7 +417,11 @@ export default function App() {
         engine={engine}
         cameraMode={cameraMode}
         selectedTargetId={player.targetId}
-        onSelectShip={(id) => (player.targetId = id)}
+        onSelectShip={(id) => {
+          // As in Haven Reach: the first click picks an enemy, every further one fires at it
+          if (id === player.targetId && id === targetEnemy?.id && activeHostiles.includes(targetEnemy)) fireGuns(engine);
+          else player.targetId = id;
+        }}
         cornerClass={useCompactHud ? 'top-[160px] right-2 max-sm:top-[256px]' : 'bottom-[222px] right-3'}
       />
 
@@ -482,10 +429,8 @@ export default function App() {
         engine={engine}
         mission={currentMission}
         target={targetEnemy}
-        autoFire={autoFire}
         cameraMode={cameraMode}
         isMuted={isMuted}
-        onAutoFire={() => setAutoFire(!autoFire)}
         onCamera={setCameraMode}
         onMute={() => setIsMuted(soundManager.toggleMute())}
         onShips={() => setShowHangar(true)}

@@ -12,6 +12,7 @@
 import { Duel } from '../src/game/duel/Duel';
 import { LoadoutId, OPEN, SKILLS, SkillId } from '../src/game/duel/duelData';
 import { bearingTo } from '../src/game/duel/captain';
+import { fireGuns } from '../src/game/gunnery';
 import { pointNose } from '../src/game/helm';
 import { rechargeOf, SIDES } from '../src/game/shieldRecharge';
 
@@ -30,6 +31,7 @@ function fight(row: string, mine: LoadoutId, theirs: LoadoutId) {
   let far = 0;
   let wanted: number | undefined;
   let turned = 0;
+  let sighted = 0;
   while (!duel.result && duel.time < 900) {
     if (parked !== undefined) {
       const { ship } = me;
@@ -43,6 +45,8 @@ function fight(row: string, mine: LoadoutId, theirs: LoadoutId) {
       }
       pointNose(ship, bearingTo(ship, foe.ship) - (distance > 62 ? 0 : wanted));
       ship.targetSpeed = distance > 45 ? 8 : distance < 28 ? -2 : 3;
+      sighted = duel.readyGuns(me).length ? sighted + STEP : 0;
+      if (sighted > (row === 'beginner' ? 0.8 : SKILLS.normal.trigger)) fireGuns(engine);
       if (row === 'beginner' || duel.share(foe.ship, duel.shown(foe)) < OPEN) duel.launch(me);
     }
     engine.update(STEP);

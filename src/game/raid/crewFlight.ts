@@ -19,6 +19,8 @@ export interface Mind {
   /** Shortest time between two abilities. */
   pause: number;
   busy: number;
+  /** Seconds until it fires guns that are ready. */
+  trigger: number;
 }
 
 /** What each raid decides for itself. */
@@ -33,7 +35,7 @@ export interface Plan {
   rocks?: { at: Spot; reach: number }[];
 }
 
-export const newMind = (): Mind => ({ react: 0.55, slip: 0.035, luck: new Map(), carry: null, show: 'front', showIn: 0, hits: 0, pause: 0.3, busy: 0 });
+export const newMind = (): Mind => ({ react: 0.55, slip: 0.035, luck: new Map(), carry: null, show: 'front', showIn: 0, hits: 0, pause: 0.3, busy: 0, trigger: 0.15 });
 
 export const lerp = (a: Spot, b: Spot, t: number): Spot => ({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
 

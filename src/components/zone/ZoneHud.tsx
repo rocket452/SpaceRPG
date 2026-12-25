@@ -5,8 +5,7 @@ import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { HuntingZoneController, threatColor } from '../../game/zone/HuntingZoneController';
 import { AREAS, GEAR, GearSlot, MOBS, RARITY, xpToNext, ZONE_TUNING } from '../../game/zone/zoneData';
 import { contractDef, contractXp } from '../../game/zone/zoneProgress';
-import { Bar, GunKey, PANEL, percent, Slot } from '../hudParts';
-import { gunName } from '../../game/shipGuns';
+import { Bar, FireSlot, GunKeys, PANEL, percent, Slot } from '../hudParts';
 import { ShieldArcs, shieldColor } from '../ShieldArcs';
 import { FlightPanel } from '../FlightPanel';
 import { ZoneMap } from './ZoneMap';
@@ -41,9 +40,6 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
   const advice = mob ? zone.advice(mob) : null;
   const alert = zone.alert();
   const guns = zone.guns();
-  // The big button stands for all guns: ready as soon as one of them is
-  const aimed = guns.filter((g) => g.mark);
-  const [next] = [...(aimed.length ? aimed : guns)].sort((a, b) => a.weapon.currentCooldown - b.weapon.currentCooldown);
   const special = ship.abilities.find((a) => a.id === setup.special.ability);
   const charge = ship.plasmaCharge?.isCharging ? ship.plasmaCharge.chargeTime / ship.plasmaCharge.maxChargeTime : 0;
   const atTop = p.level >= ZONE_TUNING.maxLevel;
@@ -172,14 +168,9 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
         {alert ? <div className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm font-semibold ${alert.good ? 'bg-[#062318]/85 text-emerald-300' : 'bg-[#2a1405]/85 text-orange-300'}`}>
           {alert.text}
         </div> : zone.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{zone.aim}</div>}
-        {guns.length > 1 && <div className="pointer-events-auto flex gap-2">
-          {guns.map(({ weapon, index, mark, open }, i) => (
-            <GunKey key={index} name={gunName(weapon)} hotkey={String(i + 1)} wait={Math.max(0, weapon.currentCooldown)} total={weapon.cooldown} aimed={!!mark} open={open} onFire={() => props.onFire(i)} />
-          ))}
-        </div>}
+        <GunKeys guns={guns} keys onFire={props.onFire} />
         <div className="pointer-events-auto flex gap-2">
-          <Slot hotkey="Space" name={guns.length > 1 ? 'Fire' : gunName(next.weapon)} hint="Fires every gun that points at an enemy. Without a target it picks the nearest enemy"
-            wait={Math.max(0, next.weapon.currentCooldown)} total={next.weapon.cooldown} dim={!aimed.length} active={next.ready} now={next.ready && aimed.some((g) => g.ready && g.open)} onDown={() => props.onFire()} />
+          <FireSlot guns={guns} onFire={props.onFire} />
           <Slot hotkey={setup.classId === 'vector_dragoon' ? 'Hold E' : 'E'} name={setup.skill.name} hint={setup.skill.hint} wait={zone.skillWait()} total={zone.skillTotal()}
             charge={charge} active={charge > 0} onDown={props.onSkillDown} onUp={props.onSkillUp} />
           <Slot hotkey="Q" name={setup.special.name} hint={setup.special.hint} wait={special?.currentCooldown ?? 0} total={setup.special.cooldown} onDown={props.onSpecial} />

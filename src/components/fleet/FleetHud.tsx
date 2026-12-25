@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
 import { Camera, Keyboard, Map as MapIcon, RefreshCw, Rocket, Volume2, VolumeX, X } from 'lucide-react';
 import { adviseLeviathan } from '../../game/leviathanAdvice';
-import { gunsOf } from '../../game/shipGuns';
-import { groupShipWeapons } from '../../utils/weaponUtils';
-import { Bar, Guns, PANEL, Slot } from '../hudParts';
+import { fireGuns, playerGuns } from '../../game/gunnery';
+import { Bar, FireSlot, GunKeys, PANEL, Slot } from '../hudParts';
 import { clock } from '../raid/RaidHud';
 import { ShieldArcs } from '../ShieldArcs';
 import { FlightPanel } from '../FlightPanel';
@@ -23,7 +22,8 @@ const Keys: React.FC<{ onClose: () => void; onLayout: () => void; carrier: boole
     <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 max-sm:grid-cols-1">
       <span><kbd className={KEY}>W</kbd> <kbd className={KEY}>S</kbd> faster and slower, <kbd className={KEY}>X</kbd> stop</span>
       <span><kbd className={KEY}>A</kbd> <kbd className={KEY}>D</kbd> turn, <kbd className={KEY}>Shift</kbd> slide on while turning</span>
-      <span>{duel ? <><kbd className={KEY}>C</kbd> boost for 3 seconds</> : <><kbd className={KEY}>Tab</kbd> next target</>}</span>
+      <span><kbd className={KEY}>Space</kbd> fires every gun that points at an enemy{duel && <>, <kbd className={KEY}>1</kbd> <kbd className={KEY}>2</kbd> one gun</>}</span>
+      <span><kbd className={KEY}>C</kbd> boost for 3 seconds{!duel && <>, <kbd className={KEY}>Tab</kbd> next target</>}</span>
       <span>{!duel && <><kbd className={KEY}>1</kbd> to <kbd className={KEY}>4</kbd> power, </>}<kbd className={KEY}>5</kbd> recharge all sides</span>
       <span className="col-span-full"><kbd className={KEY}>Arrow keys</kbd> choose the shield side that recharges. It hardly works on a side that is being hit, so turn it away</span>
       <span className="col-span-full">A right click in space or a click on the radar flies the ship there.{carrier && ' The fighters go there too.'} <kbd className={KEY}>P</kbd> pauses. The other keys are on the buttons.</span>
@@ -34,14 +34,16 @@ const Keys: React.FC<{ onClose: () => void; onLayout: () => void; carrier: boole
 
 /** Display of the Leviathan fight and the older missions, with the look of the raids and Haven Reach. */
 export const FleetHud: React.FC<FleetHudProps> = (props) => {
-  const { engine, mission, target, autoFire, cameraMode, isMuted } = props;
+  const { engine, mission, target, cameraMode, isMuted } = props;
   const { player, bossRaidController: raid, siegeController: siege, duel } = engine;
   const [showKeys, setShowKeys] = useState(false);
   const [showLog, setShowLog] = useState(true);
   const select = (id: string) => (player.targetId = id);
   const carrier = isCarrier(player);
   const buttons = buttonsOf(engine, target);
-  const crowded = buttons.length > 6;
+  const guns = playerGuns(engine);
+  const fire = (gun?: number) => fireGuns(engine, gun);
+  const crowded = buttons.length > 5;
   const wide = (main?: boolean) => (crowded ? (main ? 'w-[82px]' : 'w-[70px]') : main ? 'w-[92px]' : 'w-[78px]');
   const advice = raid ? adviseLeviathan(raid, player) : duel?.advice();
   const aim = aimHint(engine, target);
@@ -49,8 +51,6 @@ export const FleetHud: React.FC<FleetHudProps> = (props) => {
   const enemies = engine.enemies.filter((e) => !e.isDestroyed && e.team !== player.team);
   const icon = 'rounded-lg bg-[#071621]/80 p-2 text-slate-200 hover:bg-[#12384a]';
   const views = Object.keys(VIEWS) as CameraMode[];
-  // A group of guns on several sides has one button, so each gun shows its own cooldown
-  const split = groupShipWeapons(player.weapons).some((g) => g.weapons.length > 1);
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20 select-none font-sans">
@@ -118,9 +118,9 @@ export const FleetHud: React.FC<FleetHudProps> = (props) => {
           </div>
           <div className="flex flex-col items-center gap-2 pb-0.5">
             {aim && !(duel && advice) && <div className={`rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold ${aim.urgent ? 'text-red-300' : 'text-amber-300'}`}>{aim.text}</div>}
-            {(split || duel) && <Guns list={gunsOf(player, duel?.foe.ship)} />}
+            <GunKeys guns={guns} keys={!!duel} onFire={fire} />
             <div className="pointer-events-auto flex gap-1.5">
-              {!duel && <Slot wide={wide()} hotkey={autoFire ? 'On' : 'Off'} name="Auto Fire" hint="All weapons fire by themselves when they can hit" wait={0} total={1} active={autoFire} onDown={props.onAutoFire} />}
+              <FireSlot guns={guns} wide={wide(true)} onFire={() => fire()} />
               {buttons.map(({ id, main, ...button }) => <Slot key={id} wide={wide(main)} {...button} />)}
             </div>
             <div className="pointer-events-auto flex items-center gap-1 rounded-lg bg-[#071621]/80 p-1 text-xs">

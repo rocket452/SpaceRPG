@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { SIDE_KEYS } from '../../game/shieldRecharge';
 import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
-import { EARLY, type HuntingZoneController } from '../../game/zone/HuntingZoneController';
+import { EARLY } from '../../game/gunnery';
+import type { HuntingZoneController } from '../../game/zone/HuntingZoneController';
 import { PAD, useGamepad } from '../useGamepad';
 import { useHelm } from '../useHelm';
 

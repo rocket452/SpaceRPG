@@ -4,7 +4,7 @@
  *
  * It flies, shoots and scores by itself. The combat engine only shows what happens: beams, shots, sparks and blasts.
  */
-import type { Gun } from '../shipGuns';
+import { EARLY } from '../gunnery';
 import { BALANCED, Flight, flightOf, turnShare } from '../flight';
 import { chooseSide, RECHARGE, rechargeOf } from '../shieldRecharge';
 import { soundManager } from '../../audio/soundManager';
@@ -52,6 +52,8 @@ export interface Crew {
   /** Shield strength that is being moved to one side. */
   /** Seconds until its guns and, for a healer, its beam are ready. */
   gunIn: number;
+  /** Seconds that its guns have been ready with somebody in reach. */
+  sighted: number;
   beamIn: number;
   /** Seconds since it was lost, or null while it flies. */
   down: number | null;
@@ -238,7 +240,7 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     return {
       ship, flight: flightOf(ship.shipClass), thrust: { x: 0, z: 0 }, kit, might: 1, color, human, mind: newMind(), move: { x: 0, z: 0 }, spin: 0, velocity: { x: 0, z: 0 }, yawRate: 0,
       dash: { x: 0, z: 0, left: 0 }, safe: 0, wait: [0, 0, 0, 0, 0], charge: 0, friend: null, brace: null, overdrive: 0, blessed: 0,
-      scorch: perSide(() => ({ stacks: 0, left: 0 })), unhurt: perSide(() => 9), gunIn: roll(0, 1), beamIn: 0, down: null,
+      scorch: perSide(() => ({ stacks: 0, left: 0 })), unhurt: perSide(() => 9), gunIn: roll(0, 1), sighted: 0, beamIn: 0, down: null,
       tally: { dealt: 0, healed: 0, taken: 0, lost: 0, perfect: 0, breaks: 0, avoidable: 0 },
     };
   }
@@ -338,6 +340,34 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     if (player.down !== null || this.stage === 'won' || this.stage === 'lost') return;
     chooseSide(player.ship, side);
     soundManager.playPowerPreset();
+  }
+
+  /**
+   * Space: the guns of the player's ship. Like in every other map nothing fires without a press,
+   * and a press a moment too early counts as soon as the guns are ready. The rest of the crew fires by itself.
+   */
+  fire() {
+    if (this.player.down === null && this.fighting && !this.fireGuns(this.player) && this.player.gunIn < EARLY) this.earlyShot = this.player.gunIn + EARLY;
+  }
+
+  private earlyShot = 0;
+  private presses = 0;
+  /** The guns are ready, but the player does not seem to know the key yet. */
+  get unsure() {
+    return this.presses < 3 && this.player.sighted > 1.2;
+  }
+
+  private fireGuns(c: Crew): boolean {
+    const target = c.gunIn <= 0 ? this.gunTarget(c) : null;
+    if (!target) return false;
+    c.gunIn = c.kit.guns.every;
+    c.sighted = 0;
+    if (c === this.player) {
+      this.earlyShot = 0;
+      this.presses++;
+    }
+    this.shoot(c, target, 'gun', c.kit.guns.damage, 135, c.kit.guns.color);
+    return true;
   }
 
   private waiting: { slot: number; left: number } | null = null;
@@ -723,16 +753,15 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     }
     if (c.kit.role === 'healer') this.tether(c, dt);
     if (!this.fighting) return;
-    c.gunIn -= dt * (c.overdrive > 0 ? 2 : 1);
-    if (c.gunIn > 0) return;
-    const target = this.gunTarget(c);
-    if (!target) return;
-    c.gunIn = c.kit.guns.every;
-    this.shoot(c, target, 'gun', c.kit.guns.damage, 135, c.kit.guns.color);
+    c.gunIn = Math.max(0, c.gunIn - dt * (c.overdrive > 0 ? 2 : 1));
+    c.sighted = c.gunIn <= 0 && this.gunTarget(c) ? c.sighted + dt : 0;
+    const byHand = c.human && !this.autopilot;
+    if (byHand ? this.earlyShot > 0 : c.sighted > c.mind.trigger) this.fireGuns(c);
+    if (byHand) this.earlyShot = Math.max(0, this.earlyShot - dt);
   }
 
   /** The small enemy that was picked, otherwise the nearest one, otherwise the boss. */
-  protected gunTarget(c: Crew): ShipEntity | null {
+  gunTarget(c: Crew): ShipEntity | null {
     const { position, targetId } = c.ship;
     const near = this.minions.filter((m) => m.flying && gap(m.ship.position, position) < SKILL.gunReach);
     const picked = near.find((m) => m.ship.id === targetId);
@@ -742,13 +771,14 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     return null;
   }
 
-  /** Guns and beam of a ship, for the display. */
-  weapons(c: Crew): Gun[] {
-    const guns = { name: 'Guns', wait: Math.max(0, c.gunIn), total: c.kit.guns.every };
-    if (c.kit.role !== 'healer') return [guns];
+  /** A shot from here would go through an open side of the boss. */
+  isOpen = (c: Crew, target: ShipEntity) => target === this.boss && this.faces[this.bossSide(c.ship.position)].broken;
+
+  /** The healer's beam, for the display. */
+  beam(c: Crew) {
     const who = this.patient(c);
     const name = who ? `Heals ${who === c ? 'yourself' : who.ship.name.split(' ')[0]}` : 'Nobody to heal';
-    return [guns, { name, wait: c.beamIn, total: SKILL.tether.every, hint: c.friend ? 'You chose this ship with Tab.' : 'It goes to whoever needs it most. Tab chooses a ship.' }];
+    return { name, wait: c.beamIn, total: SKILL.tether.every, hint: c.friend ? 'You chose this ship with Tab.' : 'It goes to whoever needs it most. Tab chooses a ship.' };
   }
 
   share = (c: Crew, side: Side) => c.ship.shields[side].current / c.ship.shields[side].max;
