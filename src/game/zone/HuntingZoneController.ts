@@ -426,9 +426,10 @@ export class HuntingZoneController {
     if (shield > 0) {
       const left = Math.max(0, shield - amount);
       amount = Math.max(0, amount - shield);
-      if (sides) ship.shields[arc].current = left;
-      if (sides && !left) this.broken(engine, ship, arc);
-      else Object.values(ship.shields).forEach((a) => (a.current = left / 4));
+      if (sides) {
+        ship.shields[arc].current = left;
+        if (!left) this.broken(engine, ship, arc);
+      } else Object.values(ship.shields).forEach((a) => (a.current = left / 4));
       engine.shieldImpacts.push({
         id: `shield_impact_${++this.serial}`, shipId: ship.id, position: impact, arc, intensity: 1, duration, beamId,
       });

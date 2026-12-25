@@ -116,7 +116,7 @@ export const MOBS: Record<MobKind, MobDef> = {
     name: 'Scrap Skiff', model: 'mob_skiff', hostile: true, creature: false,
     hull: 182, shield: 0, xp: 34, speed: 19, turn: 75, aggro: 36, distance: 25,
     sides: { front: 98, port: 98, starboard: 98, back: 0 }, weak: 2,
-    pack: { damage: 60 }, cripples: 'weapons',
+    pack: { damage: 60 },
     parts: { engines: 'cannot ram you', weapons: 'cannot shoot', shields: 'has no shields and takes a third more damage' },
     attack: { damage: 12, cooldown: 3.2, range: 46, color: '#ffa24d', pulse: 2 },
     drop: 'Scrap Plating', tip: 'Rams you down a marked lane. Get out of it: after a miss it is burnt out for longer, without shields. Shoot.',
