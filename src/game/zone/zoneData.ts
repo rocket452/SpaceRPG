@@ -184,7 +184,7 @@ export const ZONE_SHIPS: ZoneShip[] = [
   {
     classId: 'vanguard_brawler', title: 'Meridian', role: 'Heavy',
     pitch: 'Side guns fire at everything around you. Fly into a pack and turn your strong side to it.',
-    speed: 16, turn: 46, acceleration: 5, mass: 1900, hull: 620, shield: 150, ranges: 56,
+    speed: 16, turn: 52, acceleration: 8, mass: 1900, hull: 620, shield: 150, ranges: 56,
     weapons: {
       brawler_fore_shield_stripper: { baseDamage: 26, cooldown: 1.7 },
       brawler_port_pulse_battery: { baseDamage: 33, cooldown: 1.5 },
@@ -196,7 +196,7 @@ export const ZONE_SHIPS: ZoneShip[] = [
   {
     classId: 'vector_dragoon', title: 'Wisp', role: 'Strike',
     pitch: 'Fast and fragile. Charge a plasma shot, line up the nose and let go. It bursts on impact.',
-    speed: 25, turn: 88, acceleration: 9, mass: 720, hull: 380, shield: 95, ranges: 58,
+    speed: 25, turn: 92, acceleration: 14, mass: 720, hull: 380, shield: 95, ranges: 58,
     weapons: {
       dragoon_omnidirectional_turret: { baseDamage: 14, cooldown: 1.15 },
       dragoon_charged_bow_plasma: { baseDamage: 100, cooldown: 3 },
@@ -207,7 +207,7 @@ export const ZONE_SHIPS: ZoneShip[] = [
   {
     classId: 'sanctuary_support', title: 'Solace', role: 'Support',
     pitch: 'Its drain beam jumps between enemies and feeds your shields. Mend yourself or a captain nearby.',
-    speed: 20, turn: 66, acceleration: 7, mass: 1200, hull: 470, shield: 115, ranges: 54,
+    speed: 20, turn: 72, acceleration: 11, mass: 1200, hull: 470, shield: 115, ranges: 54,
     weapons: {
       support_shield_transfer_beam: { baseDamage: 44, cooldown: 5 },
       support_hull_repair_beam: { baseDamage: 52, cooldown: 5 },

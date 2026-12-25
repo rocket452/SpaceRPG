@@ -142,6 +142,8 @@ export interface ShipClass {
   maxHull: number;
   maxShieldPerArc: number;
   turnRate: number; // deg/sec
+  /** How quickly it starts and stops turning, and how little it slides. 1 is a heavy warship. */
+  agility?: number;
   maxSpeed: number; // units/sec
   acceleration: number;
   mass?: number;

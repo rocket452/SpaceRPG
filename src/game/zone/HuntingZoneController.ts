@@ -207,7 +207,22 @@ export class HuntingZoneController {
     this.me.ship.targetAngularVelocity = 0; // or it keeps on with the turn it was making
   }
 
+  /** The bearing that the player points the nose at with the mouse. */
+  nose: number | null = null;
+  private wasPointing = false;
+
+  private followNose() {
+    const { ship } = this.me;
+    if (this.nose !== null) {
+      this.takeHelm();
+      const limit = (ship.shipClass.turnRate * Math.PI) / 180;
+      ship.targetAngularVelocity = clamp(wrap(this.nose - ship.rotation.y) * 4, -limit, limit);
+    } else if (this.wasPointing) ship.targetAngularVelocity = 0;
+    this.wasPointing = this.nose !== null;
+  }
+
   private followCourse() {
+    this.followNose();
     if (!this.course) return;
     const { ship } = this.me;
     const left = gap(this.course, ship.position);
@@ -262,6 +277,10 @@ export class HuntingZoneController {
     if (setup.classId === 'vanguard_brawler') return ship.abilities.find((a) => a.id === 'distribute_shields')?.currentCooldown ?? 0;
     const own = ship.weapons.filter((w) => w.isTorpedo || w.isHealHull || w.isHealShield);
     return Math.max(0, ...own.map((w) => w.currentCooldown));
+  }
+
+  specialWait(): number {
+    return this.me.ship.abilities.find((a) => a.id === this.me.setup.special.ability)?.currentCooldown ?? 0;
   }
 
   useSpecial(engine: SpaceCombatEngine, pilot: Pilot = this.me): boolean {

@@ -263,7 +263,10 @@ export class ShipFlightController {
     );
 
     // Rotational inertia smooth lerp (heavy ships turn deliberately)
-    const angularAccel = 1.2 * (1500 / flight.mass);
+    // An agile ship also stops at twice the rate, so that the nose stays where the player lets go
+    const agility = ship.shipClass.agility ?? 1;
+    const slowing = Math.abs(clampedTargetAngular) < Math.abs(flight.angularVelocity) || clampedTargetAngular * flight.angularVelocity < 0;
+    const angularAccel = 1.2 * (1500 / flight.mass) * agility * (agility > 1 && slowing ? 2 : 1);
     if (flight.angularVelocity < clampedTargetAngular) {
       flight.angularVelocity = Math.min(clampedTargetAngular, flight.angularVelocity + angularAccel * delta);
     } else if (flight.angularVelocity > clampedTargetAngular) {
@@ -285,7 +288,7 @@ export class ShipFlightController {
     // When Flight Assist / Drift Decoupling is active ([SHIFT]), linear thruster compensation is dampened
     // allowing the ship to maintain its linear momentum drift vector while rotating nose 360° independently.
     const isDecoupled = (ship as any).driftDecoupled;
-    const baseDriftRate = Math.min(1.0, (12 / (flight.mass / 100)) * delta);
+    const baseDriftRate = Math.min(1.0, (12 / (flight.mass / 100)) * ((1 + agility) / 2) * delta);
     const driftLerpRate = isDecoupled ? baseDriftRate * 0.05 : baseDriftRate;
     if ((ship as any).isMinion && ship.targetSpeed === 0) {
       ship.speed = 0;

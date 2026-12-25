@@ -368,6 +368,11 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       mapViewRef.current?.release?.(e.button);
     };
 
+    const handleBlur = () => {
+      isDraggingRef.current = false;
+      [0, 1, 2].forEach((button) => mapViewRef.current?.release?.(button));
+    };
+
     const handleWheel = (e: WheelEvent) => {
       e.preventDefault();
       const delta = Math.sign(e.deltaY);
@@ -448,6 +453,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     domElem.addEventListener('mousedown', handleMouseDown);
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('blur', handleBlur);
     domElem.addEventListener('wheel', handleWheel, { passive: false });
     domElem.addEventListener('touchstart', handleTouchStart, { passive: false });
     window.addEventListener('touchmove', handleTouchMove, { passive: false });
@@ -457,7 +463,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     // Raycaster for Ship Clicking
     const handleClick = (e: MouseEvent) => {
       if (!container) return;
-      if (e.button !== 0 || mapViewRef.current?.press) return;
+      if (e.button !== 0 || mapViewRef.current?.ownClicks) return;
       // Ignore click if mouse moved more than 6px (was a camera drag operation)
       const distDragged = Math.hypot(
         e.clientX - mouseDownPosRef.current.x,
@@ -568,6 +574,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       domElem.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('blur', handleBlur);
       domElem.removeEventListener('wheel', handleWheel);
       domElem.removeEventListener('touchstart', handleTouchStart);
       window.removeEventListener('touchmove', handleTouchMove);

@@ -20,6 +20,7 @@ const BREAKUP = 2.4;
 /** Draws what only the Hollow Sun raid has: the dial, moons, marked ground, the boss's moving parts and names. */
 export class RaidView implements MapView {
   hovered: string | null = null;
+  readonly ownClicks = true;
   /** Keeps Caldrith in sight. Otherwise the camera stays behind the ship's nose. */
   lockOn = true;
   /** The nose follows the mouse without holding its right button. */

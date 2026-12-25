@@ -62,6 +62,7 @@ export function buildPilotShip(id: string, name: string, setup: ZoneShip, isPlay
     maxShieldPerArc: setup.shield,
     maxSpeed: setup.speed,
     turnRate: setup.turn,
+    agility: 3,
     acceleration: setup.acceleration,
     mass: setup.mass,
     weaponSlots: base.weaponSlots.map((w) => ({ ...w, range: setup.ranges, ...setup.weapons[w.id] })),

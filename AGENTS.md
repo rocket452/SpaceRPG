@@ -56,7 +56,7 @@ Expect 3 to 12 seconds per kill, level 3 to 6 after 5 minutes and at most one lo
 
 Grazing Shoals and Ember Drift are kept open on purpose: few muted rocks, crystals only in the beds listed under `OPEN` and never in the colours of the mobs, one name per pack.
 
-The player's ship turns only when the player steers or has clicked a spot to fly to. Attacking never turns or moves it: `aim` tells the player why no gun reaches the target.
+The player's ship turns only when the player steers (A and D, holding the right mouse button, or a gamepad) or has clicked a spot to fly to. It must stop turning within a fifth of a second after that (`agility` in `zoneShips.ts`). Attacking never turns or moves it: `aim` tells the player why no gun reaches the target.
 
 ## Combat effects
 

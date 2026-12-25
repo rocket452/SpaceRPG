@@ -16,6 +16,7 @@ interface ShipSelectProps {
 
 const KEYS: [string, string][] = [
   ['W A S D', 'fly'],
+  ['Hold right mouse', 'turn to the mouse'],
   ['Tab', 'pick a target'],
   ['Space', 'attack'],
   ['E', 'ship skill'],
