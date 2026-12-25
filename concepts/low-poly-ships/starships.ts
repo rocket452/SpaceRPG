@@ -1,12 +1,7 @@
 /** Second set: classic science-fiction starships with saucers, engine pods on struts and big dishes. */
-import { Kit, ngon, slice, type ShipConcept, type V } from './kit.ts';
+import { Kit, ngon, oval, slice, type ShipConcept, type V } from './kit.ts';
 
 const GOLD = 0xffb52e, BLUE = 0x4cc9ff;
-const oval = (rx: number, rz: number, n: number): [number, number][] =>
-  Array.from({ length: n }, (_, i) => { const a = ((i + 0.5) / n) * Math.PI * 2; return [Math.cos(a) * rx, Math.sin(a) * rz]; });
-/** Closed outline from its starboard half, listed nose to tail. */
-const halves = (half: [number, number][]): [number, number][] =>
-  [...half, ...half.filter(([x]) => x > 0).reverse().map(([x, z]) => [-x, z] as [number, number])];
 
 // ---------------------------------------------------------------- Strike ships
 

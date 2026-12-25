@@ -802,13 +802,14 @@ export default function App() {
               {/* 0. Collapsible Command Hotkeys Reference */}
               <HotkeysGuideWidget ship={player} />
 
-              {/* 1. Shield Status & 4 Arcs ("THE VANGUARD BRAWLER") */}
+              {/* 1. Shield Status & 4 Arcs */}
               <ShieldStatusWidget
                 shields={player.shields}
                 shieldTargets={player.shieldTargets}
                 hull={player.hull}
                 maxHull={player.maxHull}
                 shipName={player.name}
+                modelType={player.shipClass.modelType}
                 rebalanceCooldown={
                   player.abilities.find((a) => a.id === 'distribute_shields')?.currentCooldown ?? 0
                 }

@@ -3,6 +3,7 @@ import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { Faction, FiringArc, ModelType, Weapon } from '../types';
 import { getWeaponColorTheme } from '../utils/weaponUtils';
+import { buildMeridian, buildSolace, buildWisp } from './auroraFleet';
 
 export class ShipModelBuilder {
   private static loadedModelCache = new Map<string, THREE.Object3D>();
@@ -242,12 +243,10 @@ export class ShipModelBuilder {
 
     switch (modelType) {
       case 'dreadnought':
-        // Max Parata Asset: assets/models/spaceships/Warship.obj
-        this.buildVoxelDreadnought(group, materials);
+        group.add(buildMeridian());
         break;
       case 'interceptor':
-        // Max Parata Asset: assets/models/spaceships/InterstellarRunner.obj
-        this.buildVoxelInterceptor(group, materials);
+        group.add(buildWisp());
         break;
       case 'shield_breaker':
         // Max Parata Asset: assets/spaceships/RedFighter/Package/RedFighter.obj
@@ -304,7 +303,7 @@ export class ShipModelBuilder {
         this.buildVoxelStarbase(group, materials);
         break;
       case 'support':
-        this.buildVoxelSupport(group, materials);
+        group.add(buildSolace());
         break;
       case 'boss_leviathan':
         this.buildVoxelBossLeviathan(group, materials);
@@ -314,7 +313,7 @@ export class ShipModelBuilder {
     }
 
     // Add Voxel Navigation Lights
-    this.addVoxelNavLights(group, faction);
+    this.addVoxelNavLights(group, modelType);
 
     return group;
   }
@@ -634,79 +633,6 @@ export class ShipModelBuilder {
 
     // Top Antenna Tower
     this.addVoxel(group, 0, 4.5, 0, 0.3, 1.8, 0.3, visorMat);
-  }
-
-  // Dreadnought (Warship.obj) - Heavy Bastion
-  private static buildVoxelDreadnought(group: THREE.Group, palette: any) {
-    const fallback = new THREE.Group();
-    fallback.name = 'procedural_fallback';
-
-    const { mainMat, darkMat, accentMat, visorMat, thrusterMat } = palette;
-    // Heavy Armored Citadel Hull
-    this.addVoxel(fallback, 0, 0, 0, 3.2, 1.8, 6.5, mainMat);
-    this.addVoxel(fallback, 0, 0.6, 0.5, 2.2, 1.2, 4.2, darkMat);
-    // Port & Starboard Heavy Broadside Armor Wings
-    this.addVoxel(fallback, -2.4, -0.2, -0.5, 1.8, 1.2, 4.8, accentMat);
-    this.addVoxel(fallback, 2.4, -0.2, -0.5, 1.8, 1.2, 4.8, accentMat);
-    // Command Bridge Visor
-    this.addVoxel(fallback, 0, 1.2, 1.8, 1.4, 0.6, 1.2, visorMat);
-    // Rear Quad Thrusters
-    this.addVoxel(fallback, -1.0, 0, -3.4, 0.8, 0.8, 0.6, thrusterMat);
-    this.addVoxel(fallback, 1.0, 0, -3.4, 0.8, 0.8, 0.6, thrusterMat);
-
-    group.add(fallback);
-
-    // Load actual 3D OBJ + MTL Warship model
-    const objUrl = '/assets/spaceships/Warship/Package/Warship.obj';
-    const mtlUrl = 'Warship.mtl';
-    const basePath = '/assets/spaceships/Warship/Package/';
-
-    this.loadOBJModel(objUrl, mtlUrl, basePath)
-      .then((objModel) => {
-        fallback.visible = false;
-        objModel.name = 'warship_3d_mesh';
-        objModel.scale.set(1.5, 1.5, 1.5);
-        group.add(objModel);
-      })
-      .catch((err) => {
-        console.warn('[ShipModelBuilder] Could not load Warship OBJ model, retaining procedural fallback:', err);
-      });
-  }
-
-  // Interceptor (InterstellarRunner.obj) - Vector Strike Raider
-  private static buildVoxelInterceptor(group: THREE.Group, palette: any) {
-    const fallback = new THREE.Group();
-    fallback.name = 'procedural_fallback';
-
-    const { mainMat, darkMat, accentMat, visorMat, thrusterMat } = palette;
-    // Sleek Forward Fuselage & Spinal Railgun Mount
-    this.addVoxel(fallback, 0, 0, 1.2, 1.0, 0.8, 4.2, mainMat);
-    this.addVoxel(fallback, 0, 0.2, 2.5, 0.4, 0.4, 1.8, darkMat); // Spinal Railgun barrel
-    // Swept Vector Wings
-    this.addVoxel(fallback, -1.8, -0.1, -0.4, 2.4, 0.3, 1.6, accentMat);
-    this.addVoxel(fallback, 2.8, -0.1, -0.4, 2.4, 0.3, 1.6, accentMat);
-    // Cockpit Canopy
-    this.addVoxel(fallback, 0, 0.5, 0.6, 0.7, 0.5, 1.2, visorMat);
-    // Main Afterburner Thruster
-    this.addVoxel(fallback, 0, 0, -1.2, 0.9, 0.9, 0.6, thrusterMat);
-
-    group.add(fallback);
-
-    // Load actual 3D OBJ + MTL Interstellar Runner model uploaded by user
-    const objUrl = '/assets/spaceships/Interstellar Runner/Package/InterstellarRunner.obj';
-    const mtlUrl = 'InterstellarRunner.mtl';
-    const basePath = '/assets/spaceships/Interstellar Runner/Package/';
-
-    this.loadOBJModel(objUrl, mtlUrl, basePath)
-      .then((objModel) => {
-        fallback.visible = false;
-        objModel.name = 'interstellar_runner_3d_mesh';
-        objModel.scale.set(1.2, 1.2, 1.2);
-        group.add(objModel);
-      })
-      .catch((err) => {
-        console.warn('[ShipModelBuilder] Could not load Interstellar Runner OBJ model, retaining procedural fallback:', err);
-      });
   }
 
   // Shield Breaker (Transtellar / RedFighter) - Quadrant Collapser
@@ -1250,56 +1176,6 @@ export class ShipModelBuilder {
       });
   }
 
-  // Sanctuary Support Frigate - Medical & Shield Transfer Catamaran
-  private static buildVoxelSupport(group: THREE.Group, palette: any) {
-    const { mainMat, darkMat, thrusterMat } = palette;
-
-    const shieldEmitterMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0284c7,
-      emissiveIntensity: 0.7,
-      roughness: 0.2,
-      metalness: 0.3,
-    });
-
-    const naniteSpireMat = new THREE.MeshStandardMaterial({
-      color: 0x10b981,
-      emissive: 0x059669,
-      emissiveIntensity: 0.85,
-      roughness: 0.15,
-      metalness: 0.25,
-    });
-
-    // Central spine & armored medical bay
-    this.addVoxel(group, 0, 0.05, 0.2, 1.4, 0.8, 4.4, mainMat);
-    this.addVoxel(group, 0, 0.55, -0.4, 1.0, 0.5, 2.2, darkMat);
-
-    // Dual forward sensor & emitter prongs
-    this.addVoxel(group, 1.1, 0.0, 1.8, 0.55, 0.45, 2.4, mainMat, true);
-    this.addVoxel(group, 1.1, 0.05, 3.05, 0.32, 0.32, 0.45, shieldEmitterMat, true);
-
-    // Swept catamaran support wings & glowing shield projector domes
-    this.addVoxel(group, 1.9, -0.1, 0.0, 1.4, 0.28, 2.2, darkMat, true);
-    const domeGeo = new THREE.SphereGeometry(0.42, 12, 10);
-    [-1.85, 1.85].forEach((xPos) => {
-      const dome = new THREE.Mesh(domeGeo, shieldEmitterMat);
-      dome.position.set(xPos, 0.22, 0.1);
-      group.add(dome);
-    });
-
-    // Dorsal emerald nanite repair spire crystal
-    const spireGeo = new THREE.OctahedronGeometry(0.48, 0);
-    const spire = new THREE.Mesh(spireGeo, naniteSpireMat);
-    spire.position.set(0, 1.08, -0.2);
-    spire.scale.set(0.8, 1.35, 0.8);
-    group.add(spire);
-
-    // Twin elevated engineering warp nacelles & glowing aft thrusters
-    this.addVoxel(group, 1.45, 0.42, -1.65, 0.48, 0.48, 2.8, mainMat, true);
-    this.addVoxel(group, 1.45, 0.42, -3.1, 0.36, 0.36, 0.3, thrusterMat, true);
-    this.addVoxel(group, 0, 0.0, -2.15, 0.65, 0.45, 0.25, thrusterMat);
-  }
-
   // Omega Leviathan Dreadnought - Huge Stationary Raid Boss Citadel
   private static buildVoxelBossLeviathan(group: THREE.Group, palette: any) {
     const { darkMat } = palette;
@@ -1372,13 +1248,20 @@ export class ShipModelBuilder {
     this.addVoxel(group, 0, 0.8, -12.8, 4.2, 2.4, 1.2, crimsonCoreMat);
   }
 
-  // Navigation lights
-  private static addVoxelNavLights(group: THREE.Group, faction: Faction) {
+  // Navigation lights, green to starboard and red to port
+  private static addVoxelNavLights(group: THREE.Group, modelType: ModelType) {
     const redMat = new THREE.MeshBasicMaterial({ color: 0xff0044 });
     const greenMat = new THREE.MeshBasicMaterial({ color: 0x00ff66 });
+    // Aurora ships carry them on the outer side of the engine pods
+    const spots: Partial<Record<ModelType, [number, number, number]>> = {
+      interceptor: [2.36, 0.57, -1.5],
+      dreadnought: [3.54, -0.1, 1.0],
+      support: [2.42, 0.5, -1.8],
+    };
+    const [x, y, z] = spots[modelType] ?? [1.8, 0.2, 1.0];
 
-    this.addVoxel(group, 1.8, 0.2, 1.0, 0.12, 0.12, 0.12, greenMat);
-    this.addVoxel(group, -1.8, 0.2, 1.0, 0.12, 0.12, 0.12, redMat);
+    this.addVoxel(group, x, y, z, 0.12, 0.12, 0.12, greenMat);
+    this.addVoxel(group, -x, y, z, 0.12, 0.12, 0.12, redMat);
   }
 
   // Asteroid Mesh Generator (Voxel Jagged Style)

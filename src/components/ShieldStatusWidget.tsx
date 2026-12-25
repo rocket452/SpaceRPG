@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ShieldArcs, ShieldArcKey } from '../types';
+import { ModelType, ShieldArcs, ShieldArcKey } from '../types';
 import { Shield, AlertTriangle, Zap } from 'lucide-react';
 
 interface ShieldStatusWidgetProps {
@@ -8,11 +8,38 @@ interface ShieldStatusWidgetProps {
   hull: number;
   maxHull: number;
   shipName: string;
+  modelType?: ModelType;
   rebalanceCooldown?: number;
   maxRebalanceCooldown?: number;
   onDistributeShields?: () => void;
   onRerouteShields?: (arcKey: ShieldArcKey) => void;
 }
+
+// Top-down outlines in ship units, nose up. They follow the hulls in game/auroraFleet.ts.
+interface ShipOutline {
+  hull: string;
+  wing: string;
+  pod: { x: number; r: number; front: number; length: number };
+  star?: boolean;
+}
+const MERIDIAN_OUTLINE: ShipOutline = {
+  hull: 'M0 -5.3 L.8 -3.9 L1.45 -1.9 L1.6 .2 L1.2 2.3 L.55 3.9 L0 4.6 L-.55 3.9 L-1.2 2.3 L-1.6 .2 L-1.45 -1.9 L-.8 -3.9 Z',
+  wing: '1.2,-.4 2.3,-1 3.2,-1.9 3.2,-.2 2.2,1 1,2.3',
+  pod: { x: 3.15, r: 0.42, front: -1.9, length: 4.7 },
+};
+const SHIP_OUTLINES: Partial<Record<ModelType, ShipOutline>> = {
+  interceptor: {
+    hull: 'M0 -4 L.42 -3.1 L.98 -1.6 L1.18 -.2 L.88 .9 L0 1.5 L-.88 .9 L-1.18 -.2 L-.98 -1.6 L-.42 -3.1 Z',
+    wing: '.75,-1.2 1.65,.2 2.4,1.4 2.3,2.6 1.5,1.9 .7,1.4',
+    pod: { x: 2.32, r: 0.25, front: 1, length: 2.7 },
+  },
+  support: {
+    hull: 'M0 -3.7 C1.5 -3.4 2.5 -1.6 2.5 -.1 C2.5 1.4 1.5 3.2 0 3.5 C-1.5 3.2 -2.5 1.4 -2.5 -.1 C-2.5 -1.6 -1.5 -3.4 0 -3.7 Z M0 -2.9 C-.9 -2.6 -1.5 -1.3 -1.5 -.1 C-1.5 1.1 -.9 2.4 0 2.7 C.9 2.4 1.5 1.1 1.5 -.1 C1.5 -1.3 .9 -2.6 0 -2.9 Z',
+    wing: '1.5,.9 2.2,1.7 1.9,2.9 1,2.5',
+    pod: { x: 2.15, r: 0.3, front: 1.2, length: 2.5 },
+    star: true,
+  },
+};
 
 // Helper for SVG Arc Paths in degrees
 function getArcPath(cx: number, cy: number, r: number, startAngleDeg: number, endAngleDeg: number): string {
@@ -36,11 +63,13 @@ export const ShieldStatusWidget: React.FC<ShieldStatusWidgetProps> = ({
   hull,
   maxHull,
   shipName,
+  modelType,
   rebalanceCooldown = 0,
   maxRebalanceCooldown = 15,
   onDistributeShields,
   onRerouteShields,
 }) => {
+  const outline = (modelType && SHIP_OUTLINES[modelType]) || MERIDIAN_OUTLINE;
   const [hoveredArc, setHoveredArc] = useState<ShieldArcKey | null>(null);
   const [isFlashingHull, setIsFlashingHull] = useState(false);
   const [transferringArcs, setTransferringArcs] = useState<Record<ShieldArcKey, boolean>>({
@@ -316,64 +345,30 @@ export const ShieldStatusWidget: React.FC<ShieldStatusWidgetProps> = ({
             );
           })}
 
-          {/* Center Vanguard Brawler 2D Wireframe Silhouette Vector */}
+          {/* Outline of the ship being flown, seen from above */}
           <g
-            transform="translate(100, 92) scale(1.05)"
+            transform="translate(100, 92) scale(4.8)"
             className={`transition-colors duration-200 ${isFlashingHull ? 'animate-pulse' : ''}`}
+            stroke={isFlashingHull ? '#ef4444' : hullPercent < 25 ? '#ef4444' : hullPercent < 60 ? '#f59e0b' : '#00F0FF'}
+            strokeWidth="0.28"
+            strokeLinejoin="round"
           >
-            {/* Impulse Engine Plasma Glow */}
-            <ellipse cx="0" cy="22" rx="4.5" ry="2.5" fill={isFlashingHull ? '#ef4444' : '#00F0FF'} opacity="0.9" className="animate-pulse" />
-            <polygon points="-3,20 0,30 3,20" fill={isFlashingHull ? '#f87171' : '#38bdf8'} opacity="0.85" />
-
-            {/* Vanguard Brawler Saucer Primary Hull */}
-            <path
-              d="M 0 -26 C 18 -26, 22 -12, 18 0 C 13 8, -13 8, -18 0 C -22 -12, -18 -26, 0 -26 Z"
-              fill="url(#wireframeGrad)"
-              stroke={isFlashingHull ? '#ef4444' : hullPercent < 25 ? '#ef4444' : hullPercent < 60 ? '#f59e0b' : '#00F0FF'}
-              strokeWidth="1.5"
-            />
-
-            {/* Saucer Inner Sensor Grid Lines */}
-            <ellipse cx="0" cy="-13" rx="10" ry="7" fill="none" stroke={isFlashingHull ? '#fca5a5' : '#0284c7'} strokeWidth="1" strokeDasharray="2 2" />
-            <circle cx="0" cy="-13" r="3" fill={isFlashingHull ? '#ef4444' : '#00F0FF'} opacity="0.9" />
-
-            {/* Secondary Engineering Body */}
-            <path
-              d="M -6 5 L -4 20 L 4 20 L 6 5 Z"
-              fill="url(#wireframeGrad)"
-              stroke={isFlashingHull ? '#ef4444' : '#0284c7'}
-              strokeWidth="1.2"
-            />
-
-            {/* Nacelle Pylons */}
-            <line x1="-5" y1="10" x2="-20" y2="14" stroke={isFlashingHull ? '#ef4444' : '#38bdf8'} strokeWidth="2" />
-            <line x1="5" y1="10" x2="20" y2="14" stroke={isFlashingHull ? '#ef4444' : '#38bdf8'} strokeWidth="2" />
-
-            {/* Port & Starboard Nacelles */}
-            <rect
-              x="-23"
-              y="2"
-              width="5"
-              height="20"
-              rx="2.5"
-              fill={isFlashingHull ? '#7f1d1d' : '#0f172a'}
-              stroke={isFlashingHull ? '#ef4444' : '#00F0FF'}
-              strokeWidth="1.2"
-            />
-            <rect
-              x="18"
-              y="2"
-              width="5"
-              height="20"
-              rx="2.5"
-              fill={isFlashingHull ? '#7f1d1d' : '#0f172a'}
-              stroke={isFlashingHull ? '#ef4444' : '#00F0FF'}
-              strokeWidth="1.2"
-            />
-
-            {/* Bussard Collector Caps on Nacelles */}
-            <ellipse cx="-20.5" cy="3" rx="2" ry="1.5" fill={isFlashingHull ? '#ef4444' : '#38bdf8'} />
-            <ellipse cx="20.5" cy="3" rx="2" ry="1.5" fill={isFlashingHull ? '#ef4444' : '#38bdf8'} />
+            {[1, -1].map((side) => (
+              <g key={side} transform={`scale(${side} 1)`}>
+                <polygon points={outline.wing} fill={isFlashingHull ? '#7f1d1d' : '#0f172a'} />
+                <rect
+                  x={outline.pod.x - outline.pod.r}
+                  y={outline.pod.front}
+                  width={outline.pod.r * 2}
+                  height={outline.pod.length}
+                  rx="0.2"
+                  fill={isFlashingHull ? '#7f1d1d' : '#0f172a'}
+                />
+                <circle cx={outline.pod.x} cy={outline.pod.front + outline.pod.length + 0.4} r="0.3" stroke="none" fill={isFlashingHull ? '#ef4444' : '#38bdf8'} className="animate-pulse" />
+              </g>
+            ))}
+            <path d={outline.hull} fill="url(#wireframeGrad)" fillRule="evenodd" />
+            {outline.star && <circle cx="0" cy="-0.2" r="0.95" fill={isFlashingHull ? '#ef4444' : '#00F0FF'} />}
           </g>
         </svg>
 

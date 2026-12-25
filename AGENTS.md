@@ -18,4 +18,6 @@ Use the relevant skill in `.agents/skills/`:
 
 ## Ship concepts
 
-`concepts/low-poly-ships/` holds proposed ships that the game does not use yet. With the dev server running, compare them at `/concepts/low-poly-ships/`.
+The strike, heavy and support ships are the Aurora fleet: Wisp, Meridian and Solace, in `src/game/auroraFleet.ts`. The shield display draws the same outlines in `ShieldStatusWidget.tsx`, so change both together.
+
+`concepts/low-poly-ships/` holds the other proposed ships, which the game does not use. With the dev server running, compare them at `/concepts/low-poly-ships/`. No ship has a visible cockpit or bridge windows, and none should copy a design from an existing franchise.

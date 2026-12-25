@@ -27,7 +27,7 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
     name: 'The Vanguard Brawler',
     faction: 'federation',
     modelType: 'dreadnought',
-    assetModelPath: '/assets/spaceships/Warship/Package/Warship.obj',
+    assetModelPath: '',
     description: 'Heavy pocket battleship built for broadside dominance and shield cycling. Features Fore Shield-Stripper Beam and dual flank Pulse Batteries.',
     maxHull: 2200,
     maxShieldPerArc: 500, // 4 x 500 = 2000 total shields
@@ -112,7 +112,7 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
     name: 'The Vector Dragoon',
     faction: 'klingon',
     modelType: 'interceptor',
-    assetModelPath: '/assets/spaceships/Interstellar Runner/Package/InterstellarRunner.obj',
+    assetModelPath: '',
     description: 'High-speed Boom-and-Zoom Strafing Bomber featuring a 360° Omnidirectional Phaser stream, Charged Bow Plasma Ball, and momentum-canceling Vector Burst.',
     maxHull: 800,
     maxShieldPerArc: 250, // 4 x 250 = 1000 total shields

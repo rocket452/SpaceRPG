@@ -1,4 +1,4 @@
-/** Original low-poly ship concepts. Nothing in the game uses these yet. */
+/** Original low-poly ship concepts. The game uses the Aurora fleet, the rest are proposals. */
 import { Kit, add, cross, ngon, slice, sub, unit, type ShipConcept, type V } from './kit.ts';
 import { FLEETS } from './fleets.ts';
 import { STARSHIPS } from './starships.ts';
