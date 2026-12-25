@@ -80,7 +80,7 @@ export const RoleSelect: React.FC<RoleSelectProps> = ({ kit, raids, record, gear
                 className={`flex flex-col rounded-2xl border text-left transition-colors ${on ? 'border-amber-300' : 'border-slate-700 hover:border-slate-500'}`}
                 style={{ background: on ? look.chosen : look.card }}
               >
-                <div ref={(el) => { stages.current[i] = el; }} className="h-[clamp(7rem,17vh,11rem)] w-full overflow-hidden rounded-t-2xl" style={{ background: `radial-gradient(ellipse at center, ${look.glow} 0%, transparent 70%)` }} />
+                <div ref={(el) => { stages.current[i] = el; }} className="h-[clamp(7rem,17vh,11rem)] w-full overflow-hidden rounded-t-2xl [@media(max-height:790px)]:h-[4.75rem]" style={{ background: `radial-gradient(ellipse at center, ${look.glow} 0%, transparent 70%)` }} />
                 <div className="flex flex-1 flex-col gap-2.5 p-4 pt-2">
                   <div className="flex items-baseline justify-between">
                     <span className="text-xl font-bold text-white">{ship.name}</span>

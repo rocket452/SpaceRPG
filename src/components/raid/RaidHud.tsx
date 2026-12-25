@@ -3,8 +3,7 @@ import { Crosshair, Eye, Hand, Heart, Menu, MousePointer2, Shield, Volume2, Volu
 import { DASH, Role, RULES, Side, SIDES, SKILL } from '../../game/raid/crewData';
 import type { Crew, RaidBattle } from '../../game/raid/RaidBattle';
 import { bearing, wrap } from '../../game/raid/space';
-import { FIRE_HINT } from '../../game/gunnery';
-import { Bar, Beat, PANEL, percent, Slot } from '../hudParts';
+import { Bar, PANEL, percent, Slot } from '../hudParts';
 import { ShieldArcs } from '../ShieldArcs';
 import { Radar } from './Radar';
 import type { RaidKit } from './raidKit';
@@ -37,7 +36,7 @@ const CrewFrame: React.FC<{ raid: RaidBattle<any, any>; c: Crew; kit: RaidKit }>
     <button
       onClick={() => raid.choose(chosen ? null : ship.id)}
       disabled={!healing}
-      title={healing ? (chosen ? 'Let the beam choose by itself again' : `Heal ${c.human ? 'your own ship' : ship.name}`) : undefined}
+      title={healing ? (chosen ? 'Heal whoever needs it most again' : `Heal ${c.human ? 'your own ship' : ship.name}`) : undefined}
       className={`flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left ${chosen ? 'border-emerald-300 bg-[#0d3a33]/90' : helped ? 'border-emerald-300/50 bg-[#071621]/80' : marked ? 'border-red-400 bg-[#33120f]/90' : 'border-transparent bg-[#071621]/80'} ${healing ? 'hover:border-emerald-200' : ''}`}
     >
       <ShieldArcs ship={ship} small tints={kit.sideColors} scorch={scorchOf(c)} className={`h-10 w-10 shrink-0 ${lost ? 'opacity-30' : ''}`} />
@@ -66,6 +65,9 @@ export const RaidHud: React.FC<RaidHudProps> = ({ raid, kit: map, isMuted, onTog
   const low = player.down === null && raid.fighting ? Math.max(0, 1 - ship.hull / ship.maxHull - 0.45) * 1.6 : 0;
   const steering = raid.view?.alwaysSteer;
   const inReach = player.down === null && raid.fighting ? raid.gunTarget(player) : null;
+  const { keyHint } = raid;
+  const patient = role === 'healer' ? raid.patient(player) : null;
+  const beam = kit.abilities[SKILL.tether.slot - 1];
   const said = raid.chat.filter((line) => raid.time - line.at < 9).slice(-3);
 
   return (
@@ -167,13 +169,16 @@ export const RaidHud: React.FC<RaidHudProps> = ({ raid, kit: map, isMuted, onTog
                 </div>
               </div>
             )}
-            {role === 'healer' && <Beat {...raid.beam(player)} />}
-            {raid.unsure && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{FIRE_HINT}</div>}
+            {keyHint && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{keyHint}</div>}
             <div className="pointer-events-auto flex gap-1.5">
               <Slot wide="w-[74px]" hotkey="Space" name="Fire" hint={`Your guns, up to ${SKILL.gunReach} m. A small enemy that you picked comes first`} wait={player.gunIn} total={kit.guns.every} dim={!inReach} active={!!inReach && player.gunIn <= 0}
                 now={!!inReach && player.gunIn <= 0 && raid.isOpen(player, inReach)} onDown={() => raid.fire()} />
               <Slot wide="w-[74px]" hotkey={DASH.key} name={DASH.name} hint={DASH.hint} wait={player.wait[0]} total={DASH.cooldown} active={player.dash.left > 0} onDown={() => raid.press(0)} />
-              {kit.abilities.map((ability, i) => (
+              {patient && (
+                <Slot wide="w-[92px]" hotkey={beam.key} name={`Heal ${patient === player ? 'yourself' : raid.nameOf(patient)}`} hint={beam.hint} wait={player.wait[SKILL.tether.slot]} total={beam.cooldown} active={!!player.beam}
+                  now={player.wait[SKILL.tether.slot] <= 0 && raid.needsBeam(player)} onDown={() => raid.press(SKILL.tether.slot)} />
+              )}
+              {kit.abilities.slice(0, 4).map((ability, i) => (
                 <Slot key={ability.key} wide="w-[92px]" hotkey={i ? ability.key : 'Click or 1'} name={ability.name} hint={ability.hint} wait={player.wait[i + 1]} total={ability.cooldown} now={map.goodMoment(raid, i + 1) && player.wait[i + 1] <= 0}
                   active={(role === 'tank' && ((i === 0 && !!player.brace) || (i === 3 && !!raid.wall))) || (role === 'healer' && i === 2 && !!raid.dome) || (role === 'dps' && i === 3 && player.overdrive > 0)} onDown={() => raid.press(i + 1)} />
               ))}
@@ -196,7 +201,7 @@ export const RaidHud: React.FC<RaidHudProps> = ({ raid, kit: map, isMuted, onTog
                   <span><kbd className={KEY}>Space</kbd> fire your guns</span>
                   <span><kbd className={KEY}>C</kbd> dash, nothing can hit you</span>
                   <span><kbd className={KEY}>F</kbd> {map.callHint}</span>
-                  <span>{role === 'healer' ? <><kbd className={KEY}>Tab</kbd> choose who to heal</> : <><kbd className={KEY}>V</kbd> camera behind the ship</>}</span>
+                  <span>{role === 'healer' ? <><kbd className={KEY}>R</kbd> Heal Beam, <kbd className={KEY}>Tab</kbd> choose who gets it</> : <><kbd className={KEY}>V</kbd> camera behind the ship</>}</span>
                   <span className="col-span-full"><kbd className={KEY}>Arrow keys</kbd> choose the shield side that recharges. It hardly works on a side that is being hit. <kbd className={KEY}>P</kbd> pauses</span>
                 </div>
                 <ul className="space-y-1 text-sm">

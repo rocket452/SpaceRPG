@@ -4,7 +4,7 @@
  *
  * It flies, shoots and scores by itself. The combat engine only shows what happens: beams, shots, sparks and blasts.
  */
-import { EARLY } from '../gunnery';
+import { EARLY, FIRE_HINT } from '../gunnery';
 import { BALANCED, Flight, flightOf, turnShare } from '../flight';
 import { chooseSide, RECHARGE, rechargeOf } from '../shieldRecharge';
 import { soundManager } from '../../audio/soundManager';
@@ -50,11 +50,14 @@ export interface Crew {
   scorch: Record<Side, { stacks: number; left: number }>;
   unhurt: Record<Side, number>;
   /** Shield strength that is being moved to one side. */
-  /** Seconds until its guns and, for a healer, its beam are ready. */
+  /** Seconds until its guns are ready. */
   gunIn: number;
   /** Seconds that its guns have been ready with somebody in reach. */
   sighted: number;
-  beamIn: number;
+  /** A healer's beam that is on, and how much it did so far. */
+  beam: { friend: Crew; left: number; healed: number } | null;
+  /** Seconds that the beam has been ready with somebody who needs it. */
+  needed: number;
   /** Seconds since it was lost, or null while it flies. */
   down: number | null;
   tally: { dealt: number; healed: number; taken: number; lost: number; perfect: number; breaks: number; avoidable: number };
@@ -239,8 +242,8 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     const ship = buildCrewShip(id, name, kit, human);
     return {
       ship, flight: flightOf(ship.shipClass), thrust: { x: 0, z: 0 }, kit, might: 1, color, human, mind: newMind(), move: { x: 0, z: 0 }, spin: 0, velocity: { x: 0, z: 0 }, yawRate: 0,
-      dash: { x: 0, z: 0, left: 0 }, safe: 0, wait: [0, 0, 0, 0, 0], charge: 0, friend: null, brace: null, overdrive: 0, blessed: 0,
-      scorch: perSide(() => ({ stacks: 0, left: 0 })), unhurt: perSide(() => 9), gunIn: roll(0, 1), sighted: 0, beamIn: 0, down: null,
+      dash: { x: 0, z: 0, left: 0 }, safe: 0, wait: [0, ...kit.abilities.map(() => 0)], charge: 0, friend: null, brace: null, overdrive: 0, blessed: 0,
+      scorch: perSide(() => ({ stacks: 0, left: 0 })), unhurt: perSide(() => 9), gunIn: roll(0, 1), sighted: 0, beam: null, needed: 0, down: null,
       tally: { dealt: 0, healed: 0, taken: 0, lost: 0, perfect: 0, breaks: 0, avoidable: 0 },
     };
   }
@@ -351,11 +354,16 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
   }
 
   private earlyShot = 0;
-  private presses = 0;
-  /** The guns are ready, but the player does not seem to know the key yet. */
-  get unsure() {
-    return this.presses < 3 && this.player.sighted > 1.2;
+  /** How often the player used the guns and the beam. */
+  private presses = { guns: 0, beam: 0 };
+  /** Something is ready and useful, but the player does not seem to know the key yet. */
+  get keyHint(): string | null {
+    const { player, presses } = this;
+    if (presses.beam < 3 && player.needed > 1.2) return `${this.nameOf(this.patient(player)!)} need${this.patient(player) === player ? '' : 's'} healing, press R`;
+    return presses.guns < 3 && player.sighted > 1.2 ? FIRE_HINT : null;
   }
+
+  nameOf = (c: Crew) => (c === this.player ? 'You' : c.ship.name.split(' ')[0]);
 
   private fireGuns(c: Crew): boolean {
     const target = c.gunIn <= 0 ? this.gunTarget(c) : null;
@@ -364,7 +372,7 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     c.sighted = 0;
     if (c === this.player) {
       this.earlyShot = 0;
-      this.presses++;
+      this.presses.guns++;
     }
     this.shoot(c, target, 'gun', c.kit.guns.damage, 135, c.kit.guns.color);
     return true;
@@ -378,7 +386,7 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
 
   /** Dash (0) or one of the four abilities. */
   use(c: Crew, slot: number): boolean {
-    if (c.down !== null || c.wait[slot] > 0 || this.stage === 'won' || this.stage === 'lost') return false;
+    if (c.down !== null || !(c.wait[slot] <= 0) || this.stage === 'won' || this.stage === 'lost') return false;
     const used = slot === 0 ? this.dash(c) : { tank: this.tankSkill, healer: this.healerSkill, dps: this.dpsSkill }[c.kit.role].call(this, c, slot);
     if (used) c.wait[slot] = Math.max(c.wait[slot], (slot === 0 ? DASH : c.kit.abilities[slot - 1]).cooldown);
     return used;
@@ -439,6 +447,7 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
 
   protected healerSkill(c: Crew, slot: number): boolean {
     const { ship } = c;
+    if (slot === SKILL.tether.slot) return this.startBeam(c);
     if (slot === 1) {
       const friend = this.patient(c);
       if (!friend || gap(friend.ship.position, ship.position) > SKILL.tether.reach) return false;
@@ -745,17 +754,21 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
       if (scorch.stacks && (scorch.left -= dt) <= 0) scorch.stacks = 0;
       c.unhurt[side] += dt;
     });
+    this.runTether(c, dt);
     if (c.down === null) this.rechargeShields(c, dt * (rested || !this.fighting ? 3 : 1));
     if (c.down !== null || this.stage === 'won') return;
 
     if (this.dome && gap(this.dome, ship.position) < SKILL.sanctuary.radius) {
       SIDES.forEach((side) => this.heal(this.dome!.owner, c, SKILL.sanctuary.perSecond * dt, side));
     }
-    if (c.kit.role === 'healer') this.tether(c, dt);
     if (!this.fighting) return;
     c.gunIn = Math.max(0, c.gunIn - dt * (c.overdrive > 0 ? 2 : 1));
     c.sighted = c.gunIn <= 0 && this.gunTarget(c) ? c.sighted + dt : 0;
     const byHand = c.human && !this.autopilot;
+    if (c.kit.role === 'healer') {
+      c.needed = c.wait[SKILL.tether.slot] <= 0 && this.needsBeam(c) ? c.needed + dt : 0;
+      if (!byHand && c.needed > c.mind.trigger) this.use(c, SKILL.tether.slot);
+    }
     if (byHand ? this.earlyShot > 0 : c.sighted > c.mind.trigger) this.fireGuns(c);
     if (byHand) this.earlyShot = Math.max(0, this.earlyShot - dt);
   }
@@ -774,13 +787,6 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
   /** A shot from here would go through an open side of the boss. */
   isOpen = (c: Crew, target: ShipEntity) => target === this.boss && this.faces[this.bossSide(c.ship.position)].broken;
 
-  /** The healer's beam, for the display. */
-  beam(c: Crew) {
-    const who = this.patient(c);
-    const name = who ? `Heals ${who === c ? 'yourself' : who.ship.name.split(' ')[0]}` : 'Nobody to heal';
-    return { name, wait: c.beamIn, total: SKILL.tether.every, hint: c.friend ? 'You chose this ship with Tab.' : 'It goes to whoever needs it most. Tab chooses a ship.' };
-  }
-
   share = (c: Crew, side: Side) => c.ship.shields[side].current / c.ship.shields[side].max;
   weakest = (c: Crew): Side => SIDES.reduce((a, b) => (this.share(c, b) < this.share(c, a) ? b : a));
   /** How well a ship is doing, from 0 to 1. The side towards the boss counts most. */
@@ -798,20 +804,45 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     return reach.sort((a, b) => need(a) - need(b))[0] ?? null;
   }
 
-  protected tether(c: Crew, dt: number) {
+  /** The ship that a healer looks after has lost enough for a beam. */
+  needsBeam(c: Crew): boolean {
     const friend = this.patient(c);
-    const key = `tether_${c.ship.id}`;
-    const { amount, every, shown, reach } = SKILL.tether;
-    c.beamIn = Math.max(0, c.beamIn - dt);
-    if (c.beamIn < every - shown || !this.fighting) this.dropBeam(key);
-    if (c.beamIn > 0 || !this.fighting || !friend || gap(friend.ship.position, c.ship.position) > reach) return;
-    c.beamIn = every;
-    if (friend === c) return this.heal(c, c, amount * 0.6, this.weakest(c));
-    const side = this.weakest(friend);
-    const forShield = this.share(friend, side) < 0.98 ? 0.6 : 0;
-    this.heal(c, friend, amount * forShield, side);
-    this.heal(c, friend, amount * (1 - forShield), 'hull');
-    this.holdBeam(key, { color: '#5ef0c0', style: 'repair', thickness: 0.8 }, () => c.ship.position, () => friend.ship.position);
+    if (!friend || gap(friend.ship.position, c.ship.position) > SKILL.tether.reach) return false;
+    return this.share(friend, this.weakest(friend)) < 0.75 || (friend !== c && friend.ship.hull < friend.ship.maxHull * 0.9);
+  }
+
+  private startBeam(c: Crew): boolean {
+    const friend = this.patient(c);
+    if (!friend || !this.fighting || gap(friend.ship.position, c.ship.position) > SKILL.tether.reach) return false;
+    c.beam = { friend, left: SKILL.tether.time, healed: 0 };
+    c.needed = 0;
+    if (c === this.player) this.presses.beam++;
+    if (c.human) soundManager.playAbilityUse();
+    if (friend === c) this.engine.emitEffect({ kind: 'mend', position: { ...c.ship.position }, color: '#5ef0c0' });
+    else this.holdBeam(`tether_${c.ship.id}`, { color: '#5ef0c0', style: 'repair', thickness: 0.8 }, () => c.ship.position, () => friend.ship.position);
+    return true;
+  }
+
+  /** The beam stays on the ship that it started on, and follows its weakest side. */
+  private runTether(c: Crew, dt: number) {
+    const { beam } = c;
+    if (!beam) return;
+    const { friend } = beam;
+    const { amount, time, shield, reach } = SKILL.tether;
+    const holds = this.fighting && c.down === null && friend.down === null && gap(friend.ship.position, c.ship.position) <= reach;
+    if (holds) {
+      const part = (amount * Math.min(dt, beam.left)) / time;
+      const side = this.weakest(friend);
+      const before = c.tally.healed;
+      const toShield = this.share(friend, side) < 0.98 || friend === c ? shield : 0;
+      this.heal(c, friend, part * toShield, side);
+      if (friend !== c) this.heal(c, friend, part * (1 - toShield), 'hull');
+      beam.healed += c.tally.healed - before;
+      if ((beam.left -= dt) > 0) return;
+    }
+    if (c.human && beam.healed > 40) this.float(friend.ship.position, `+${Math.round(beam.healed)}`, 'heal');
+    this.dropBeam(`tether_${c.ship.id}`);
+    c.beam = null;
   }
 
   protected heal(by: Crew, c: Crew, amount: number, where: Side | 'hull') {

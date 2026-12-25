@@ -38,16 +38,6 @@ export const Slot: React.FC<{
   </button>
 );
 
-/** Something that a ship does by itself again and again: the bar fills up until the next time. */
-export const Beat: React.FC<{ name: string; wait: number; total: number; hint: string }> = ({ name, wait, total, hint }) => (
-  <div title={`${name}, every ${Number(total.toFixed(1))} s. ${hint}`} className="relative h-6 w-[172px] overflow-hidden rounded-md bg-[#071621]/85">
-    <span className="absolute inset-y-0 left-0" style={{ width: percent(total - wait, total), background: wait > 0 ? '#1d4a5f' : '#2b7a68' }} />
-    <span className="relative flex h-full items-center justify-between gap-1 whitespace-nowrap px-2 text-xs text-white">
-      <span>{name}</span>
-      <span className="tabular-nums text-slate-200">{wait > 0.05 ? wait.toFixed(1) : 'Ready'}</span>
-    </span>
-  </div>
-);
 
 /** The big button for every gun that points at an enemy: ready as soon as one of them is. */
 export const FireSlot: React.FC<{ guns: AimedGun[]; hotkey?: string; wide?: string; onFire: () => void }> = ({ guns, hotkey = 'Space', wide, onFire }) => {

@@ -19,7 +19,7 @@ export interface Mind {
   /** Shortest time between two abilities. */
   pause: number;
   busy: number;
-  /** Seconds until it fires guns that are ready. */
+  /** Seconds until it fires guns, or starts a beam, that are ready. */
   trigger: number;
 }
 

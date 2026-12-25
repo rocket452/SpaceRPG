@@ -78,15 +78,16 @@ export const SHIPS: Record<Role, RaidShip> = {
   },
   healer: {
     role: 'healer', roleName: 'Healer', name: 'Vesper', model: 'raid_vesper',
-    pitch: 'Every two seconds its beam refills the weakest side of one ship. Choose who needs it, and be ready for the big hits.',
-    duties: ['Click a crew member, or press Tab, to choose who is healed', 'Mend worn sides before the next hit', 'Bring lost ships back with Rekindle'],
+    pitch: 'Keep its beam on the ship that needs it, and be ready with Mend for the big hits.',
+    duties: ['Heal with R. It goes to whoever needs it most, or click a ship to choose', 'Save Mend for worn sides before the next hit', 'Bring lost ships back with Rekindle'],
     flies: 'sanctuary_support', hull: 2000, shield: 720,
     guns: { damage: 172, every: 4, color: '#8ff5c8' },
     abilities: [
       { key: '1', name: 'Mend', hint: 'Refills the weakest side of your chosen ship and cools its scorch', cooldown: 3.5 },
-      { key: '2', name: 'Tide', hint: 'Heals every side and the hull of all ships near you', cooldown: 13 },
+      { key: '2', name: 'Tide', hint: 'Heals shields and hull of all ships near you', cooldown: 13 },
       { key: '3', name: 'Sanctuary', hint: 'A dome where you are. Ships inside take half the damage and recover for 8 s', cooldown: 32 },
       { key: '4', name: 'Rekindle', hint: 'Brings a lost ship back at once. With nobody lost, your chosen ship does 35% more damage for 10 s', cooldown: 35 },
+      { key: 'R', name: 'Heal Beam', hint: 'Heals one ship for 2.5 s. Stay near it', cooldown: 4 },
     ],
     stats: { toughness: 0.55, speed: 0.74, damage: 0.2, support: 1 },
   },
@@ -112,7 +113,8 @@ export const SKILL = {
   reroute: { drawn: 0.5 },
   challenge: { time: 7, reach: 75 },
   rampart: { time: 8, half: 0.5, share: 0.4, ahead: 9 },
-  tether: { amount: 240, every: 2, shown: 0.9, reach: 85 },   // the healer's beam, in pulses
+  /** The healer's beam: `amount` over `time` seconds, `shield` of it for the weakest side and the rest for the hull. */
+  tether: { slot: 5, amount: 480, time: 2.5, shield: 0.6, reach: 85 },
   mend: { shield: 460, hull: 200 },
   tide: { reach: 48, shield: 190, hull: 220 },
   sanctuary: { time: 8, radius: 16, share: 0.55, perSecond: 60 },

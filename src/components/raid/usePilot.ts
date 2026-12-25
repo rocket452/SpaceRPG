@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { RaidBattle } from '../../game/raid/RaidBattle';
+import { SKILL } from '../../game/raid/crewData';
 import { SIDE_KEYS } from '../../game/shieldRecharge';
 import { PAD, useGamepad } from '../useGamepad';
 
@@ -8,6 +9,8 @@ const MOVE: Record<string, [ahead: number, side: number]> = {
 };
 /** C boosts in the other maps, here it is the dash. */
 const SLOTS: Record<string, number> = { KeyC: 0, Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4 };
+/** The healer's beam. */
+const BEAM = SKILL.tether.slot;
 const PAD_SLOTS: Record<number, number> = { [PAD.lt]: 0, [PAD.leftStick]: 0, [PAD.x]: 1, [PAD.y]: 2, [PAD.b]: 3, [PAD.rb]: 4 };
 
 interface PilotKeys {
@@ -41,7 +44,7 @@ export function usePilot(raid: RaidBattle<any, any> | null, busy: boolean, { onM
       else if (code in SIDE_KEYS) raid.rechargeSide(SIDE_KEYS[code]);
       else if (code === 'Tab') raid.cycle(e.shiftKey);
       else if (code === 'KeyF') raid.callNext();
-      else if (code === 'KeyR') raid.start();
+      else if (code === 'KeyR') (raid.stage === 'staging' ? raid.start() : raid.press(BEAM));
       else if (code === 'KeyV' && raid.view) raid.view.lockOn = !raid.view.lockOn;
       else if (code === 'KeyX') onSteer();
       else if (code === 'Escape') onMenu();
@@ -77,6 +80,7 @@ export function usePilot(raid: RaidBattle<any, any> | null, busy: boolean, { onM
     },
     onPress: (button) => {
       if (button === PAD.a || button === PAD.rt) raid!.fire();
+      else if (button === PAD.lt && raid!.player.kit.role === 'healer') raid!.press(BEAM);
       else if (button in PAD_SLOTS) raid!.press(PAD_SLOTS[button]);
       else if (button === PAD.lb) raid!.cycle();
       else if (button === PAD.up) raid!.callNext();
