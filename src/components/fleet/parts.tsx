@@ -34,7 +34,7 @@ export interface FleetHudProps {
 /** Messages without the hits, which the bars show already. */
 export const news = (engine: SpaceCombatEngine) => engine.combatLogs.filter(({ type }) => type !== 'damage_shield' && type !== 'damage_hull');
 
-export const Target: React.FC<{ target: ShipEntity; player: ShipEntity; className?: string }> = ({ target, player, className = 'mx-auto w-80' }) => {
+export const Target: React.FC<{ target: ShipEntity; player: ShipEntity; note?: string; className?: string }> = ({ target, player, note, className = 'mx-auto w-80' }) => {
   const friend = target.team === player.team;
   const single = target.minionHealth;
   const facing = SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, player.position);
@@ -45,7 +45,7 @@ export const Target: React.FC<{ target: ShipEntity; player: ShipEntity; classNam
       {!single && arc.max > 0 && <ShieldArcs ship={target} small className="h-14 w-14 shrink-0" marked={facing} />}
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
-          <span className="truncate font-bold" style={{ color: friend ? '#7fd4ff' : '#ff9a8a' }}>{target.name}</span>
+          <span className="truncate font-bold" style={{ color: friend ? '#7fd4ff' : '#ff9a8a' }}>{target.name}{note && <span className="ml-2 text-sm font-normal text-slate-300">{note}</span>}</span>
           <span className="shrink-0 text-sm tabular-nums text-slate-200">{Math.round(range)} m</span>
         </div>
         <div className="mt-1.5 space-y-1">

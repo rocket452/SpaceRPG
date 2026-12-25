@@ -8,6 +8,7 @@ import { FullscreenButton } from './FullscreenButton';
 import { CombatEffects } from '../fx/CombatEffects';
 import { PostFx } from '../fx/PostFx';
 import { createLane, createSector, lightZone } from '../fx/zones';
+import { bears } from '../game/shipGuns';
 import { HollowSunRaid } from '../game/hollowSun/HollowSunRaid';
 import { SunView } from '../game/hollowSun/view/SunView';
 import { SingingStormRaid } from '../game/singingStorm/SingingStormRaid';
@@ -333,7 +334,11 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     const handleMouseDown = (e: MouseEvent) => {
       mouseDownPosRef.current = { x: e.clientX, y: e.clientY };
       if (e.button > 0) e.preventDefault(); // no scrolling with the middle button
-      if (e.button === 2) {
+      const own = mapViewRef.current?.mouse;
+      if (own) {
+        const rect = container.getBoundingClientRect();
+        if (own.press(e.button, e.clientX - rect.left, e.clientY - rect.top)) return;
+      } else if (e.button === 2) {
         point(e);
         pointing = true;
         return;
@@ -352,6 +357,10 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     const handleMouseMove = (e: MouseEvent) => {
       const mapView = mapViewRef.current;
       if (pointing) point(e);
+      if (mapView?.mouse) {
+        const rect = container.getBoundingClientRect();
+        mapView.mouse.point(e.clientX - rect.left, e.clientY - rect.top);
+      }
       if (mapView && !isDraggingRef.current) {
         mapView.hovered = e.target === domElem ? pickOnMap(e) : null;
         domElem.style.cursor = mapView.hovered ? 'pointer' : 'default';
@@ -379,13 +388,15 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     };
 
     const handleMouseUp = (e: MouseEvent) => {
-      if (e.button === 2) stopPointing();
+      mapViewRef.current?.mouse?.release(e.button);
+      if (pointing && e.button === 2) stopPointing();
       else isDraggingRef.current = false;
     };
 
     const handleBlur = () => {
       isDraggingRef.current = false;
       stopPointing();
+      [0, 1, 2].forEach((button) => mapViewRef.current?.mouse?.release(button));
     };
 
     const handleWheel = (e: WheelEvent) => {
@@ -484,7 +495,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
     const handleClick = (e: MouseEvent) => {
       if (!container) return;
-      if (e.button !== 0) return;
+      if (e.button !== 0 || mapViewRef.current?.mouse) return;
       // Ignore click if mouse moved more than 6px (was a camera drag operation)
       const distDragged = Math.hypot(
         e.clientX - mouseDownPosRef.current.x,
@@ -904,8 +915,17 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       if (weaponArcVisualizer) {
         const isHumanPlayer = ship.isPlayer && ship.id === combatEngine.player?.id;
         const showArcs = isHumanPlayer && !ship.isDestroyed;
+        // In the duel also where the enemy's cannons reach, because that is the place to get out of
+        const cannons = combatEngine.duel?.foe.ship === ship && !ship.isDestroyed ? ship.weapons.find((w) => w.isPulse) : undefined;
 
-        weaponArcVisualizer.visible = showArcs;
+        weaponArcVisualizer.visible = showArcs || !!cannons;
+        if (cannons) {
+          const inside = bears(ship, combatEngine.player, cannons);
+          weaponArcVisualizer.children.forEach((child) => {
+            child.visible = child.userData.arcType === cannons.firingArc;
+            if (child.visible) lightZone(child as THREE.Mesh, 0xff4a3d, inside ? 0.06 : 0.03, inside ? 0.3 : 0.13, false);
+          });
+        }
 
         if (showArcs) {
           // Out of combat the ranges stay in sight, only fainter
@@ -937,7 +957,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
               if (ship.weapons && ship.weapons.length > 0) {
                 const matchingWeapons = ship.weapons.filter((w) => w.firingArc === arcType);
                 if (matchingWeapons.length > 0) {
-                  isWeaponReady = matchingWeapons.some((w) => w.currentCooldown <= 0);
+                  // In the duel the guns stay lit for as long as they reach
+                  isWeaponReady = matchingWeapons.some((w) => w.currentCooldown <= 0 || (combatEngine.duel && !w.isTorpedo));
                 }
               }
 
@@ -986,9 +1007,10 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
               const isLane = !!child.userData.isTorpedoLine;
               if (isInArcAndRange && isWeaponReady) {
                 // Target in arc, in range and weapon ready: bright, with light running outwards
-                lightZone(child, baseColor, isLane ? 0.5 : 0.2, 0.85, true);
+                if (combatEngine.duel) lightZone(child, baseColor, 0.12, child.userData.rim ? 0.9 : 0.34, false);
+                else lightZone(child, baseColor, isLane ? 0.5 : 0.2, 0.85, true);
               } else {
-                lightZone(child, baseColor, (isLane ? 0.12 : 0.05) * rest, 0.2 * rest, false);
+                lightZone(child, baseColor, (isLane ? 0.12 : 0.05) * rest, (child.userData.rim ? 0.45 : 0.2) * rest, false);
               }
             }
           });
@@ -1130,7 +1152,12 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       const isSiege = !!combatEngine.siegeController;
       const boss = !!combatEngine.bossRaidController;
       const baseDist = isSiege ? (isPortrait ? 234 : 338) : isPortrait ? (boss ? 110 : 45.5) : 84.5;
-      const isoDist = baseDist * zoomLevel;
+      // The duel is framed so that both ships are in view, and comes closer when they do
+      const foe = combatEngine.duel?.foe.ship;
+      const reach = foe ? { x: foe.position.x - player.position.x, z: foe.position.z - player.position.z } : { x: 0, z: 0 };
+      const gap = Math.min(110, Math.hypot(reach.x, reach.z));
+      const lean = foe && gap ? (0.34 * gap) / Math.hypot(reach.x, reach.z) : 0;
+      const isoDist = (foe ? (isPortrait ? 62 : 58) + gap * (isPortrait ? 0.8 : 0.55) : baseDist) * zoomLevel;
 
       if (camMode === 'target') {
         const activeTargetId = targetId || player.targetId;
@@ -1146,7 +1173,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
           let diff = desiredYaw - isoYawRef.current;
           while (diff < -Math.PI) diff += Math.PI * 2;
           while (diff > Math.PI) diff -= Math.PI * 2;
-          isoYawRef.current += diff * 0.08;
+          isoYawRef.current += diff * (combatEngine.duel ? 0.045 : 0.08);
         }
       }
 
@@ -1157,9 +1184,10 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       const offsetY = isoDist * Math.sin(isoPitchRef.current);
 
       // The Leviathan would be under the display at the top, so there the view looks past the ship
-      const past = boss ? (isPortrait ? 0.1 : 0.24) * isoDist : 0;
-      const pastX = -Math.sin(isoYawRef.current) * past;
-      const pastZ = -Math.cos(isoYawRef.current) * past;
+      // and in the duel the ship would be under the one at the bottom
+      const past = boss ? (isPortrait ? 0.1 : 0.24) * isoDist : foe ? -0.1 * isoDist : 0;
+      const pastX = -Math.sin(isoYawRef.current) * past + reach.x * lean;
+      const pastZ = -Math.cos(isoYawRef.current) * past + reach.z * lean;
 
       const targetCamX = player.position.x + offsetX + pastX;
       const targetCamY = player.position.y + offsetY;

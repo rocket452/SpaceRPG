@@ -1,9 +1,8 @@
 /** Rules of the open hunting map: camps of common mobs, levels, loot, contracts and the captains who share it. */
 import { soundManager } from '../../audio/soundManager';
 import type { Asteroid, ShieldArcKey, ShipEntity } from '../../types';
-import { steerTo } from '../helm';
+import { around, steerTo } from '../helm';
 import { whyNoGun } from '../shipGuns';
-import { runFlow, ShieldFlow, startFlow } from '../shieldFlow';
 import { AsteroidObject } from '../Asteroid';
 import { DirectionalShieldSystem } from '../DirectionalShieldSystem';
 import { ShipCollisionHandler } from '../ShipCollisionHandler';
@@ -31,8 +30,8 @@ export interface Pilot {
   calm: boolean;
   safe: boolean;
   gone: number;
-  /** Shield strength that is being moved to one side. */
-  flow: ShieldFlow | null;
+  /** The drive for long courses: how long it has wound up, and how fast it goes. */
+  jump: { wound: number; running: boolean; pace: number };
   captain?: { camps: string[]; camp: Camp | null; rest: number; retreat: boolean; side: 1 | -1 };
 }
 
@@ -199,7 +198,7 @@ export class HuntingZoneController {
   }
 
   /** Leads a course around rocks. */
-  readonly bend = (heading: number, far: number) => this.around(this.me.ship, heading, far);
+  readonly bend = (heading: number, far: number) => around(this.me.ship, this.rocks, heading, far);
 
   // ---------------------------------------------------------------- Jumps
 
@@ -234,7 +233,7 @@ export class HuntingZoneController {
       engine.emitEffect({ kind: 'warpIn', position: { ...ship.position }, color: '#8fe9ff' });
       return;
     }
-    const ready = !!to && far > least && pilot.calm && !flight.boost && Math.abs(wrap(way - ship.rotation.y)) < 0.12 && !this.around(ship, way, 60);
+    const ready = !!to && far > least && pilot.calm && !flight.boost && Math.abs(wrap(way - ship.rotation.y)) < 0.12 && !around(ship, this.rocks, way, 60);
     jump.wound = ready ? jump.wound + dt : Math.max(0, jump.wound - dt * 2);
     if (jump.wound < wind) return;
     Object.assign(jump, { running: true, pace: ship.speed });
@@ -255,23 +254,12 @@ export class HuntingZoneController {
     this.aim = wrong && this.aimless > 0.4 ? wrong : null;
   }
 
-  /** Arrow keys: moves shield strength to one side. */
-  divert(side: ShieldArcKey) {
-    const { ship } = this.me;
-    if (ship.isDestroyed) return;
-    delete ship.shieldTargets; // the Rebalance that was running
-    this.me.flow = startFlow(ship.shields, side);
-    if (this.me.flow) soundManager.playPowerPreset();
-    else soundManager.playErrorAlert();
-  }
-
   /** The skill on E for ships that do not charge plasma. */
   useSkill(engine: SpaceCombatEngine) {
     const { ship, setup } = this.me;
     if (ship.isDestroyed) return;
     if (setup.classId === 'vanguard_brawler') {
       if (!engine.useAbility(ship, 'distribute_shields')) return;
-      this.me.flow = null;
       const restored = DirectionalShieldSystem.restoreShields(ship, ship.shields.front.max * 1.2);
       engine.emitEffect({ kind: 'mend', position: { ...ship.position }, color: '#38bdf8' });
       if (restored > 1) this.say(ship.position, `+${Math.round(restored)}`, 'heal');
@@ -620,13 +608,11 @@ export class HuntingZoneController {
     if (ship.isDestroyed) {
       if (pilot.gone === 0 && pilot === this.me) this.tell('system', 'Your ship was lost. The outpost is towing you back.', '#ff8d7a');
       pilot.gone += dt;
-      pilot.flow = null;
       pilot.attacking = false;
       if (pilot.gone > (pilot.captain ? 9 : T.respawn)) this.revive(pilot);
       return;
     }
 
-    if (pilot.flow && !runFlow(ship.shields, pilot.flow, dt)) pilot.flow = null;
     const centre = Math.hypot(ship.position.x, ship.position.z);
     pilot.safe = centre < T.safeRadius;
     if (centre > T.edge) {
@@ -875,7 +861,7 @@ export class HuntingZoneController {
   private steer(ship: ShipEntity, to: Spot, speed: number) {
     ship.waypoint = null;
     let heading = Math.atan2(to.x - ship.position.x, to.z - ship.position.z);
-    if (speed > 0) heading += this.around(ship, heading, gap(to, ship.position));
+    if (speed > 0) heading += around(ship, this.rocks, heading, gap(to, ship.position));
     const off = wrap(heading - ship.rotation.y);
     const limit = (ship.shipClass.turnRate * Math.PI) / 180;
     ship.targetAngularVelocity = clamp(off * 3, -limit, limit);
@@ -895,26 +881,6 @@ export class HuntingZoneController {
       ship.position.x += dx * push;
       ship.position.z += dz * push;
     });
-  }
-
-  /** How far to turn aside for a rock that is in the way. */
-  private around(ship: ShipEntity, heading: number, far: number): number {
-    let aside = 0;
-    let nearest = Math.min(38, far);
-    const own = ShipCollisionHandler.getShipRadius(ship) + 1.5;
-    this.rocks.forEach((rock) => {
-      const dx = rock.position.x - ship.position.x;
-      const dz = rock.position.z - ship.position.z;
-      const ahead = dx * Math.sin(heading) + dz * Math.cos(heading);
-      const side = dx * Math.cos(heading) - dz * Math.sin(heading);
-      const room = rock.radius + own;
-      if (ahead < 0 || ahead - room > nearest || Math.abs(side) > room) return;
-      nearest = ahead - room;
-      // Past its edge, or straight along it when already touching
-      const turn = nearest < 1 && Math.hypot(ahead, side) < room ? 1.65 : Math.atan2(room - Math.abs(side) + 2, Math.max(4, ahead - rock.radius * 0.5));
-      aside = -Math.sign(side || 1) * turn;
-    });
-    return aside;
   }
 
   private shoot(engine: SpaceCombatEngine, from: ShipEntity, to: ShipEntity, damage: number, color: string, pulses: number) {
@@ -1075,7 +1041,7 @@ export class HuntingZoneController {
     if (distance > T.jump.least && !foes.length) {
       // Keeps the course that it has while the target drifts about
       if (!ship.waypoint || gap(ship.waypoint, target.position) > 30) ship.waypoint = { x: target.position.x, z: target.position.z };
-      steerTo(ship, ship.waypoint, { bend: (heading, far) => this.around(ship, heading, far) });
+      steerTo(ship, ship.waypoint, { bend: (heading, far) => around(ship, this.rocks, heading, far) });
     } else if (distance > 34) {
       this.steer(ship, target.position, ship.shipClass.maxSpeed);
     } else if (setup.classId === 'vector_dragoon' && !ship.weapons.find((w) => w.isTorpedo)?.currentCooldown) {
@@ -1133,7 +1099,7 @@ export class HuntingZoneController {
 
   private addPilot(ship: ShipEntity, setup: ZoneShip, level: number): Pilot {
     const pilot: Pilot = {
-      ship, setup, level, damage: damageAt(level), speed: classOf(setup).maxSpeed, attacking: false, lastHit: -99, calm: true, safe: false, gone: 0, flow: null, jump: { wound: 0, running: false, pace: 0 },
+      ship, setup, level, damage: damageAt(level), speed: classOf(setup).maxSpeed, attacking: false, lastHit: -99, calm: true, safe: false, gone: 0, jump: { wound: 0, running: false, pace: 0 },
     };
     this.pilots.push(pilot);
     this.byId.set(ship.id, pilot);

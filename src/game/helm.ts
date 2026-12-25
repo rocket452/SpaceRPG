@@ -1,6 +1,7 @@
 /** The player's hands on the controls. Every map uses this and nothing else to fly a ship. */
 import type { ShipEntity } from '../types';
 import { flightOf, stopping, turnToward } from './flight';
+import { ShipCollisionHandler } from './ShipCollisionHandler';
 import { ShipFlightController } from './ShipFlightController';
 
 interface Spot { x: number; z: number }
@@ -47,6 +48,26 @@ export function steerTo(ship: ShipEntity, to: Spot, { pace = 1, stop = true, ben
     ship.targetSpeed = Math.min(tight, top * pace * clamp(Math.cos(off), 0.3, 1));
   }
   return far;
+}
+
+/** How far to turn aside for a rock that is in the way. */
+export function around(ship: ShipEntity, rocks: { position: Spot; radius: number }[], heading: number, far: number): number {
+  let aside = 0;
+  let nearest = Math.min(38, far);
+  const own = ShipCollisionHandler.getShipRadius(ship) + 1.5;
+  rocks.forEach((rock) => {
+    const dx = rock.position.x - ship.position.x;
+    const dz = rock.position.z - ship.position.z;
+    const ahead = dx * Math.sin(heading) + dz * Math.cos(heading);
+    const side = dx * Math.cos(heading) - dz * Math.sin(heading);
+    const room = rock.radius + own;
+    if (ahead < 0 || ahead - room > nearest || Math.abs(side) > room) return;
+    nearest = ahead - room;
+    // Past its edge, or straight along it when already touching
+    const turn = nearest < 1 && Math.hypot(ahead, side) < room ? 1.65 : Math.atan2(room - Math.abs(side) + 2, Math.max(4, ahead - rock.radius * 0.5));
+    aside = -Math.sign(side || 1) * turn;
+  });
+  return aside;
 }
 
 export class Helm {

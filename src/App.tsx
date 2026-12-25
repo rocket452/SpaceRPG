@@ -3,7 +3,7 @@ import { SpaceCombatEngine } from './game/spaceCombatEngine';
 import { StarbaseSiegeModeController } from './game/StarbaseSiegeModeController';
 import { SHIP_CLASSES, MISSIONS, getShipAbilities } from './game/shipPresets';
 import { PLAYABLE_SHIP_ARCHETYPES } from './game/ShipArchetypeDefinitions';
-import { DIVERT_KEYS } from './game/shieldFlow';
+import { SIDE_KEYS } from './game/shieldRecharge';
 import { ShieldArcKey, ShipClass, ShipEntity, Mission, Weapon } from './types';
 import { WeaponHardpoint } from './game/WeaponHardpoint';
 import { ThreeCanvas } from './components/ThreeCanvas';
@@ -20,26 +20,33 @@ import { BossRaidModeController, RaidRole } from './game/BossRaidModeController'
 import { RaidScreen } from './components/raid/RaidScreen';
 import { RAIDS } from './components/raid/raids';
 import { HuntingZone } from './components/zone/HuntingZone';
+import { DuelResult } from './components/duel/DuelResult';
+import { DuelSetup } from './components/duel/DuelSetup';
+import { DuelRecord, loadDuel, saveDuel } from './components/duel/duelRecord';
+import { Duel } from './game/duel/Duel';
+import type { LoadoutId } from './game/duel/duelData';
 import { soundManager } from './audio/soundManager';
 
 export default function App() {
   const [currentShipClass, setCurrentShipClass] = useState<ShipClass>(PLAYABLE_SHIP_ARCHETYPES.vanguard_brawler);
   const [currentMission, setCurrentMission] = useState<Mission>(() => {
-    // ?storm, ?sun and ?zone open a raid or the hunting zone, and so does the published page (see scripts/build-page.mjs)
+    // ?duel, ?storm, ?sun and ?zone open the duel, a raid or the hunting zone, and so does the published page (see scripts/build-page.mjs)
     const asked = new URLSearchParams(window.location.search);
-    const start = ['storm', 'sun', 'zone'].find((name) => asked.has(name)) ?? document.documentElement.dataset.start;
-    return MISSIONS.find((m) => (start === 'storm' ? m.raid === 'singingStorm' : start === 'sun' ? m.raid === 'hollowSun' : start === 'zone' ? m.isHuntingZone : m.isBossRaidMode)) ?? MISSIONS[0];
+    const start = ['duel', 'storm', 'sun', 'zone'].find((name) => asked.has(name)) ?? document.documentElement.dataset.start;
+    return MISSIONS.find((m) => (start === 'duel' ? m.isDuel : start === 'storm' ? m.raid === 'singingStorm' : start === 'sun' ? m.raid === 'hollowSun' : start === 'zone' ? m.isHuntingZone : m.isBossRaidMode)) ?? MISSIONS[0];
   });
   const [raidRole, setRaidRole] = useState<RaidRole>('tank');
 
   // Modal dialogs
-  const [showHangar, setShowHangar] = useState(false);
+  const [showHangar, setShowHangar] = useState(!!currentMission.isDuel);
   const [showMissions, setShowMissions] = useState(false);
 
   // Settings & Responsive Detection
   const [cameraMode, setCameraMode] = useState<'follow' | 'target' | 'isometric'>('follow');
   const [isMuted, setIsMuted] = useState(false);
   const [autoFire, setAutoFire] = useState(false);
+  const [duelRecord, setDuelRecord] = useState(loadDuel);
+  useEffect(() => saveDuel(duelRecord), [duelRecord]);
 
   // Auto-detect mobile / tablet / small screens, but allow user toggle
   const detectCompactMode = () => {
@@ -267,9 +274,17 @@ export default function App() {
     []
   );
 
+  /** `enemy` keeps the weapons of the last enemy for a rematch. */
+  const startDuel = (record: DuelRecord, enemy: LoadoutId = Math.random() < 0.5 ? 'broadside' : 'cannons') => {
+    engineRef.current = new Duel(record.loadout, enemy, record.skill).engine;
+    setCameraMode('target');
+    setTick((t) => t + 1);
+  };
+
   // Initialize engine on first load or mission change
   useEffect(() => {
-    if (!currentMission.isHuntingZone && !currentMission.raid) initEngine(currentShipClass, currentMission, raidRole);
+    if (currentMission.isDuel) startDuel(duelRecord);
+    else if (!currentMission.isHuntingZone && !currentMission.raid) initEngine(currentShipClass, currentMission, raidRole);
   }, []);
 
   const handleTakeControlOfShip = useCallback((targetId: string) => {
@@ -311,7 +326,6 @@ export default function App() {
 
     // Swap in engine
     engine.player = targetShip;
-    engine.shieldFlow = null;
     targetShip.waypoint = null;
     engine.enemies[targetEnemyIdx] = oldPlayer;
 
@@ -339,7 +353,7 @@ export default function App() {
       // Raid: when your ship goes down you carry on in a surviving one
       const survivor = engine.player.isDestroyed ? engine.bossRaidController?.getSurvivors()[0] : undefined;
       if (survivor) handleTakeControlOfShip(survivor.id);
-      if (engine.player.isDestroyed || engine.paused) return;
+      if (engine.player.isDestroyed || engine.paused || engine.duel) return; // in the duel the guns fire by themselves
 
       const player = engine.player;
       // Auto fire logic (supports healing beams even without hostile lock)
@@ -385,19 +399,19 @@ export default function App() {
       if (!engine || engine.player.isDestroyed || engine.paused) return;
       const { player } = engine;
       const first = !held.has(e.code);
-      const side = DIVERT_KEYS[e.code] ?? { Numpad8: 'front', Numpad2: 'back', Numpad4: 'port', Numpad6: 'starboard' }[e.code];
-      const preset = POWER[+e.code.replace('Digit', '') - 1]?.preset;
-      const key = e.code === 'Space' ? 'Space' : e.code.replace('Key', '');
+      const side = SIDE_KEYS[e.code] ?? { Numpad8: 'front', Numpad2: 'back', Numpad4: 'port', Numpad6: 'starboard' }[e.code];
+      const preset = !engine.duel && POWER[+e.code.replace('Digit', '') - 1]?.preset;
+      const key = e.code === 'Space' ? (engine.duel ? 'E' : 'Space') : e.code.replace('Key', '');
       const ability = ['Space', 'E', 'T', 'Q', 'R', 'F', 'G'].includes(key);
       if (!side && !preset && !ability && !['Digit5', 'Numpad5', 'Tab', 'KeyH'].includes(e.code)) return;
       e.preventDefault();
       if (!first) return;
       held.add(e.code);
-      if (side) engine.rerouteShields(side as ShieldArcKey);
+      if (side) engine.rechargeSide(side as ShieldArcKey);
       else if (preset) engine.setPowerPreset(player, preset);
       else if (ability) buttonFor(engine, key)?.onDown();
       else if (e.code === 'Tab' || e.code === 'KeyH') engine.cycleTarget(player);
-      else engine.equalizeShields(player);
+      else engine.rechargeSide(null);
     };
     const release = (e: KeyboardEvent) => {
       held.delete(e.code);
@@ -418,7 +432,9 @@ export default function App() {
   const selectMission = (mission: Mission, role = raidRole) => {
     setCurrentMission(mission);
     setRaidRole(role);
-    if (mission.isHuntingZone || mission.raid) engineRef.current = null; // it runs its own engine
+    setShowHangar(!!mission.isDuel); // the duel starts with the choice of weapons
+    if (mission.isDuel) startDuel(duelRecord);
+    else if (mission.isHuntingZone || mission.raid) engineRef.current = null; // it runs its own engine
     else initEngine(currentShipClass, mission, role);
   };
 
@@ -440,9 +456,15 @@ export default function App() {
   const result = (raid ?? siege)?.matchResult;
   const won = result ? result === 'victory' : activeHostiles.length === 0;
   const lost = result ? result === 'defeat' : player.isDestroyed;
-  const restart = () => initEngine(currentShipClass, currentMission, raidRole);
+  const { duel } = engine;
+  const restart = () => (duel ? startDuel(duelRecord, duel.foe.loadout.id) : initEngine(currentShipClass, currentMission, raidRole));
   const Hud = useCompactHud ? FleetTouch : FleetHud;
   engine.paused = showHangar || showMissions;
+  if (duel?.result === 'won' && !duel.counted) {
+    duel.counted = true;
+    const { skill } = duel;
+    window.setTimeout(() => setDuelRecord((r) => ({ ...r, won: { ...r.won, [skill]: (r.won[skill] ?? 0) + 1 } })));
+  }
 
   return (
     <div className="relative h-screen w-screen select-none overflow-hidden bg-[#050c14] font-sans text-slate-100">
@@ -471,20 +493,38 @@ export default function App() {
         onLayout={() => setUseCompactHud(!useCompactHud)}
       />
 
-      {(won || lost) && (
+      {duel?.result && !showHangar && (
+        <DuelResult
+          duel={duel}
+          onAgain={restart}
+          onWeapons={() => setShowHangar(true)}
+          onMissions={() => setShowMissions(true)}
+          onNext={(skill) => { setDuelRecord({ ...duelRecord, skill }); startDuel({ ...duelRecord, skill }); }}
+        />
+      )}
+      {!duel && (won || lost) && (
         <FleetResult
           won={won}
           title={won ? 'Victory' : raid ? 'The crew was lost' : siege && !player.isDestroyed ? 'Your starbase was destroyed' : 'Your ship was lost'}
           text={won ? (raid ? `You brought down the Omega Leviathan in ${clock(raid.elapsedTime)}.` : `${currentMission.title} is done.`)
             : raid ? `The Omega Leviathan had ${Math.ceil((raid.bossShip.hull / raid.bossShip.maxHull) * 100)}% of its hull left. Block every beam, break its shield generators and put out fires fast.`
-              : 'Keep your strongest shield side towards the enemy. The arrow keys move strength to the side that needs it.'}
+              : 'Keep your strongest shield side towards the enemy. Turn a worn side away and let it recharge: the arrow keys choose which one.'}
           onAgain={restart}
           onShips={() => setShowHangar(true)}
           onMissions={() => setShowMissions(true)}
         />
       )}
 
-      {showHangar && (
+      {showHangar && duel && (
+        <DuelSetup
+          record={duelRecord}
+          onChange={(change) => setDuelRecord({ ...duelRecord, ...change })}
+          onStart={() => { startDuel(duelRecord); setShowHangar(false); }}
+          onMissions={() => setShowMissions(true)}
+          onClose={duel.time > 0 && !duel.result ? () => setShowHangar(false) : undefined}
+        />
+      )}
+      {showHangar && !duel && (
         <FleetShips
           current={currentShipClass}
           crewOnly={!!raid}

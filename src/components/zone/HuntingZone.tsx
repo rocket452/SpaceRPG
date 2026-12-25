@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { soundManager } from '../../audio/soundManager';
 import { MISSIONS } from '../../game/shipPresets';
-import { DIVERT_KEYS } from '../../game/shieldFlow';
+import { SIDE_KEYS } from '../../game/shieldRecharge';
 import type { RaidRole } from '../../game/BossRaidModeController';
 import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { HuntingZoneController } from '../../game/zone/HuntingZoneController';
@@ -10,6 +10,7 @@ import { MissionSelectModal } from '../MissionSelectModal';
 import { ThreeCanvas } from '../ThreeCanvas';
 import type { Mission } from '../../types';
 import { PAD, useGamepad } from '../useGamepad';
+import { useHelm } from '../useHelm';
 import { ShipSelect } from './ShipSelect';
 import { ZoneHud } from './ZoneHud';
 
@@ -25,7 +26,6 @@ interface Hunt {
 
 /** An ability pressed this many seconds too early is used as soon as it is ready. */
 const EARLY = 0.45;
-const STEER = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
 
 /** The open hunting map: its own screen with ship select, controls and display. */
 export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMission }) => {
@@ -37,13 +37,12 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
   const [isMuted, setIsMuted] = useState(soundManager.getMuted());
   const [, redraw] = useState(0);
   const keys = useRef(new Set<string>());
-  const turning = useRef(false);
-  const stick = useRef({ turn: 0, push: 0 });
   const early = useRef<{ what: 'skill' | 'special'; until: number } | null>(null);
   const holdingSkill = useRef(false);
 
   const busy = choosing || showMissions;
   if (hunt) hunt.zone.paused = busy;
+  useHelm(hunt?.engine ?? null, !busy);
 
   const launch = (classId: string) => {
     const progress = hunt?.zone.progress ?? saved ?? newProgress(classId);
@@ -61,7 +60,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
     setSaved(null);
   };
 
-  // Flying, and drawing the display
+  // Drawing the display
   useEffect(() => {
     if (!hunt) return;
     const { zone } = hunt;
@@ -75,17 +74,6 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
         sinceSave = 0;
         saveProgress(zone.progress);
       }
-      const { ship } = zone.player;
-      if (zone.paused || ship.isDestroyed) return;
-      const down = (code: string) => +keys.current.has(code);
-      const turn = down('KeyA') - down('KeyD') || stick.current.turn;
-      const push = down('KeyW') - down('KeyS') || stick.current.push;
-      if (turn || push) zone.takeHelm();
-      if (turn) ship.targetAngularVelocity = (turn * ship.shipClass.turnRate * Math.PI) / 180;
-      else if (turning.current) ship.targetAngularVelocity = 0;
-      turning.current = !!turn;
-      const top = ship.shipClass.maxSpeed;
-      if (push) ship.targetSpeed = Math.max(-top * 0.25, Math.min(top, ship.targetSpeed + (push * top) / 16));
     }, 33);
     const keep = () => saveProgress(zone.progress);
     window.addEventListener('pagehide', keep);
@@ -148,7 +136,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
   }, [hunt]);
 
   useGamepad(!!hunt && !busy, {
-    onSticks: (left) => (stick.current = { turn: left ? -left.x : 0, push: left && Math.abs(left.y) > 0.35 ? -left.y : 0 }),
+    onSticks: () => {},
     onPress: (button) => {
       const { zone, engine } = hunt!;
       if (button === PAD.a || button === PAD.rt) attack();
@@ -157,9 +145,6 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
       else if (button === PAD.lb || button === PAD.rb) {
         engine.cycleTarget(zone.player.ship);
         zone.stopAttack();
-      } else if (button === PAD.b) {
-        zone.takeHelm();
-        zone.player.ship.targetSpeed = 0;
       } else if (button === PAD.up) setShowMap((on) => !on);
       else if (button === PAD.start) setChoosing(true);
     },
@@ -172,21 +157,15 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
       return;
     }
     const { zone, engine } = hunt;
-    const noteDirection = () => {
-      const on = (code: string) => +keys.current.has(code);
-      // Sideways for the dash: the ship's +X is on the left when you look along the nose
-      engine.activeMovementKeys = { x: on('KeyA') - on('KeyD'), z: on('KeyW') - on('KeyS') };
-    };
     const press = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const first = !keys.current.has(e.code);
-      const known = STEER.includes(e.code) || e.code in DIVERT_KEYS || ['Space', 'Tab', 'KeyH', 'KeyE', 'KeyQ', 'KeyX', 'KeyM', 'Escape', 'Digit1', 'Digit2', 'Digit3'].includes(e.code);
+      const known = e.code in SIDE_KEYS || ['Space', 'Tab', 'KeyH', 'KeyE', 'KeyQ', 'KeyM', 'Escape', 'Digit1', 'Digit2', 'Digit3'].includes(e.code);
       if (!known) return;
       e.preventDefault();
       keys.current.add(e.code);
-      noteDirection();
       if (!first) return;
-      if (e.code in DIVERT_KEYS) zone.divert(DIVERT_KEYS[e.code]);
+      if (e.code in SIDE_KEYS) engine.rechargeSide(SIDE_KEYS[e.code]);
       switch (e.code) {
         case 'Space': case 'Digit1': attack(); break;
         case 'KeyE': case 'Digit2': skillDown(); break;
@@ -194,10 +173,6 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
         case 'Tab': case 'KeyH':
           engine.cycleTarget(zone.player.ship);
           zone.stopAttack();
-          break;
-        case 'KeyX':
-          zone.takeHelm();
-          zone.player.ship.targetSpeed = 0;
           break;
         case 'KeyM': setShowMap((on) => !on); break;
         case 'Escape':
@@ -209,12 +184,10 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
     };
     const release = (e: KeyboardEvent) => {
       keys.current.delete(e.code);
-      noteDirection();
       if (e.code === 'KeyE' || e.code === 'Digit2') skillUp();
     };
     const blur = () => {
       keys.current.clear();
-      noteDirection();
       skillUp();
     };
     window.addEventListener('keydown', press);
@@ -251,7 +224,6 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
               onSkillDown={skillDown}
               onSkillUp={skillUp}
               onSpecial={special}
-              onThrottle={(speed) => { hunt.zone.takeHelm(); hunt.zone.player.ship.targetSpeed = speed; }}
             />
           )}
         </>

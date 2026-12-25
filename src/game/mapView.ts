@@ -12,5 +12,11 @@ export interface MapView {
   moveCamera(dt: number, camera: THREE.PerspectiveCamera, orbit: { theta: number; phi: number }, zoom: number): void;
   /** The ship at a point of the screen. */
   pick(x: number, y: number): string | null;
+  /** For the two raids, which still have a mouse of their own. `press` returns false to let the camera turn as usual. */
+  mouse?: {
+    press(button: number, x: number, y: number): boolean;
+    release(button: number): void;
+    point(x: number, y: number): void;
+  };
   dispose(): void;
 }

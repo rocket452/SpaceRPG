@@ -311,6 +311,15 @@ export const SHIP_CLASSES: ShipClass[] = [
 
 export const MISSIONS: Mission[] = [
   {
+    id: 'mission_duel',
+    title: 'Cruiser Duel',
+    description: 'One cruiser against an equal one. Choose your weapons, keep them pointed at the enemy and turn your worn shield side away.',
+    difficulty: 'Commander',
+    objectives: ['Destroy the enemy cruiser', 'Change sides before a shield gives out', 'Put a torpedo into an open side'],
+    enemies: [],
+    isDuel: true,
+  },
+  {
     id: 'mission_singing_storm',
     title: 'Raid: The Singing Storm',
     description: 'A boss that never stands still, inside the eye of a giant storm. Ondrith, a creature of the sky, was forced into a war harness and sings waves of gold and violet. Your four shield sides carry the same two colours: catch each wave with the side that matches.',

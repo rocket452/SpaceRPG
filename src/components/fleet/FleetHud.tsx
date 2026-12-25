@@ -6,7 +6,7 @@ import { groupShipWeapons } from '../../utils/weaponUtils';
 import { Bar, Guns, PANEL, Slot } from '../hudParts';
 import { clock } from '../raid/RaidHud';
 import { ShieldArcs } from '../ShieldArcs';
-import { Throttle } from '../zone/Throttle';
+import { FlightPanel } from '../FlightPanel';
 import { aimHint, buttonsOf, flyTo, isCarrier } from './controls';
 import { FleetRadar } from './FleetRadar';
 import { CrewList, LeviathanPanel } from './LeviathanPanel';
@@ -14,7 +14,7 @@ import { CameraMode, Fighters, FleetHudProps, news, POWER, Starbases, Target, VI
 
 const KEY = 'rounded bg-black/50 px-1.5 py-0.5 font-sans font-semibold text-white';
 
-const Keys: React.FC<{ onClose: () => void; onLayout: () => void; carrier: boolean }> = ({ onClose, onLayout, carrier }) => (
+const Keys: React.FC<{ onClose: () => void; onLayout: () => void; carrier: boolean; duel: boolean }> = ({ onClose, onLayout, carrier, duel }) => (
   <div className={`${PANEL} pointer-events-auto absolute left-1/2 top-[24%] w-[min(560px,94vw)] -translate-x-1/2 space-y-1.5 p-4 text-sm text-slate-200`}>
     <div className="flex items-center justify-between">
       <b className="text-base text-white">Controls</b>
@@ -23,9 +23,9 @@ const Keys: React.FC<{ onClose: () => void; onLayout: () => void; carrier: boole
     <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 max-sm:grid-cols-1">
       <span><kbd className={KEY}>W</kbd> <kbd className={KEY}>S</kbd> faster and slower, <kbd className={KEY}>X</kbd> stop</span>
       <span><kbd className={KEY}>A</kbd> <kbd className={KEY}>D</kbd> turn, <kbd className={KEY}>Shift</kbd> slide on while turning</span>
-      <span><kbd className={KEY}>Tab</kbd> next target</span>
-      <span><kbd className={KEY}>1</kbd> to <kbd className={KEY}>4</kbd> power, <kbd className={KEY}>5</kbd> even out the shields</span>
-      <span className="col-span-full"><kbd className={KEY}>Arrow keys</kbd> move shield strength to that side, from the other three</span>
+      <span>{duel ? <><kbd className={KEY}>C</kbd> boost for 3 seconds</> : <><kbd className={KEY}>Tab</kbd> next target</>}</span>
+      <span>{!duel && <><kbd className={KEY}>1</kbd> to <kbd className={KEY}>4</kbd> power, </>}<kbd className={KEY}>5</kbd> recharge all sides</span>
+      <span className="col-span-full"><kbd className={KEY}>Arrow keys</kbd> choose the shield side that recharges. It hardly works on a side that is being hit, so turn it away</span>
       <span className="col-span-full">A right click in space or a click on the radar flies the ship there.{carrier && ' The fighters go there too.'} The other keys are on the buttons.</span>
       <button onClick={onLayout} className="col-span-full w-fit text-cyan-300 hover:text-cyan-100">Show buttons for a touch screen</button>
     </div>
@@ -35,7 +35,7 @@ const Keys: React.FC<{ onClose: () => void; onLayout: () => void; carrier: boole
 /** Display of the Leviathan fight and the older missions, with the look of the raids and Haven Reach. */
 export const FleetHud: React.FC<FleetHudProps> = (props) => {
   const { engine, mission, target, autoFire, cameraMode, isMuted } = props;
-  const { player, bossRaidController: raid, siegeController: siege } = engine;
+  const { player, bossRaidController: raid, siegeController: siege, duel } = engine;
   const [showKeys, setShowKeys] = useState(false);
   const [showLog, setShowLog] = useState(true);
   const select = (id: string) => (player.targetId = id);
@@ -43,7 +43,7 @@ export const FleetHud: React.FC<FleetHudProps> = (props) => {
   const buttons = buttonsOf(engine, target);
   const crowded = buttons.length > 6;
   const wide = (main?: boolean) => (crowded ? (main ? 'w-[82px]' : 'w-[70px]') : main ? 'w-[92px]' : 'w-[78px]');
-  const advice = raid && adviseLeviathan(raid, player);
+  const advice = raid ? adviseLeviathan(raid, player) : duel?.advice();
   const aim = aimHint(engine, target);
   const profile = player.powerController?.getActiveProfile() ?? player.powerPreset;
   const enemies = engine.enemies.filter((e) => !e.isDestroyed && e.team !== player.team);
@@ -60,7 +60,8 @@ export const FleetHud: React.FC<FleetHudProps> = (props) => {
           <div className={`${PANEL} px-3 py-2.5`}>
             <div className="font-bold leading-tight text-white">{player.shipClass.name.replace(/^The /, '')}</div>
             <div className="mt-0.5 text-xs text-slate-300">{mission.title}</div>
-            {!siege && <div className="mt-1 text-xs text-slate-200">{enemies.length === 1 ? '1 enemy left' : `${enemies.length} enemies left`}</div>}
+            {duel && <div className="mt-1 text-xs text-slate-200">{duel.me.loadout.name}, {clock(duel.time)}</div>}
+            {!siege && !duel && <div className="mt-1 text-xs text-slate-200">{enemies.length === 1 ? '1 enemy left' : `${enemies.length} enemies left`}</div>}
           </div>
         )}
         {siege && <Starbases engine={engine} onSelect={select} />}
@@ -69,7 +70,7 @@ export const FleetHud: React.FC<FleetHudProps> = (props) => {
 
       {/* The boss or the target, and what to do now */}
       <div className="absolute left-1/2 top-3 w-[min(600px,calc(100vw-520px))] min-w-[360px] -translate-x-1/2">
-        {raid ? <LeviathanPanel raid={raid} targetId={player.targetId} onSelect={select} /> : target && <Target target={target} player={player} />}
+        {raid ? <LeviathanPanel raid={raid} targetId={player.targetId} onSelect={select} /> : target && <Target target={target} player={player} note={duel?.foe.loadout.name} />}
         {advice && (
           <div className="mt-1.5 text-center">
             <span className={`inline-block rounded-lg bg-[#050d15]/75 px-4 py-1 font-bold ${advice.urgent ? 'text-xl max-[1180px]:text-base' : 'text-base'}`} style={{ color: advice.color }}>
@@ -83,7 +84,7 @@ export const FleetHud: React.FC<FleetHudProps> = (props) => {
       {/* Menu and radar */}
       <div className="absolute right-3 top-3 flex w-[212px] flex-col items-end gap-2">
         <div className="pointer-events-auto flex w-full justify-between">
-          <button onClick={props.onShips} title="Change ship" aria-label="Change ship" className={icon}><Rocket size={16} /></button>
+          <button onClick={props.onShips} title={duel ? 'Change weapons' : 'Change ship'} aria-label={duel ? 'Change weapons' : 'Change ship'} className={icon}><Rocket size={16} /></button>
           <button onClick={props.onMissions} title="Other missions" aria-label="Other missions" className={icon}><MapIcon size={16} /></button>
           <button onClick={props.onRestart} title="Start again" aria-label="Start again" className={icon}><RefreshCw size={16} /></button>
           <button onClick={() => props.onCamera(views[(views.indexOf(cameraMode) + 1) % views.length])} title={`Camera: ${VIEWS[cameraMode]}. Click for the next view`} aria-label="Change camera" className={icon}><Camera size={16} /></button>
@@ -110,36 +111,36 @@ export const FleetHud: React.FC<FleetHudProps> = (props) => {
       {!player.isDestroyed && (
         <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-end gap-2.5">
           <div className={`${PANEL} h-[196px] w-[172px] shrink-0 p-2.5`}>
-            <ShieldArcs ship={player} filling={engine.shieldFlow?.to} className="mx-auto h-[152px] w-[152px]" />
+            <ShieldArcs ship={player} filling={player.recharge?.to} toward={duel?.toward(duel.me)} className="mx-auto h-[152px] w-[152px]" />
             <div className="mt-1.5">
               <Bar part={player.hull} whole={player.maxHull} color={player.hull / player.maxHull > 0.3 ? '#2f9a63' : '#d2564a'} label={`Hull ${Math.ceil(player.hull)} / ${player.maxHull}`} />
             </div>
           </div>
           <div className="flex flex-col items-center gap-2 pb-0.5">
-            {aim && <div className={`rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold ${aim.urgent ? 'text-red-300' : 'text-amber-300'}`}>{aim.text}</div>}
-            {split && <Guns list={gunsOf(player)} />}
+            {aim && !(duel && advice) && <div className={`rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold ${aim.urgent ? 'text-red-300' : 'text-amber-300'}`}>{aim.text}</div>}
+            {(split || duel) && <Guns list={gunsOf(player, duel?.foe.ship)} />}
             <div className="pointer-events-auto flex gap-1.5">
-              <Slot wide={wide()} hotkey={autoFire ? 'On' : 'Off'} name="Auto Fire" hint="All weapons fire by themselves when they can hit" wait={0} total={1} active={autoFire} onDown={props.onAutoFire} />
+              {!duel && <Slot wide={wide()} hotkey={autoFire ? 'On' : 'Off'} name="Auto Fire" hint="All weapons fire by themselves when they can hit" wait={0} total={1} active={autoFire} onDown={props.onAutoFire} />}
               {buttons.map(({ id, main, ...button }) => <Slot key={id} wide={wide(main)} {...button} />)}
             </div>
             <div className="pointer-events-auto flex items-center gap-1 rounded-lg bg-[#071621]/80 p-1 text-xs">
-              <span className="px-1.5 text-slate-300">Power</span>
-              {POWER.map(({ preset, name, hint }, i) => (
+              {duel ? <span className="px-1.5 text-slate-200"><kbd className="font-sans font-semibold text-white">Arrow keys</kbd> pick the shield side that recharges</span> : <span className="px-1.5 text-slate-300">Power</span>}
+              {!duel && POWER.map(({ preset, name, hint }, i) => (
                 <button key={preset} onClick={() => engine.setPowerPreset(player, preset)} title={`${hint} (${i + 1})`} aria-pressed={profile === preset}
                   className={`whitespace-nowrap rounded-md px-2 py-1 font-semibold ${profile === preset ? 'bg-amber-300 text-slate-950' : 'bg-[#12384a] text-white hover:bg-[#1b4f66]'}`}>
                   <span className={`mr-1 font-normal ${profile === preset ? 'text-slate-800' : 'text-slate-300'}`}>{i + 1}</span>{name}
                 </button>
               ))}
-              <button onClick={() => engine.equalizeShields(player)} title="Gives all four shield sides the same strength (5)" className="ml-1 whitespace-nowrap rounded-md bg-[#12384a] px-2 py-1 font-semibold text-white hover:bg-[#1b4f66]"><span className="mr-1 font-normal text-slate-300">5</span>Even shields</button>
+              <button onClick={() => engine.rechargeSide(null)} title="Shares the recharge between all four shield sides (5)" className="ml-1 whitespace-nowrap rounded-md bg-[#12384a] px-2 py-1 font-semibold text-white hover:bg-[#1b4f66]"><span className="mr-1 font-normal text-slate-300">5</span>All sides</button>
             </div>
           </div>
           <div className={`${PANEL} pointer-events-auto h-[196px] w-[154px] shrink-0 p-3`}>
-            <Throttle speed={player.speed} wanted={player.targetSpeed} top={player.shipClass.maxSpeed} autopilot={!!player.waypoint} onSet={(speed) => { player.targetSpeed = speed; player.waypoint = null; }} />
+            <FlightPanel engine={engine} />
           </div>
         </div>
       )}
 
-      {showKeys && <Keys carrier={carrier} onLayout={props.onLayout} onClose={() => setShowKeys(false)} />}
+      {showKeys && <Keys carrier={carrier} duel={!!duel} onLayout={props.onLayout} onClose={() => setShowKeys(false)} />}
     </div>
   );
 };

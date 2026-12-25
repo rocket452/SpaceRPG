@@ -15,9 +15,9 @@ const ENEMY = '#ff6a5a';
 const LINE = '#08121b';
 
 /** Where the radar is centred, and how far it reaches. In the Leviathan fight it shows the whole arena. */
-function frame({ player, bossRaidController, siegeController }: SpaceCombatEngine): { centre: Spot; range: number } {
+function frame({ player, bossRaidController, siegeController, duel }: SpaceCombatEngine): { centre: Spot; range: number } {
   if (bossRaidController) return { centre: bossRaidController.bossAnchor, range: 118 };
-  return { centre: player.position, range: siegeController ? 270 : 230 };
+  return { centre: player.position, range: siegeController ? 270 : duel ? 125 : 230 };
 }
 
 /** The ships around you from above, turned the way the camera looks. A click picks a ship or sets a course. */
@@ -79,6 +79,8 @@ export const FleetRadar: React.FC<FleetRadarProps> = ({ engine, size, onSelect, 
       pen.fillStyle = 'rgba(148, 163, 184, 0.32)';
       pen.fill();
     });
+
+    if (engine.duel) engine.projectiles.forEach((shot) => { if (shot.isTorpedo) dot(put(shot.position), 2.5, shot.color); });
 
     if (raid) {
       const { targetedAttack: beam, bossShip } = raid;

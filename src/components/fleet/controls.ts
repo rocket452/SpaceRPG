@@ -1,6 +1,7 @@
 import { setCourse } from '../../game/helm';
 import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
-import { gunName, isHeal, whyNoGun } from '../../game/shipGuns';
+import { INTERCEPT, OPEN } from '../../game/duel/duelData';
+import { bears, gunName, isHeal, whyNoGun } from '../../game/shipGuns';
 import type { ShipEntity } from '../../types';
 import { groupShipWeapons, WeaponGroup } from '../../utils/weaponUtils';
 
@@ -33,7 +34,18 @@ const isDragoon = ({ shipClass }: ShipEntity) => /dragoon|interceptor/.test(ship
 
 /** What the keys of a ship do in the older missions, in the order of its buttons. App.tsx presses them with the keys named here, useHelm.ts flies the ship. */
 export function buttonsOf(engine: SpaceCombatEngine, target: ShipEntity | null): Button[] {
-  const { player } = engine;
+  const { player, duel } = engine;
+  if (duel) {
+    const { me, foe } = duel;
+    const torpedo = player.weapons.find((w) => w.isTorpedo)!;
+    const threat = duel.threat(me);
+    return [
+      { id: 'torpedo', hotkey: 'E', name: 'Torpedo', main: true, hint: 'Slow, and follows the enemy. A quarter of the damage against a shield, three times as much on the bare hull', wait: Math.max(0, torpedo.currentCooldown), total: torpedo.cooldown,
+        now: duel.share(foe.ship, duel.shown(foe)) < OPEN && bears(player, foe.ship, torpedo), onDown: () => duel.launch(me) },
+      { id: 'intercept', hotkey: 'Q', name: 'Shoot Down', main: true, hint: `A beam destroys the nearest torpedo within ${INTERCEPT.reach} m`, wait: me.wait, total: INTERCEPT.cooldown,
+        now: duel.canIntercept(me) && !!threat && duel.share(player, threat.side) < 0.5, onDown: () => duel.intercept(me) },
+    ];
+  }
   const carrier = isCarrier(player);
   const weapon = (group: WeaponGroup, i: number): Button => {
     const [first] = group.weapons;

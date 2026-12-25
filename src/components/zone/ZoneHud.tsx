@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Crosshair, Map as MapIcon, Rocket, Volume2, VolumeX, X } from 'lucide-react';
+import { setCourse } from '../../game/helm';
 import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { HuntingZoneController, threatColor } from '../../game/zone/HuntingZoneController';
 import { AREAS, GEAR, GearSlot, MOBS, RARITY, xpToNext, ZONE_TUNING } from '../../game/zone/zoneData';
@@ -7,7 +8,7 @@ import { contractDef, contractXp } from '../../game/zone/zoneProgress';
 import { Bar, Guns, PANEL, percent, Slot } from '../hudParts';
 import { gunsOf } from '../../game/shipGuns';
 import { ShieldArcs, shieldColor } from '../ShieldArcs';
-import { Throttle } from './Throttle';
+import { FlightPanel } from '../FlightPanel';
 import { ZoneMap } from './ZoneMap';
 
 interface ZoneHudProps {
@@ -22,12 +23,11 @@ interface ZoneHudProps {
   onSkillDown: () => void;
   onSkillUp: () => void;
   onSpecial: () => void;
-  onThrottle: (speed: number) => void;
 }
 
 export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
   const { zone, engine, isMuted, showMap } = props;
-  const { ship, setup, safe, calm, gone, attacking } = zone.player;
+  const { ship, setup, safe, calm, gone, attacking, jump } = zone.player;
   const p = zone.progress;
   const [chatOpen, setChatOpen] = useState(true);
   const mob = zone.mobById(ship.targetId);
@@ -49,7 +49,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
           <span className="font-bold text-white">{setup.title}</span>
           <span className="text-sm text-amber-200">Level {p.level}</span>
         </div>
-        <div className="text-xs text-slate-300">{safe ? 'Safe, repairing' : calm ? 'Cruising' : 'In combat'}</div>
+        <div className="text-xs text-slate-300">{safe ? 'Safe, repairing' : jump.running ? 'Jumping' : calm ? 'All quiet' : 'In combat'}</div>
         {Object.keys(p.gear).length > 0 && <div className="mt-2 grid grid-cols-4 gap-1.5">
           {(Object.keys(GEAR) as GearSlot[]).map((slot) => {
             const piece = p.gear[slot];
@@ -105,7 +105,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
           </div>
         </div>
         <div className="pointer-events-auto rounded-full border border-slate-500/70">
-          <ZoneMap zone={zone} size={180} onFly={(x, z) => zone.flyTo(x, z)} />
+          <ZoneMap zone={zone} size={180} onFly={(x, z) => setCourse(ship, x, z)} />
         </div>
         <div className={`${PANEL} w-full space-y-2.5 p-3`}>
           <div className="text-sm font-bold text-emerald-200">Contracts</div>
@@ -147,7 +147,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
       {/* Shields, skills and engines */}
       <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-end gap-2.5">
         <div className={`${PANEL} h-[196px] w-[172px] shrink-0 p-2.5`}>
-          <ShieldArcs ship={ship} filling={zone.player.flow?.to} className="mx-auto h-[152px] w-[152px]" />
+          <ShieldArcs ship={ship} filling={ship.recharge?.to} className="mx-auto h-[152px] w-[152px]" />
           <div className="mt-1.5">
             <Bar part={ship.hull} whole={ship.maxHull} color={ship.hull / ship.maxHull > 0.3 ? '#2f9a63' : '#d2564a'} label={`Hull ${Math.ceil(ship.hull)} / ${ship.maxHull}`} />
           </div>
@@ -173,7 +173,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
         </div>
         </div>
         <div className={`${PANEL} pointer-events-auto h-[196px] w-[154px] shrink-0 p-3`}>
-          <Throttle speed={ship.speed} wanted={ship.targetSpeed} top={ship.shipClass.maxSpeed} autopilot={!!zone.course} onSet={props.onThrottle} />
+          <FlightPanel engine={engine} status={jump.running ? 'Jump' : jump.wound > 0.1 ? `Jump in ${Math.max(0, ZONE_TUNING.jump.wind - jump.wound).toFixed(1)} s` : undefined} />
         </div>
       </div>
 
@@ -206,7 +206,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
               <span className="text-sm text-slate-300">Click to fly there</span>
               <button onClick={props.onToggleMap} aria-label="Close map" className="rounded p-1 text-slate-200 hover:bg-slate-700"><X size={16} /></button>
             </div>
-            <ZoneMap zone={zone} size={Math.min(620, window.innerHeight - 110, window.innerWidth - 40)} whole onFly={(x, z) => { zone.flyTo(x, z); props.onToggleMap(); }} />
+            <ZoneMap zone={zone} size={Math.min(620, window.innerHeight - 110, window.innerWidth - 40)} whole onFly={(x, z) => { setCourse(ship, x, z); props.onToggleMap(); }} />
             <div className="mt-2 flex gap-4 text-xs text-slate-300">
               {[[3, 'too strong'], [1, 'a challenge'], [0, 'your level'], [-2, 'easy']].map(([over, label]) => (
                 <span key={label} className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full" style={{ background: threatColor(p.level + Number(over), p.level) }} />{label}</span>

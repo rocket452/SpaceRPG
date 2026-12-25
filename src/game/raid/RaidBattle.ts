@@ -6,7 +6,7 @@
  */
 import type { Gun } from '../shipGuns';
 import { BALANCED, Flight, flightOf, turnShare } from '../flight';
-import { runFlow, ShieldFlow, startFlow } from '../shieldFlow';
+import { chooseSide, RECHARGE, rechargeOf } from '../shieldRecharge';
 import { soundManager } from '../../audio/soundManager';
 import type { BeamEffect, Projectile, ShipEntity } from '../../types';
 import { SpaceCombatEngine } from '../spaceCombatEngine';
@@ -50,7 +50,6 @@ export interface Crew {
   scorch: Record<Side, { stacks: number; left: number }>;
   unhurt: Record<Side, number>;
   /** Shield strength that is being moved to one side. */
-  flow: ShieldFlow | null;
   /** Seconds until its guns and, for a healer, its beam are ready. */
   gunIn: number;
   beamIn: number;
@@ -239,7 +238,7 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     return {
       ship, flight: flightOf(ship.shipClass), thrust: { x: 0, z: 0 }, kit, might: 1, color, human, mind: newMind(), move: { x: 0, z: 0 }, spin: 0, velocity: { x: 0, z: 0 }, yawRate: 0,
       dash: { x: 0, z: 0, left: 0 }, safe: 0, wait: [0, 0, 0, 0, 0], charge: 0, friend: null, brace: null, overdrive: 0, blessed: 0,
-      scorch: perSide(() => ({ stacks: 0, left: 0 })), unhurt: perSide(() => 9), flow: null, gunIn: roll(0, 1), beamIn: 0, down: null,
+      scorch: perSide(() => ({ stacks: 0, left: 0 })), unhurt: perSide(() => 9), gunIn: roll(0, 1), beamIn: 0, down: null,
       tally: { dealt: 0, healed: 0, taken: 0, lost: 0, perfect: 0, breaks: 0, avoidable: 0 },
     };
   }
@@ -333,13 +332,12 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     else this.waiting = null;
   }
 
-  /** Arrow keys: moves shield strength to one side of the player's ship. */
-  divert(side: Side) {
+  /** Arrow keys: the side of the player's ship that recharges first. */
+  rechargeSide(side: Side) {
     const { player } = this;
     if (player.down !== null || this.stage === 'won' || this.stage === 'lost') return;
-    player.flow = startFlow(player.ship.shields, side);
-    if (player.flow) soundManager.playPowerPreset();
-    else soundManager.playErrorAlert();
+    chooseSide(player.ship, side);
+    soundManager.playPowerPreset();
   }
 
   private waiting: { slot: number; left: number } | null = null;
@@ -716,12 +714,8 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
       const scorch = c.scorch[side];
       if (scorch.stacks && (scorch.left -= dt) <= 0) scorch.stacks = 0;
       c.unhurt[side] += dt;
-      const arc = ship.shields[side];
-      if (c.down === null && (c.unhurt[side] > RULES.rest.after || !this.fighting)) {
-        arc.current = Math.min(arc.max, arc.current + arc.max * RULES.rest.share * dt * (rested || !this.fighting ? 3 : 1));
-      }
     });
-    if (c.flow && (c.down !== null || !runFlow(ship.shields, c.flow, dt))) c.flow = null;
+    if (c.down === null) this.rechargeShields(c, dt * (rested || !this.fighting ? 3 : 1));
     if (c.down !== null || this.stage === 'won') return;
 
     if (this.dome && gap(this.dome, ship.position) < SKILL.sanctuary.radius) {
@@ -798,6 +792,18 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     else c.ship.shields[where].current = after;
     by.tally.healed += after - before;
     if (by.human && amount > 100 && after - before > 40) this.float(c.ship.position, `+${Math.round(after - before)}`, 'heal');
+  }
+
+  /** Every side that is left alone recovers. A chosen side gets what all of them would have had. */
+  private rechargeShields({ ship, unhurt }: Crew, dt: number) {
+    const { to } = rechargeOf(ship);
+    const quiet = SIDES.filter((side) => unhurt[side] > RULES.rest.after || !this.fighting);
+    const fill = (side: Side, streams: number) => {
+      const arc = ship.shields[side];
+      arc.current = Math.min(arc.max, arc.current + arc.max * RULES.rest.share * streams * dt);
+    };
+    if (to && ship.shields[to].current < ship.shields[to].max) fill(to, quiet.length * (quiet.includes(to) ? 1 : RECHARGE.underFire));
+    else quiet.forEach((side) => fill(side, 1));
   }
 
   // ---------------------------------------------------------------- Damage to the crew

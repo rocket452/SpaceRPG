@@ -1,4 +1,5 @@
 import type { MobState } from './game/zone/zoneShips';
+import type { Recharge } from './game/shieldRecharge';
 
 import { MinionHealth } from './game/MinionHealth';
 
@@ -46,7 +47,9 @@ export type FiringArc =
   | 'forward_30'
   | 'forward_45'
   | 'forward_90'
+  | 'forward_120'
   | 'forward_180'
+  | 'forward_250'
   | 'port_45'
   | 'port_90'
   | 'port_180'
@@ -58,6 +61,7 @@ export type FiringArc =
   | 'aft_45'
   | 'aft_90'
   | 'aft_180'
+  | 'aft_250'
   | 'broadside'
   | 'broadside_360';
 
@@ -81,6 +85,8 @@ export interface Weapon {
   arcAngleDegrees?: number;
   isHealShield?: boolean;
   isHealHull?: boolean;
+  /** A slow torpedo that follows its target: metres per second, degrees per second, seconds. */
+  guided?: { speed: number; turn: number; life: number };
 }
 
 export type ModelType =
@@ -216,6 +222,8 @@ export interface ShipEntity {
   highYieldTimer?: number;
   hazardActiveTimer?: number;
   waypoint?: { x: number; z: number } | null;
+  /** Which shield side recharges, see game/shieldRecharge.ts. */
+  recharge?: Recharge;
 
   // Hangar Economy & Drone Swarm State
   hangarState?: HangarState;
@@ -319,6 +327,8 @@ export interface Projectile {
   targetPosition?: { x: number; y: number; z: number };
   radius?: number;
   scale?: number;
+  /** Follows its target, turning at most this many radians per second. */
+  homing?: number;
 }
 
 export interface BeamEffect {
@@ -385,4 +395,6 @@ export interface Mission {
   isHuntingZone?: boolean;
   /** A raid with rules and screens of its own. */
   raid?: 'hollowSun' | 'singingStorm';
+  /** One cruiser against an equal one. */
+  isDuel?: boolean;
 }

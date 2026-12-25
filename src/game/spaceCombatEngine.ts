@@ -1,4 +1,4 @@
-import { runFlow, ShieldFlow, startFlow } from './shieldFlow';
+import { chooseSide, noteHit, recharge } from './shieldRecharge';
 import {
   Asteroid,
   BeamEffect,
@@ -29,6 +29,7 @@ import { WeaponHardpoint } from './WeaponHardpoint';
 import { BossRaidModeController } from './BossRaidModeController';
 import type { RaidBattle } from './raid/RaidBattle';
 import type { HuntingZoneController } from './zone/HuntingZoneController';
+import type { Duel } from './duel/Duel';
 
 export const DRONE_CONTROL_RANGE = 180;
 
@@ -42,8 +43,6 @@ export class SpaceCombatEngine {
   public shieldImpacts: ShieldImpactEffect[] = [];
   public effectEvents: EffectEvent[] = []; // emptied by the view
   public combatLogs: CombatLogEntry[] = [];
-  /** Shield strength on its way to one side of the player's ship, outside of Haven Reach and the raids. */
-  public shieldFlow: ShieldFlow | null = null;
   /** While a menu is open. */
   public paused = false;
   /** Where the camera looks, as a bearing. The radar has the same side up. */
@@ -51,6 +50,7 @@ export class SpaceCombatEngine {
   public siegeController: StarbaseSiegeModeController | null = null;
   public bossRaidController: BossRaidModeController | null = null;
   public huntingZone: HuntingZoneController | null = null;
+  public duel: Duel | null = null;
   /** This raid has its own rules and only uses the engine to show what happens. */
   public raid: RaidBattle<any, any> | null = null;
   public duelManager: DuelGameManager = new DuelGameManager();
@@ -781,7 +781,7 @@ export class SpaceCombatEngine {
         const playerTeam = this.player.team || 'alpha';
 
         // Skip standard enemy AI for allied ships, wave minions, or raid boss (handled by dedicated controllers)
-        if (enemyTeam === playerTeam || enemy.isMinion || enemy.raidRole === 'boss') {
+        if (enemyTeam === playerTeam || enemy.isMinion || enemy.raidRole === 'boss' || this.duel) {
           return;
         }
 
@@ -799,6 +799,7 @@ export class SpaceCombatEngine {
     }
 
     this.huntingZone?.update(delta, this);
+    this.duel?.update(delta);
 
     // 3. Update Projectiles
     this.updateProjectiles(delta);
@@ -1064,7 +1065,6 @@ export class SpaceCombatEngine {
   // Shield regeneration & Subsystem recovery
   private updateShipRecharge(ship: ShipEntity, delta: number) {
     DirectionalShieldSystem.regenerateShields(ship, delta);
-    if (ship === this.player && this.shieldFlow && !runFlow(ship.shields, this.shieldFlow, delta)) this.shieldFlow = null;
 
     // Hazard Emitters hull repair over time
     if (ship.hazardActiveTimer && ship.hazardActiveTimer > 0) {
@@ -1319,7 +1319,8 @@ export class SpaceCombatEngine {
 
     if (weapon.isTorpedo) {
       // Create physical traveling torpedo projectile launching straight ahead relative to ship heading
-      const speed = 45;
+      const { guided } = weapon;
+      const speed = guided?.speed ?? 45;
       const forwardDir = {
         x: Math.sin(shooter.rotation.y),
         z: Math.cos(shooter.rotation.y),
@@ -1336,7 +1337,9 @@ export class SpaceCombatEngine {
         isTorpedo: true,
         hasLaunched: true,
         color: weapon.color,
-        lifetime: 4.0,
+        lifetime: guided?.life ?? 4.0,
+        homing: guided && (guided.turn * Math.PI) / 180,
+        scale: guided && 1.6, // slow enough to look at
       });
 
       soundManager.playTorpedoLaunch(weapon.type === 'quantum_torpedo');
@@ -1847,6 +1850,8 @@ export class SpaceCombatEngine {
     const originPos = shooter ? shooter.position : (customImpactPos || target.position);
     const arcHitKey = SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, originPos);
     const targetArc = target.shields[arcHitKey];
+    noteHit(target, arcHitKey);
+    const before = { shield: targetArc.current, hull: target.hull };
 
     const isShieldVisible = targetArc && targetArc.max > 0 && (targetArc.current / targetArc.max) > 0.05;
     const impactPos = customImpactPos || SpaceCombatEngine.getTargetImpactPoint(target, originPos);
@@ -1956,6 +1961,8 @@ export class SpaceCombatEngine {
       this.checkSubsystemDamage(target, shooter.targetedSubsystem, hullDamage);
     }
 
+    this.duel?.onHit(shooter, target, arcHitKey, before.shield - targetArc.current, before.hull - target.hull, isTorpedo);
+
     // Check Ship Destruction
     if (target.hull <= 0 && !target.isDestroyed) {
       this.destroyShip(target, `${target.name} was destroyed.`);
@@ -2057,7 +2064,6 @@ export class SpaceCombatEngine {
       }
       case 'distribute_shields': {
         DirectionalShieldSystem.equalizeShields(ship.shields, ship);
-        if (ship === this.player) this.shieldFlow = null;
         this.addLog(`${ship.name} evened out its shields.`, 'heal');
         break;
       }
@@ -2207,23 +2213,11 @@ export class SpaceCombatEngine {
     }
   }
 
-  public rerouteShields(side: ShieldArcKey) {
-    const { player } = this;
-    if (player.isDestroyed) return;
-    delete player.shieldTargets; // the shields that were being evened out
-    this.shieldFlow = startFlow(player.shields, side);
-    if (this.shieldFlow) soundManager.playPowerPreset();
-    else soundManager.playErrorAlert();
-  }
-
-  public equalizeShields(ship: ShipEntity = this.player) {
-    if (ship.isDestroyed) return;
-    DirectionalShieldSystem.equalizeShields(ship.shields, ship);
-    if (ship === this.player) this.shieldFlow = null;
+  /** The side of the player's ship that recharges first. Null shares it out. */
+  public rechargeSide(side: ShieldArcKey | null) {
+    if (this.player.isDestroyed) return;
+    chooseSide(this.player, side);
     soundManager.playPowerPreset();
-    if (ship.isPlayer) {
-      this.addLog(`Shields evened out.`, 'heal');
-    }
   }
 
   // AI Tactical Behavior with Dynamic Randomness, Predictive Lead Aiming & Torpedo Strike Runs
@@ -2932,6 +2926,22 @@ export class SpaceCombatEngine {
     return weakest;
   }
 
+  /** Turns a guided torpedo towards where its target will be. */
+  private guide(shot: Projectile, ships: ShipEntity[], delta: number) {
+    const target = ships.find((s) => s.id === shot.targetId);
+    if (!target) return;
+    const speed = Math.hypot(shot.velocity.x, shot.velocity.z);
+    const { linearVelocity } = ShipFlightController.getFlightState(target);
+    const ahead = Math.min(1.5, this.getDistance(shot.position, target.position) / speed / 2);
+    const heading = Math.atan2(shot.velocity.x, shot.velocity.z);
+    const wanted = Math.atan2(target.position.x + linearVelocity.x * ahead - shot.position.x, target.position.z + linearVelocity.z * ahead - shot.position.z);
+    const off = Math.atan2(Math.sin(wanted - heading), Math.cos(wanted - heading));
+    const most = shot.homing! * delta;
+    const next = heading + Math.max(-most, Math.min(most, off));
+    shot.velocity.x = Math.sin(next) * speed;
+    shot.velocity.z = Math.cos(next) * speed;
+  }
+
   // Update physical torpedo & pulse projectiles
   private updateProjectiles(delta: number) {
     const allShips = [this.player, ...this.enemies].filter((s) => !s.isDestroyed);
@@ -2984,6 +2994,7 @@ export class SpaceCombatEngine {
       }
 
       proj.lifetime -= delta;
+      if (proj.homing) this.guide(proj, allShips, delta);
 
       const prevPos = { ...proj.position };
       proj.position.x += proj.velocity.x * delta;

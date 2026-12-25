@@ -1493,6 +1493,19 @@ export class ShipModelBuilder {
 
       const outerRadius = maxRange;
 
+      const guided = matchingWeapons.find((w) => w.guided);
+      if (guided) {
+        // Only the rim of its arc, the inside belongs to the guns
+        const length = (guided.arcAngleDegrees! * Math.PI) / 180;
+        const rim = createSector(maxRange - 1.6, maxRange, (3 * Math.PI) / 2 - guided.localFacingAngle! - length / 2, length, arcColor);
+        rim.name = `weapon_arc_${arc}`;
+        rim.userData = { arcType: arc, baseColor: arcColor, label: arc, rim: true };
+        rim.rotation.x = -Math.PI / 2;
+        rim.position.y = 0.04;
+        arcGroup.add(rim);
+        return;
+      }
+
       if (isTorpedoArc) {
         // Torpedo launchers are represented by a straight targeting vector line extending out to max weapon range
         const lineLength = Math.max(20.0, maxRange - innerRadius);

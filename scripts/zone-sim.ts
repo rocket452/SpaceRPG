@@ -6,6 +6,7 @@
  * "lazy" clicks its way to a mob, stops and turns to it. "awake" also uses its skills,
  * circles its target and leaves marked ground. Both start as a new player at level 1.
  */
+import { dropCourse, setCourse } from '../src/game/helm';
 import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { CAMPS, ZONE_SHIPS, zoneShipFor } from '../src/game/zone/zoneData';
 import { newProgress } from '../src/game/zone/zoneProgress';
@@ -98,9 +99,9 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
     }
     if (style === 'lazy') {
       // Clicks on the ground beside a mob, then stops and only turns
-      if (gap(target.position, ship.position) > setup.ranges * 0.7) zone.flyTo(target.position.x, target.position.z);
+      if (gap(target.position, ship.position) > setup.ranges * 0.7) setCourse(ship, target.position.x, target.position.z);
       else {
-        zone.takeHelm();
+        dropCourse(ship);
         steer(ship, target.position.x, target.position.z, 0);
         ship.targetId = target.id;
         if (!me.attacking) zone.attack(engine);

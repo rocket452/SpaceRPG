@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { RaidBattle } from '../../game/raid/RaidBattle';
-import { DIVERT_KEYS } from '../../game/shieldFlow';
+import { SIDE_KEYS } from '../../game/shieldRecharge';
 import { PAD, useGamepad } from '../useGamepad';
 
 const MOVE: Record<string, [ahead: number, side: number]> = {
@@ -29,14 +29,14 @@ export function usePilot(raid: RaidBattle<any, any> | null, busy: boolean, { onM
     const press = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const { code } = e;
-      const known = code in MOVE || code in SLOTS || code in DIVERT_KEYS || ['KeyQ', 'KeyE', 'Tab', 'KeyF', 'KeyR', 'KeyC', 'KeyX', 'Escape'].includes(code);
+      const known = code in MOVE || code in SLOTS || code in SIDE_KEYS || ['KeyQ', 'KeyE', 'Tab', 'KeyF', 'KeyR', 'KeyC', 'KeyX', 'Escape'].includes(code);
       if (!known) return;
       e.preventDefault();
       if (down.has(code)) return;
       down.add(code);
       steer();
       if (code in SLOTS) raid.press(SLOTS[code]);
-      else if (code in DIVERT_KEYS) raid.divert(DIVERT_KEYS[code]);
+      else if (code in SIDE_KEYS) raid.rechargeSide(SIDE_KEYS[code]);
       else if (code === 'Tab') raid.cycle(e.shiftKey);
       else if (code === 'KeyF') raid.callNext();
       else if (code === 'KeyR') raid.start();

@@ -16,7 +16,7 @@ export const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 /** What the view of every raid does the same way: the mouse, the camera, the crew's ships and what they put on the ground. */
 export abstract class RaidStage<R extends RaidBattle<any, any> = RaidBattle<any, any>> implements MapView {
   hovered: string | null = null;
-  readonly ownClicks = true;
+  readonly mouse = this;
   /** Keeps the boss in sight. Otherwise the camera stays behind the ship's nose. */
   lockOn = true;
   /** The nose follows the mouse without holding its right button. */

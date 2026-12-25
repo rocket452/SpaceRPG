@@ -1,4 +1,5 @@
 import { ShieldArcKey, ShieldArcs, ShipEntity } from '../types';
+import { recharge } from './shieldRecharge';
 
 export enum ShieldQuadrant {
   FORE = 'FORE',           // Fore Arc (-45° to +45°)
@@ -290,8 +291,9 @@ export class DirectionalShieldSystem {
       ? pMods.shieldRegenRateMult * (ship.subsystems.shields / 100)
       : (0.5 + (ship.power.shields / 100) * 1.2) * (ship.subsystems.shields / 100);
 
-    // If shield power factor is 0 (MAX WEAPONS or MAX ENGINES), no shield regeneration occurs
     if (shieldPowerFactor <= 0) return;
+    // Captains choose which side recharges. Bases, bosses and small craft just recover
+    if (ship.shipClass.maxSpeed > 0 && !ship.isMinion && !ship.mob) return recharge(ship, delta, ship.evenPower ? 1 : shieldPowerFactor);
 
     const regenPerArc = baseRegenPerSec * shieldPowerFactor * delta;
     const arcKeys: ShieldArcKey[] = ['front', 'starboard', 'back', 'port'];

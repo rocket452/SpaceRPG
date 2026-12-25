@@ -102,7 +102,8 @@ export const ZoneMap: React.FC<ZoneMapProps> = ({ zone, size, whole = false, onF
     zone.pilots.forEach((pilot) => {
       if (pilot.captain && !pilot.ship.isDestroyed) dot(pilot.ship.position.x, pilot.ship.position.z, 3.6, '#58b8ff');
     });
-    if (zone.course) dot(zone.course.x, zone.course.z, 3, '#ffffff');
+    const course = zone.player.ship.waypoint;
+    if (course) dot(course.x, course.z, 3, '#ffffff');
 
     const [px, py] = at(me.position.x, me.position.z);
     pen.translate(px, py);

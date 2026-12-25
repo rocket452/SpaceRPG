@@ -38,12 +38,12 @@ export const Slot: React.FC<{
 /** The cooldown of every gun: the bar fills up until it fires again. */
 export const Guns: React.FC<{ list: Gun[] }> = ({ list }) => (
   <div className="flex gap-1.5">
-    {list.map(({ name, wait, total, hint }) => (
-      <div key={name} title={`${name}: every ${Number(total.toFixed(1))} s. ${hint ?? ''}`} className={`relative h-6 ${hint ? 'w-[172px]' : 'w-[112px]'} overflow-hidden rounded-md bg-[#071621]/85`}>
-        <span className="absolute inset-y-0 left-0" style={{ width: percent(total - wait, total), background: wait > 0 ? '#1d4a5f' : '#2b7a68' }} />
+    {list.map(({ name, wait, total, hint, idle }) => (
+      <div key={name} title={`${name}: every ${Number(total.toFixed(1))} s. ${idle ? 'It does not reach the enemy from here. ' : ''}${hint ?? ''}`} className={`${idle ? 'opacity-55' : ''} relative h-6 ${hint ? 'w-[172px]' : 'w-[118px]'} overflow-hidden rounded-md bg-[#071621]/85`}>
+        <span className="absolute inset-y-0 left-0" style={{ width: percent(total - wait, total), background: idle ? '#263743' : wait > 0 ? '#1d4a5f' : '#2b7a68' }} />
         <span className="relative flex h-full items-center justify-between gap-1 whitespace-nowrap px-2 text-xs text-white">
           <span>{name}</span>
-          <span className="tabular-nums text-slate-200">{wait > 0.05 ? wait.toFixed(1) : 'Ready'}</span>
+          <span className="tabular-nums text-slate-200">{idle ? '–' : wait > 0.05 ? wait.toFixed(1) : 'Ready'}</span>
         </span>
       </div>
     ))}

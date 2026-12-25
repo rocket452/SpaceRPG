@@ -13,13 +13,16 @@ There is no automated test suite. Run lint and build, then check the change in t
 ## Flight, shields and weapons in every map
 
 - `src/game/flight.ts` holds acceleration, sliding, turning and top speed for every map. The numbers come from the three ship classes of the Leviathan fight in `ShipArchetypeDefinitions.ts`: raid ships name their class in `flies` (`raid/crewData.ts`), Haven Reach ships in `classId`. Never give a map its own speeds. The tank needs about 5 seconds for a quarter turn and 8 to reach full speed, so attacks and advice have to come early enough (`lead` in `SingingStormRaid.ts`, `stopping` for autopilots).
-- Letter keys steer. The arrow keys move shield strength to that side (`src/game/shieldFlow.ts`).
+- One helm flies the ship in the duel, the older missions and Haven Reach: `src/game/helm.ts` (rules) and `components/useHelm.ts` (keys and gamepad). W and S set a speed that stays, A and D turn, Shift slides on, C boosts, X stops. The two five-ship raids still have their own controls in `components/raid/usePilot.ts` until they are rebuilt.
+- The ship never turns by itself, except on a course that the player clicked.
+- Shields come back through `src/game/shieldRecharge.ts`: one stream for all four sides, and an arrow key picks the side that gets it. A side under fire takes in only a third of it. That is on purpose: when a tap on an arrow could refill the side that was being hit, parking with the nose on the enemy beat every other way to fly.
 - Every weapon has a cooldown, and the player sees it (`shipGuns.ts`, `Guns` in `hudParts.tsx`).
 
 ## One interface for every map
 
 Every map uses the same look and layout: crew or ship at the top left, boss or target at the top centre with one line of advice, menu buttons and radar at the top right, messages at the bottom left, and shield sides, weapons and throttle at the bottom centre. Panels, bars, ability buttons and gun cooldowns are in `components/hudParts.tsx`, the shield picture in `ShieldArcs.tsx`.
 
+- The duel: `components/fleet/FleetHud.tsx`, with its own setup and result screen in `components/duel/`.
 - Raids: `components/raid/RaidHud.tsx`. Haven Reach: `components/zone/ZoneHud.tsx`. The Leviathan fight, duel, patrol, defense and siege: `components/fleet/FleetHud.tsx`.
 - `components/fleet/FleetTouch.tsx` is the same display for phones and tablets, with steering buttons. Only the missions of `fleet/` have a touch layout.
 - `fleet/controls.ts` lists the buttons of each ship. The keys themselves are in `App.tsx`, so change both together.
@@ -28,9 +31,23 @@ Every map uses the same look and layout: crew or ship at the top left, boss or t
 
 ## Published page
 
-The game is also published as a private claude.ai page called SpaceRPG. The owner wants every finished and tested change on `main` and on this page without being asked again (25 December 2026). Build it with the script below, which uses relative paths, starts on the role select of The Singing Storm and copies only the models the game loads, then republish the folder in full:
+The game is also published as a private claude.ai page called SpaceRPG. The owner wants every finished and tested change on `main` and on this page without being asked again (25 December 2026). Build it with the script below, which uses relative paths, starts on the setup of the Cruiser Duel and copies only the models the game loads, then republish the folder in full:
 
     node scripts/build-page.mjs /tmp/spacerpg-page
+
+## Cruiser Duel
+
+One cruiser against an equal one, the test for the core of the game: slow ships, four independent shield sides and weapons that only reach part of the way round. `?duel` in the address opens it. The rules are in `src/game/duel/`:
+
+- `duelData.ts` holds every number: weapons and their arcs, the ship, the captains. Skill only changes how well a captain flies, never the strength of the ship. `care` matters most: how much it minds the state of its own shield.
+- `captain.ts` weighs up headings: which guns reach, which side that shows, how long the turn takes.
+- `Duel.ts` holds torpedoes, interception, the one line of advice and the review after the fight.
+
+Turning a worn side away has to beat standing still, whatever else changes. Weapon arcs decide that: with cannons of 45 degrees only the front could be shown while firing, and parking won. After changing a number, run every row of:
+
+    npx tsx scripts/duel-sim.ts 10 normal          # fights, skill of the enemy; add a row such as "nose" to run only that
+
+Expect even captains to win about half and to take 2 to 4 minutes, a parked ship ("nose", "side") to lose nearly always against `normal`, and a "beginner" to beat `easy` in most fights. Cannons are a little stronger between normal captains and Broadside between hard ones.
 
 ## Boss raid
 
