@@ -188,6 +188,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
             <span className="h-1 w-16 overflow-hidden rounded bg-black/60"><span className="block h-full bg-violet-300" style={{ width: percent(zone.chain.left, ZONE_TUNING.chainTime) }} /></span>
           </div>
         )}
+        {zone.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{zone.aim}</div>}
         <div className="pointer-events-auto flex gap-2">
           <Slot hotkey="Space" name={attacking ? 'Attacking' : 'Attack'} hint="Attack the target, or the nearest one" wait={0} total={1} active={attacking} onDown={props.onAttack} />
           <Slot hotkey={setup.classId === 'vector_dragoon' ? 'Hold E' : 'E'} name={setup.skill.name} hint={setup.skill.hint} wait={zone.skillWait()} total={skillTotal}
@@ -200,7 +201,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
         </div>
         </div>
         <div className={`${PANEL} pointer-events-auto h-[196px] w-[154px] shrink-0 p-3`}>
-          <Throttle speed={ship.speed} wanted={ship.targetSpeed} top={ship.shipClass.maxSpeed} autopilot={zone.autopilot} onSet={props.onThrottle} />
+          <Throttle speed={ship.speed} wanted={ship.targetSpeed} top={ship.shipClass.maxSpeed} autopilot={!!zone.course} onSet={props.onThrottle} />
         </div>
       </div>
 

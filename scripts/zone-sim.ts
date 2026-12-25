@@ -3,7 +3,7 @@
  *
  *   npx tsx scripts/zone-sim.ts [minutes] [ship] [runs]
  *
- * "lazy" only clicks on mobs and lets the ship fly itself. "awake" also uses its skills,
+ * "lazy" clicks its way to a mob, stops and turns to it. "awake" also uses its skills,
  * circles its target and leaves marked ground. Both start as a new player at level 1.
  */
 import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
@@ -97,16 +97,13 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
       }
     }
     if (style === 'lazy') {
-      // Clicks on a mob twice and lets the ship do the rest
-      if (!me.attacking && !zone.course) {
-        if (gap(target.position, ship.position) > 80) zone.flyTo(target.position.x, target.position.z);
-        else {
-          ship.targetId = target.id;
-          zone.attack(engine);
-        }
-      } else if (zone.course && gap(target.position, ship.position) < 60) {
+      // Clicks on the ground beside a mob, then stops and only turns
+      if (gap(target.position, ship.position) > setup.ranges * 0.7) zone.flyTo(target.position.x, target.position.z);
+      else {
+        zone.takeHelm();
+        steer(ship, target.position.x, target.position.z, 0);
         ship.targetId = target.id;
-        zone.attack(engine);
+        if (!me.attacking) zone.attack(engine);
       }
       if (classId === 'vector_dragoon' && hunters.length) shootPlasma(target, 0.6);
       continue;

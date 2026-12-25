@@ -166,29 +166,17 @@ export class HuntingZoneController {
 
   // ---------------------------------------------------------------- What the player can do
 
-  /** Starts attacking the target, or the nearest mob if there is none. */
+  /** Opens fire on the target, or on the nearest mob if there is none. Flying and turning stay with the player. */
   attack(engine: SpaceCombatEngine) {
     const { ship } = this.me;
     if (ship.isDestroyed) return;
     this.refreshTargets();
     if (!this.mobById(ship.targetId)) ship.targetId = engine.getSortedTargets(ship)[0]?.id ?? null;
-    const target = this.mobById(ship.targetId);
-    this.me.attacking = !!target;
-    this.eager = !!target;
-    this.course = null;
-    this.chasing = !!target && gap(target.position, ship.position) > this.me.setup.ranges - 3;
+    this.me.attacking = !!this.mobById(ship.targetId);
   }
 
   stopAttack() {
     this.me.attacking = false;
-    this.eager = false;
-    if (this.chasing) this.halt();
-  }
-
-  private halt() {
-    this.chasing = false;
-    this.me.ship.targetSpeed = 0;
-    this.me.ship.targetAngularVelocity = 0;
   }
 
   /** The Wisp's skill: hold to charge. */
@@ -205,61 +193,53 @@ export class HuntingZoneController {
     else if (!again) this.stopAttack();
   }
 
-  /** The spot that was clicked, until the ship is there. */
+  /** The spot that was clicked, until the ship is there. Only on such a flight does the ship turn by itself. */
   course: Spot | null = null;
-  private chasing = false;
-  /** The player started this fight. Otherwise the ship shoots back but stays where it is. */
-  private eager = false;
-  private helmAt = -9;
 
   flyTo(x: number, z: number) {
-    if (this.me.ship.isDestroyed) return;
-    this.chasing = false;
-    this.course = { x, z };
-  }
-
-  /** True while the ship flies itself to a target or to a place the player picked. */
-  get autopilot() {
-    return this.chasing || !!this.course;
+    if (!this.me.ship.isDestroyed) this.course = { x, z };
   }
 
   /** The player steers by hand. */
   takeHelm() {
-    this.chasing = false;
+    if (!this.course) return;
     this.course = null;
-    this.helmAt = this.time;
+    this.me.ship.targetAngularVelocity = 0; // or it keeps on with the turn it was making
   }
 
-  /** Flies for the player: to a clicked spot, or up to the target and then keeping the nose on it. */
-  private assist() {
-    const { ship, setup } = this.me;
-    const top = ship.shipClass.maxSpeed;
-    if (this.course) {
-      const left = gap(this.course, ship.position);
-      this.steer(ship, this.course, top * clamp(left / 30, 0.3, 1));
-      if (left < 8) {
-        this.course = null;
-        this.halt();
-      }
-      return;
+  private followCourse() {
+    if (!this.course) return;
+    const { ship } = this.me;
+    const left = gap(this.course, ship.position);
+    this.steer(ship, this.course, ship.shipClass.maxSpeed * clamp(left / 30, 0.3, 1));
+    if (left < 8) {
+      this.takeHelm();
+      ship.targetSpeed = 0;
     }
-    const target = this.me.attacking ? this.mobById(ship.targetId) : undefined;
-    if (!target) {
-      if (this.chasing) this.halt();
-      if (this.me.calm) this.eager = false;
-      return;
+  }
+
+  /** Why no gun reaches the target, for the display. */
+  aim: string | null = null;
+  private aimless = 0;
+
+  private checkAim(dt: number) {
+    const { ship, attacking, safe } = this.me;
+    const target = attacking ? this.mobById(ship.targetId) : undefined;
+    if (target?.mob!.mode === 'return') this.stopAttack(); // it gave up and cannot be hurt on its way home
+    const wrong = target && (safe ? 'Weapons are off at the outpost' : this.whyNoGun(ship, target));
+    this.aimless = wrong ? this.aimless + dt : 0;
+    this.aim = wrong && this.aimless > 0.4 ? wrong : null;
+  }
+
+  private whyNoGun(ship: ShipEntity, target: ShipEntity): string | null {
+    const guns = ship.weapons.filter((w) => !w.isTorpedo && !w.isHealHull && !w.isHealShield && gap(target.position, ship.position) <= w.range - 1);
+    if (!guns.length) return 'Too far away, fly closer';
+    const bears = (turn: number) => guns.some((w) => SpaceCombatEngine.isInFiringArc(ship.position, ship.rotation.y + turn, target.position, w.firingArc, w));
+    for (let turn = 0; turn < Math.PI; turn += 0.1) {
+      if (bears(turn)) return turn ? 'Turn left to aim' : null;
+      if (bears(-turn)) return 'Turn right to aim';
     }
-    if (target.mob!.mode === 'return') {
-      this.stopAttack(); // it gave up and cannot be hurt on its way home
-      return;
-    }
-    // Hands off while the player steers or flies past at speed
-    if (!this.chasing && (this.time - this.helmAt < 1 || Math.abs(ship.targetSpeed) > top * 0.25)) return;
-    const distance = gap(target.position, ship.position);
-    // Weapons are silent at the outpost, so it leaves the ring first
-    if ((distance > setup.ranges * 0.8 || this.me.safe) && this.eager) this.chasing = true;
-    if (distance < setup.ranges * 0.6 && this.chasing && !this.me.safe) this.halt();
-    this.steer(ship, target.position, this.chasing ? top : 0);
+    return null;
   }
 
   /** The skill on E for ships that do not charge plasma. */
@@ -649,7 +629,10 @@ export class HuntingZoneController {
     const charge = ship.plasmaCharge;
     if (charge) charge.chargeTime = Math.min(charge.chargeTime, charge.maxChargeTime);
 
-    if (pilot === this.me) this.assist();
+    if (pilot === this.me) {
+      this.followCourse();
+      this.checkAim(dt);
+    }
     if (pilot.captain) this.flyCaptain(dt, engine, pilot);
     else if (hunted && !this.mobById(ship.targetId) && !this.byId.has(ship.targetId ?? '')) this.nextTarget(pilot);
     this.fireAtWill(engine, pilot);

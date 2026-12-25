@@ -28,14 +28,16 @@ The computer-flown crew should win nearly every time in 5 to 7 minutes with the 
 `src/game/zone/` is Haven Reach, an open map for hunting common mobs; `?zone` in the address opens it directly. It has its own screen in `src/components/zone/` with ship select, controls and display. It runs on one computer: there is no server, and the other captains are flown by the game.
 
 - `zoneData.ts` holds every number: ships, mobs, camps, contracts, gear and `ZONE_TUNING`.
-- `HuntingZoneController.ts` holds the rules: mobs, captains, experience, loot, contracts and the flight assist. `view/` draws the map.
+- `HuntingZoneController.ts` holds the rules: mobs, captains, experience, loot and contracts. `view/` draws the map.
 - Progress is kept in the browser's local storage (`zoneProgress.ts`).
 
 The hunt should stay relaxed: common mobs, small packs, one announced attack at a time against a ship. After changing numbers or rules, check the pace:
 
     npx tsx scripts/zone-sim.ts 8 Wisp 1      # minutes, ship, runs; leave out the ship for all three
 
-Expect 3 to 12 seconds per kill, level 3 to 6 after 5 minutes and at most one lost ship. A "lazy" row that spends far less time fighting than the others means the flight assist got stuck.
+Expect 3 to 12 seconds per kill, level 3 to 6 after 5 minutes and at most one lost ship.
+
+The player's ship turns only when the player steers or has clicked a spot to fly to. Attacking never turns or moves it: `aim` tells the player why no gun reaches the target.
 
 ## Combat effects
 

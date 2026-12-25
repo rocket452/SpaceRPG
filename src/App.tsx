@@ -368,8 +368,9 @@ export default function App() {
 
       (player as any).driftDecoupled = isShift;
 
-      if (isLeft || isRight || isUp || isDown) {
+      if (player.waypoint && (isLeft || isRight || isUp || isDown)) {
         player.waypoint = null;
+        player.targetAngularVelocity = 0; // or it keeps on with the turn it was making
       }
 
       const turnRateRad = (player.shipClass.turnRate * Math.PI) / 180;
