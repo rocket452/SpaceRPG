@@ -5,6 +5,7 @@ import type { ShipEntity } from '../../../types';
 import type { MapView } from '../../mapView';
 import { createLane, createSector, lightZone } from '../../../fx/zones';
 import { HuntingZoneController, threatColor } from '../HuntingZoneController';
+import { POINTS } from '../parts';
 import type { MobCast, MobState } from '../zoneShips';
 import { ZoneLabels } from './ZoneLabels';
 import { ZoneScenery } from './ZoneScenery';
@@ -24,7 +25,7 @@ export class ZoneView implements MapView {
   private readonly marks = new Map<string, { mesh: THREE.Mesh; cast: MobCast }>();
   private readonly pods: THREE.InstancedMesh;
   private readonly ring: THREE.Mesh;
-  /** The open side behind a siege ship. */
+  /** Ground in front of an open side: a gap in the shields, or behind a siege ship. */
   private readonly behind: THREE.Mesh;
   private readonly lines = [0, 1].map(() => createLane(7, LINE, GOOD));
   private readonly lamp = new THREE.HemisphereLight(0x9fd6e6, 0x31506a, 1.5);
@@ -120,15 +121,22 @@ export class ZoneView implements MapView {
     model.rotation.x = -kick * 0.16;
   }
 
-  /** Shows where to be: the ground behind the siege ship that the player fights. Brighter while it cannot turn. */
+  /**
+   * Shows where to be: in front of a gap in the shields of the target, where the next hit knocks out a part, or else
+   * behind the siege ship that the player fights. Brighter while it cannot turn.
+   */
   private drawBehind(target: ShipEntity | undefined) {
     const mob = target?.mob;
     const me = this.zone.player.ship;
-    this.behind.visible = !!mob?.def.siege && !target!.isDestroyed && !me.isDestroyed && mob.mode === 'fight' && mob.prey === me.id;
+    const fighting = !!mob && !target!.isDestroyed && !me.isDestroyed && mob.mode === 'fight' && mob.prey === me.id;
+    const gap = fighting ? this.zone.gapOf(target!) : null;
+    this.behind.visible = fighting && (!!mob.def.siege || !!gap);
     if (!this.behind.visible) return;
+    const side = gap ?? 'back';
     this.behind.position.set(target!.position.x, -0.45, target!.position.z);
-    this.behind.rotation.set(-Math.PI / 2, target!.rotation.y, 0);
-    const there = SpaceCombatEngine.calculateShieldArcHit(target!.position, target!.rotation.y, me.position) === 'back';
+    this.behind.rotation.set(-Math.PI / 2, target!.rotation.y + POINTS[side] - Math.PI, 0);
+    const there = this.zone.sideTo(target!) === side;
+    if (gap) return lightZone(this.behind, 0xffb52e, there ? 0.12 : 0.26, there ? 0.35 : 0.5, false);
     const stuck = !!mob!.cast || mob!.vent > 0;
     // It is a signpost: once the ship is there, only its outline stays
     lightZone(this.behind, there ? 0x5ff0a8 : 0x4fc3d9, there ? 0.07 : stuck ? 0.32 : 0.14, there ? 0.22 : stuck ? 0.42 : 0.18, false);

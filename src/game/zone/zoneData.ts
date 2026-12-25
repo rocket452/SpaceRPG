@@ -1,5 +1,6 @@
 /** Haven Reach: the open hunting map. Numbers, places and names only, the rules are in HuntingZoneController.ts. */
 import type { ModelType, ShieldArcKey } from '../../types';
+import type { Part } from './parts';
 
 export type MobKind = 'ray' | 'skiff' | 'leader' | 'hauler' | 'mender' | 'jelly';
 export type AreaId = 'shoals' | 'yard' | 'ember' | 'works';
@@ -85,6 +86,10 @@ export interface MobDef {
   };
   /** Four shield sides of their own, instead of one shield all around. */
   sides?: Record<ShieldArcKey, number>;
+  /** What it cannot do while one of its parts is knocked out, see parts.ts. Without this it has none, like all creatures. */
+  parts?: Record<Part, string>;
+  /** The part that its announced attack knocks out of a ship when it gets through the shield. */
+  cripples?: Part;
   /** All damage is multiplied by this while it is open, or for a siege ship the damage from behind. */
   weak?: number;
   /** Fights as part of a pack, see packs.ts. `damage` is that of an attack run, a leader sends the others. */
@@ -111,7 +116,8 @@ export const MOBS: Record<MobKind, MobDef> = {
     name: 'Scrap Skiff', model: 'mob_skiff', hostile: true, creature: false,
     hull: 182, shield: 0, xp: 34, speed: 19, turn: 75, aggro: 36, distance: 25,
     sides: { front: 98, port: 98, starboard: 98, back: 0 }, weak: 2,
-    pack: { damage: 60 },
+    pack: { damage: 60 }, cripples: 'weapons',
+    parts: { engines: 'cannot ram you', weapons: 'cannot shoot', shields: 'has no shields and takes a third more damage' },
     attack: { damage: 12, cooldown: 3.2, range: 46, color: '#ffa24d', pulse: 2 },
     drop: 'Scrap Plating', tip: 'Rams you down a marked lane. Get out of it: after a miss it is burnt out for longer, without shields. Shoot.',
   },
@@ -119,7 +125,8 @@ export const MOBS: Record<MobKind, MobDef> = {
     name: 'Pack Leader', model: 'mob_leader', hostile: true, creature: false,
     hull: 252, shield: 0, xp: 70, speed: 17, turn: 60, aggro: 38, distance: 38,
     sides: { front: 98, port: 98, starboard: 98, back: 0 }, weak: 2,
-    pack: { damage: 75, leads: true },
+    pack: { damage: 75, leads: true }, cripples: 'weapons',
+    parts: { engines: 'cannot fly', weapons: 'cannot send its skiffs', shields: 'has no shields and takes a third more damage' },
     attack: { damage: 15, cooldown: 3.4, range: 50, color: '#ff6b4a' },
     pods: 2, chain: 30,
     drop: 'Pack Banner', tip: 'Sends its skiffs at you from both sides. Without it the pack falls apart.',
@@ -128,6 +135,8 @@ export const MOBS: Record<MobKind, MobDef> = {
     name: 'Slag Hauler', model: 'mob_hauler', hostile: true, creature: false,
     hull: 448, shield: 0, xp: 90, speed: 6, turn: 22, mass: 2600, aggro: 40, distance: 30,
     sides: { front: 301, port: 98, starboard: 98, back: 0 }, weak: 1.5,
+    cripples: 'engines',
+    parts: { engines: 'cannot turn to you', weapons: 'cannot fire, a charging shot blows up inside', shields: 'has no shields and takes a third more damage' },
     siege: { aim: 0.4, patience: 2.5, vent: 6, breaks: 0.22, backfire: 0.2, gun: 2.3 },
     attack: { damage: 20, cooldown: 3.4, range: 48, color: '#ff6b4a' },
     cast: { name: 'Slag Shot', shape: 'lane', damage: 110, time: 5.5, cooldown: 4, length: 64, width: 11, within: 50, color: '#ff7a2e' },
@@ -138,12 +147,14 @@ export const MOBS: Record<MobKind, MobDef> = {
     name: 'Mender Drone', model: 'mob_mender', hostile: true, creature: false,
     hull: 154, shield: 0, xp: 45, speed: 13, turn: 50, aggro: 0, distance: 27,
     sides: { front: 84, port: 84, starboard: 84, back: 84 }, weak: 2,
+    parts: { engines: 'cannot fly', weapons: 'cannot repair', shields: 'has no shields and takes a third more damage' },
     mend: { heal: 13, time: 10, rest: 3.5, reach: 66, across: 2.3, wide: 5, touch: 0.3, feeds: 0.5, spent: 7 },
     drop: 'Mender Circuit', tip: 'Repairs the others through a line. Fly through the line, and your shields get it instead.',
   },
   jelly: {
     name: 'Ember Bell', model: 'mob_jelly', hostile: true, creature: true,
     hull: 420, shield: 0, xp: 52, speed: 9.5, turn: 45, aggro: 34, distance: 27, weak: 2,
+    cripples: 'shields',
     swell: { chase: 5.5, burns: 0.45, spent: 7, sated: 1.5 },
     cast: { name: 'Swelling', shape: 'circle', damage: 115, time: 6.5, cooldown: 2.5, length: 17, width: 17, within: 38, color: '#ff5fa8' },
     drop: 'Ember Core', tip: 'Swells up, follows you and bursts. Fly on: the others trail behind you and get caught in it.',

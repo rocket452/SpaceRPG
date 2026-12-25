@@ -3,6 +3,7 @@ import { RisingLook, ScreenLabels } from '../../../fx/ScreenLabels';
 import type { ShieldArcKey, ShipEntity } from '../../../types';
 import { SpaceCombatEngine } from '../../spaceCombatEngine';
 import { FloatText, HuntingZoneController, threatColor } from '../HuntingZoneController';
+import { PART_NAMES, PART_TUNING, PARTS } from '../parts';
 
 const LOOKS: Record<FloatText['kind'], RisingLook> = {
   hit: { size: 15, color: '#ffffff', weight: 700, life: 0.9, spread: true },
@@ -73,6 +74,12 @@ export class ZoneLabels extends ScreenLabels<FloatText['kind']> {
     if (open > 0) {
       this.bar(at.x, y, 54, 4, Math.min(1, open / 6.5), '#5ff0a8');
       this.text('Open', at.x, y - 9, 12, '#8fffc0', 700);
+      y -= 22;
+    }
+    const down = ship.mob ? PARTS.filter((part) => ship.mob!.parts.down[part] > 0) : [];
+    if (down.length) {
+      this.bar(at.x, y, 54, 4, Math.max(...down.map((part) => ship.mob!.parts.down[part])) / PART_TUNING.down, '#ffc861');
+      this.text(`${down.map((part, i) => (i ? part : PART_NAMES[part])).join(', ')} down`, at.x, y - 9, 12, '#ffdf9a', 700);
       y -= 22;
     }
     if (bar) {

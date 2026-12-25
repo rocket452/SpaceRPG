@@ -2,6 +2,7 @@
  * One ship against a group, without graphics.
  *
  *   npx tsx scripts/group-sim.ts pack|bells|mender [fights] [Meridian|Wisp|Solace|all] [level] [others]
+ *   PART=weapons npx tsx ...     what crippling hits aim at: engines (usual), weapons, shields or none
  *
  * pack: a Pack Leader and `others` skiffs. bells: `others` Ember Bells and one more. mender: a Mender Drone and
  * `others` skiffs, 9 puts a Pack Leader with one skiff in front of it.
@@ -18,7 +19,7 @@ import { MobKind, ZONE_SHIPS } from '../src/game/zone/zoneData';
 import { newProgress } from '../src/game/zone/zoneProgress';
 import { buildMob, setMobLevel } from '../src/game/zone/zoneShips';
 import type { ShipEntity } from '../src/types';
-import { trigger } from './trigger';
+import { aimAtPart, countKnocks, knocks, trigger } from './trigger';
 
 (globalThis as any).window ??= {}; // the sound manager looks for an audio context
 
@@ -40,6 +41,7 @@ function open(kind: Kind, classId: string, level: number, others: number) {
   const zone = new HuntingZoneController({ ...newProgress(classId), level });
   (zone as any).gainXp = () => {}; // a new level repairs the ship, which would hide the damage
   const engine = zone.createEngine();
+  aimAtPart(zone);
   const wanted: MobKind[] = kind === 'bells' ? Array(others + 1).fill('jelly')
     : kind === 'pack' ? ['leader', ...Array(others).fill('skiff')]
     : others === 9 ? ['leader', 'skiff', 'mender'] : [...Array(others).fill('skiff'), 'mender'];
@@ -91,6 +93,7 @@ function open(kind: Kind, classId: string, level: number, others: number) {
       zone.floats.forEach((f) => {
         if (/caught in the burst|Line cut/i.test(f.text) || (kind === 'pack' && f.text === 'Missed')) paid += /^\d/.test(f.text) ? Number(f.text[0]) : 1;
       });
+      countKnocks(zone);
       zone.floats.length = 0;
       zone.loot.length = 0;
       const alive = pack.filter((m) => !m.isDestroyed);
@@ -210,7 +213,9 @@ const others = Number(process.argv[6] ?? (kind === 'pack' ? 2 : 1));
 const mean = (list: number[]) => list.reduce((s, v) => s + v, 0) / Math.max(1, list.length);
 for (const setup of ZONE_SHIPS.filter((s) => only === 'all' || s.title.toLowerCase() === only)) {
   for (const style of ['careless', 'mover', 'smart'] as Style[]) {
+    Object.assign(knocks, { done: 0, taken: 0 });
     const all = Array.from({ length: fights }, () => open(kind, setup.classId, level, others).fight(style));
+    const { done, taken } = knocks;
     const rows = Array.from({ length: Math.ceil(fights / 4) }, () => {
       const run = open(kind, setup.classId, level, others);
       let n = 0;
@@ -222,7 +227,7 @@ for (const setup of ZONE_SHIPS.filter((s) => only === 'all' || s.title.toLowerCa
     console.log(
       `${setup.title.padEnd(9)}${style.padEnd(9)} won ${all.filter((f) => f.won).length}/${fights}  time ${mean(times).toFixed(0)} s` +
       ` (${times[Math.floor(times.length * 0.1)]?.toFixed(0)}-${times[Math.floor(times.length * 0.9)]?.toFixed(0)})  health left ${Math.round(100 * mean(all.map((f) => f.left)))}%` +
-      `  hit ${mean(all.map((f) => f.hits)).toFixed(1)}  ${kind === 'mender' ? 'lines' : 'attacks'} ${mean(all.map((f) => f.attacks)).toFixed(1)}  paid off ${mean(all.map((f) => f.paid)).toFixed(1)}  in a row ${mean(rows).toFixed(1)}` + (!pincers.length ? '' :
+      `  hit ${mean(all.map((f) => f.hits)).toFixed(1)}  ${kind === 'mender' ? 'lines' : 'attacks'} ${mean(all.map((f) => f.attacks)).toFixed(1)}  paid off ${mean(all.map((f) => f.paid)).toFixed(1)}  parts out ${(done / fights).toFixed(1)}, own ${(taken / fights).toFixed(1)}  in a row ${mean(rows).toFixed(1)}` + (!pincers.length ? '' :
       `  double runs ${pincers.length}, from opposite sides ${Math.round(100 * mean(pincers.map((d) => +(d > 110))))}%`)
     );
   }

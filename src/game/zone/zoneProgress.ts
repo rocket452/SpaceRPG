@@ -21,6 +21,8 @@ export interface ZoneProgress {
   kills: number;
   /** Kinds met and areas visited, for first-time hints. */
   met: MobKind[];
+  /** Knows what a broken side is good for, see parts.ts. */
+  taughtParts?: boolean;
   visited: AreaId[];
 }
 

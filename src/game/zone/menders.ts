@@ -8,6 +8,7 @@ import type { BeamEffect, ShipEntity } from '../../types';
 import { DirectionalShieldSystem } from '../DirectionalShieldSystem';
 import type { SpaceCombatEngine } from '../spaceCombatEngine';
 import type { HuntingZoneController, Pilot } from './HuntingZoneController';
+import { isDown } from './parts';
 import { burnOut, drifting } from './zoneShips';
 
 const COLOR = '#ffd166';
@@ -83,7 +84,7 @@ export function flyMender(zone: HuntingZoneController, dt: number, engine: Space
   zone.keepApart(dt, ship, mob);
   mob.castIn -= dt;
   const there = Math.abs(off) < 0.45 && gap(at, ship.position) < def.distance * 1.5;
-  if (mob.castIn > (there ? 0 : -5) || friend.mob!.run || friend.hull > friend.maxHull * 0.97 || gap(friend.position, ship.position) > mend.reach) return;
+  if (isDown(ship, 'weapons') || mob.castIn > (there ? 0 : -5) || friend.mob!.run || friend.hull > friend.maxHull * 0.97 || gap(friend.position, ship.position) > mend.reach) return;
   const beam: BeamEffect = {
     id: `mender_line_${ship.id}_${zone.time.toFixed(2)}`, shooterId: ship.id, targetId: friend.id, sourcePos: { ...ship.position },
     targetPos: { ...friend.position }, color: COLOR, thickness: 1.1, duration: 0.4, maxDuration: 0.4, style: 'repair',
@@ -92,7 +93,7 @@ export function flyMender(zone: HuntingZoneController, dt: number, engine: Space
   mob.link = { to: friend, left: mend.time, touched: new Map(), beam };
 }
 
-function unlink(ship: ShipEntity, rest: number) {
+export function unlink(ship: ShipEntity, rest: number) {
   ship.mob!.link = null;
   ship.mob!.castIn = rest;
 }
@@ -100,7 +101,7 @@ function unlink(ship: ShipEntity, rest: number) {
 /** First the hull, then what is left of its shields. */
 function repair(ship: ShipEntity, amount: number) {
   if (ship.hull < ship.maxHull) ship.hull = Math.min(ship.maxHull, ship.hull + amount);
-  else if (ship.mob!.vent <= 0) DirectionalShieldSystem.restoreShields(ship, amount);
+  else if (ship.mob!.vent <= 0 && !isDown(ship, 'shields')) DirectionalShieldSystem.restoreShields(ship, amount);
 }
 
 /** Somebody flew through the line. */

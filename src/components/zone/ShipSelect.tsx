@@ -25,6 +25,7 @@ const KEYS: [string, string][] = [
   ['1 2 3', 'fire one gun'],
   ['E', 'ship skill'],
   ['Q', 'special'],
+  ['T', 'choose the part to knock out'],
   ['Arrow keys', 'recharge that shield side'],
   ['M', 'map'],
   ['P', 'pause'],

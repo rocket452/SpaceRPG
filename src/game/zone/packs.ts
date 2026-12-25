@@ -11,6 +11,7 @@ import { ShipFlightController } from '../ShipFlightController';
 import { ShipModelBuilder } from '../shipModelBuilder';
 import type { SpaceCombatEngine } from '../spaceCombatEngine';
 import type { HuntingZoneController, Pilot } from './HuntingZoneController';
+import { isDown, POINTS } from './parts';
 import { burnOut, drifting } from './zoneShips';
 
 export const PACK_TUNING = {
@@ -45,8 +46,6 @@ const T = PACK_TUNING;
 const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 const clamp = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
 const bearing = (from: { x: number; z: number }, to: { x: number; z: number }) => Math.atan2(to.x - from.x, to.z - from.z);
-/** Where a side of a ship points, seen from its nose. +X is on the left. */
-const POINTS: Record<ShieldArcKey, number> = { front: 0, port: Math.PI / 2, back: Math.PI, starboard: -Math.PI / 2 };
 
 /** Between the middles of the two ships when a run strikes: the hull of the runner touches the shield that the player sees. */
 export const contact = (runner: ShipEntity, struck: ShipEntity) =>
@@ -72,7 +71,7 @@ export class Pack {
     }
     this.base += T.drift * dt;
     if (members.some((m) => m.mob!.cast || m.mob!.run)) return;
-    this.runners = this.runners.filter((m) => members.includes(m));
+    this.runners = this.runners.filter((m) => members.includes(m) && !isDown(m, 'engines'));
     if (this.runners.length) {
       this.gathering += dt;
       const ready = this.off(this.runners[0]) < 0.4 && this.areOpposite();
@@ -96,15 +95,16 @@ export class Pack {
   /** Who goes next: those who have waited longest, and the leader itself only when nobody else is left. */
   private choose() {
     const { leader } = this;
-    const able = this.flying.filter((m) => m.mob!.vent <= 0 && m.mob!.prey && (m !== leader || this.flying.length === 1));
+    const able = this.flying.filter((m) => m.mob!.vent <= 0 && !isDown(m, 'engines') && m.mob!.prey && (m !== leader || this.flying.length === 1));
     if (!able.length) return;
     able.sort((a, b) => a.mob!.ran - b.mob!.ran);
-    this.runners = able.slice(0, leader && leader !== able[0] ? 2 : 1);
+    const led = !!leader && !isDown(leader, 'weapons');
+    this.runners = able.slice(0, led && leader !== able[0] ? 2 : 1);
     this.gathering = 0;
     const prey = this.preyOf(this.runners[0]);
     if (!prey) return;
     // The leader looks for the weakest shield, skiffs on their own just go
-    if (!leader) return;
+    if (!led) return;
     const { shields, rotation } = prey.ship;
     const [weakest] = (Object.keys(POINTS) as ShieldArcKey[]).sort((a, b) => shields[a].current / (shields[a].max || 1) - shields[b].current / (shields[b].max || 1));
     if (shields[weakest].current < shields[weakest].max * 0.95) this.base = rotation.y + POINTS[weakest];
@@ -153,7 +153,7 @@ export class Pack {
   }
 
   /** Its speed goes with it, or it would drift on for a hundred metres. */
-  private stopRun(ship: ShipEntity) {
+  stopRun(ship: ShipEntity) {
     const { linearVelocity } = ShipFlightController.getFlightState(ship);
     ship.mob!.run = null;
     ship.shipClass.maxSpeed = ship.mob!.def.speed;
@@ -216,11 +216,9 @@ export class Pack {
       && Math.hypot(pilot.ship.position.x - ship.position.x, pilot.ship.position.z - ship.position.z) <= contact(ship, pilot.ship));
     if (!hit && run.left > 0) return;
     if (hit) {
-      const damage = mob.def.pack!.damage * power;
-      engine.applyDamage(ship, hit.ship, damage, 'mob_blast');
+      this.zone.smash(engine, ship, hit, mob.def.pack!.damage * power);
       const at = { x: (ship.position.x * 2 + hit.ship.position.x) / 3, y: 0, z: (ship.position.z * 2 + hit.ship.position.z) / 3 };
       engine.emitEffect({ kind: 'sparks', position: at, color: T.run.color, count: 18, surface: 'energy' });
-      if (hit === this.zone.player) this.zone.say(hit.ship.position, `-${Math.round(damage)}`, 'hurt');
     }
     this.stopRun(ship);
     burnOut(ship, hit ? T.spent.hit : T.spent.miss);

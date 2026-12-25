@@ -14,8 +14,9 @@ import {
 } from './zoneData';
 import { contractDef, contractXp, GearPiece, refillContracts, ZoneProgress } from './zoneProgress';
 import { burstBell, flyBell } from './bells';
-import { flyMender } from './menders';
+import { flyMender, unlink } from './menders';
 import { contact, Pack } from './packs';
+import { isDown, isGap, knockOut, nearestGap, Part, PARTS, PART_NAMES, PART_TUNING, runParts, wholeParts } from './parts';
 import { Trial, TRIAL, trialCamp } from './trial';
 import { buildMob, classOf, buildPilotShip, damageAt, defenceAt, MobState, setMobLevel, strengthen } from './zoneShips';
 
@@ -37,6 +38,10 @@ export interface Pilot {
   gone: number;
   /** The drive for long courses: how long it has wound up, and how fast it goes. */
   jump: { wound: number; running: boolean; pace: number };
+  /** The part that a shot through a gap knocks out. Captains leave that to the player. */
+  part?: Part;
+  /** Seconds that parts of this ship are still knocked out. */
+  hurt: Record<Part, number>;
   captain?: { camps: string[]; camp: Camp | null; rest: number; retreat: boolean; side: 1 | -1 };
 }
 
@@ -104,7 +109,7 @@ const SMALL_TALK = [
   'Bells trail after you in a heap. Then one of them bursts.',
 ];
 
-const SIDE_NAMES = { front: 'front', port: 'left', starboard: 'right', back: 'back' };
+export const SIDE_NAMES = { front: 'front', port: 'left', starboard: 'right', back: 'back' };
 
 /** How a mob's name is coloured for somebody of a level. */
 export function threatColor(mobLevel: number, level: number): string {
@@ -127,6 +132,8 @@ export class HuntingZoneController {
   banner: Banner | null = null;
   /** Advice about a mob the player meets for the first time. */
   hint: { title: string; text: string; until: number } | null = null;
+  /** Tips that wait until this one was read. */
+  private tips: { title: string; text: string; time: number }[] = [];
   chain = { count: 0, left: 0, total: 1 };
   area: Area | null = null;
   time = 0;
@@ -151,6 +158,7 @@ export class HuntingZoneController {
     this.camps = trial ? [trialCamp(trial)] : CAMPS;
     const setup = zoneShipFor(progress.classId);
     this.me = this.addPilot(buildPilotShip('player_ship', 'You', setup, true), setup, progress.level);
+    this.me.part = 'engines';
     if (trial) this.place(this.me.ship, 0, -TRIAL.start, 0);
     else this.place(this.me.ship, 0, 46, 0.25);
     (trial ? [] : CAPTAINS).forEach((c, i) => {
@@ -193,9 +201,27 @@ export class HuntingZoneController {
     return aimGuns(ship, (weapon) => (safe ? undefined : this.markFor(this.me, weapon, foes, true)), (mark) => this.isOpen(mark));
   }
 
-  /** A hit from here does extra damage: burnt-out engines, or the open back of a siege ship. */
+  /** The part that the next shot through a gap knocks out: this one, or the next in line. */
+  pickPart(part?: Part) {
+    this.me.part = part ?? PARTS[(PARTS.indexOf(this.me.part!) + 1) % PARTS.length];
+    if (!this.mobById(this.me.ship.targetId)?.mob!.def.parts) this.say(this.me.ship.position, `Aiming at ${this.me.part}`, 'note');
+  }
+
+  /** Where the player is, seen from the bow of another ship: the side that a shot from here would hit. */
+  sideTo(ship: ShipEntity): ShieldArcKey {
+    return SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, this.me.ship.position);
+  }
+
+  /** The closest gap in the shields of an enemy through which the player could knock out a part. */
+  gapOf(ship: ShipEntity): ShieldArcKey | null {
+    const { x, z } = this.me.ship.position;
+    return nearestGap(ship, Math.atan2(x - ship.position.x, z - ship.position.z) - ship.rotation.y);
+  }
+
+  /** A hit from here does more than usual: it knocks out a part, or finds burnt-out engines or the open back of a siege ship. */
   private isOpen(ship: ShipEntity): boolean {
     const { def, vent } = ship.mob!;
+    if (isGap(ship, this.sideTo(ship), this.time)) return true;
     if (!def.weak) return false;
     return def.siege ? SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, this.me.ship.position) === 'back' : vent > 0;
   }
@@ -390,16 +416,18 @@ export class HuntingZoneController {
     // Big numbers are luck, except where they can be earned
     const weak = (siege ? arc === 'back' : mob.vent > 0) ? mob.def.weak : undefined;
     const crit = !!weak || (!sides && weapon !== 'splash' && Math.random() < 0.08);
-    let amount = raw * pilot.damage * roll(0.92, 1.08) * (weak ?? (crit ? 1.6 : 1)) * (plasma ? PLASMA : 1);
+    let amount = raw * pilot.damage * roll(0.92, 1.08) * (weak ?? (crit ? 1.6 : 1)) * (plasma ? PLASMA : 1) * (isDown(ship, 'shields') ? PART_TUNING.bare : 1);
     if (plasma && sides) amount *= ship.shields[arc].current > 0 ? PLASMA_ON.shield : PLASMA_ON.hull;
     const dealt = Math.round(amount);
     pilot.lastHit = mob.hurtAt = this.time;
 
     const shield = sides ? ship.shields[arc].current : this.shieldOf(ship);
+    const through = isGap(ship, arc, this.time);
     if (shield > 0) {
       const left = Math.max(0, shield - amount);
       amount = Math.max(0, amount - shield);
       if (sides) ship.shields[arc].current = left;
+      if (sides && !left) this.broken(engine, ship, arc);
       else Object.values(ship.shields).forEach((a) => (a.current = left / 4));
       engine.shieldImpacts.push({
         id: `shield_impact_${++this.serial}`, shipId: ship.id, position: impact, arc, intensity: 1, duration, beamId,
@@ -416,6 +444,8 @@ export class HuntingZoneController {
     }
 
     this.provoke(ship, pilot, dealt);
+    // Only aimed shots find a part, not mines, bursts and beams that jump over
+    if (through && pilot.part && amount > 0 && ship.hull > 0 && !!shooter.shipClass && weapon !== 'splash' && weapon !== 'chain') this.cripple(engine, ship, arc, pilot);
     if (siege && mob.cast) {
       if (arc !== 'front') mob.cast.hurt += amount;
       if (mob.cast.hurt >= ship.maxHull * siege.breaks) this.backfire(engine, ship, pilot);
@@ -432,6 +462,67 @@ export class HuntingZoneController {
     }
     if (pilot.setup.classId === 'sanctuary_support' && weapon !== 'chain' && !plasma) this.drain(engine, pilot, ship, raw, dealt);
     if (ship.hull <= 0 && !ship.isDestroyed) this.killMob(engine, ship);
+  }
+
+  /** A side of an enemy lost its shield. */
+  private broken(engine: SpaceCombatEngine, ship: ShipEntity, side: ShieldArcKey) {
+    const { parts, def } = ship.mob!;
+    parts.broke[side] = this.time;
+    if (!def.parts || parts.used[side] || this.me.ship.targetId !== ship.id) return;
+    engine.emitEffect({ kind: 'sparks', position: { ...ship.position }, color: '#8fd8ff', count: 16, surface: 'energy' });
+    soundManager.playFaceBreak();
+    this.say({ ...ship.position, y: 3 }, `${SIDE_NAMES[side]} side open`.replace(/^./, (c) => c.toUpperCase()), 'crit', '#ffc861');
+    if (this.progress.taughtParts) return;
+    this.progress.taughtParts = true;
+    // This one is about right now, the one before it comes back afterwards
+    if (this.hint) this.tips.unshift({ ...this.hint, time: Math.max(5, this.hint.until - this.time) });
+    this.hint = null;
+    this.tips.unshift({ title: 'You broke a side', text: 'Your next hit there knocks out the part you picked. T picks another.', time: 9 });
+  }
+
+  /** A shot went through a gap and knocks out what the pilot aimed at. */
+  private cripple(engine: SpaceCombatEngine, ship: ShipEntity, side: ShieldArcKey, pilot: Pilot) {
+    const mob = ship.mob!;
+    const part = pilot.part!;
+    knockOut(ship, side, part);
+    engine.emitEffect({ kind: 'bloom', position: { ...ship.position, y: 1.2 }, color: '#ffc861', size: 4 });
+    engine.emitEffect({ kind: 'sparks', position: { ...ship.position }, color: '#ffc861', count: 26, surface: 'hull' });
+    if (part === 'engines' && mob.run) this.packOf(mob.camp).stopRun(ship);
+    if (part === 'engines' && mob.def.pack) mob.cast = null; // nobody rams without engines
+    if (part === 'weapons' && mob.link) unlink(ship, mob.def.mend!.rest);
+    if (pilot === this.me) {
+      soundManager.playInterrupted();
+      // The name plates of the others show it as well
+      if (this.me.ship.targetId === ship.id) this.say({ ...ship.position, y: 5 }, `${PART_NAMES[part]} down!`, 'crit', '#ffc861');
+    }
+    if (part === 'weapons' && mob.def.siege && mob.cast) this.backfire(engine, ship, pilot);
+  }
+
+  /** An announced attack got through the shield of a ship of the players and knocks out a part. */
+  private crippled(p: Pilot, from: ShipEntity) {
+    const part = from.mob!.def.cripples;
+    if (!part || p.ship.isDestroyed) return;
+    p.hurt[part] = PART_TUNING.ours.time;
+    p.ship.subsystems[part] = PART_TUNING.ours[part];
+    if (p !== this.me) return;
+    soundManager.playBreach();
+    this.say({ ...p.ship.position, y: 5 }, `${PART_NAMES[part]} hit!`, 'hurt');
+  }
+
+  /** The big hits on ships of the players: runs, shots and bursts that were announced. */
+  smash(engine: SpaceCombatEngine, from: ShipEntity, p: Pilot, damage: number) {
+    const side = SpaceCombatEngine.calculateShieldArcHit(p.ship.position, p.ship.rotation.y, from.position);
+    engine.applyDamage(from, p.ship, damage, 'mob_blast');
+    if (p === this.me) this.say(p.ship.position, `-${Math.round(damage)}`, 'hurt');
+    if (p.ship.shields[side].current <= 0) this.crippled(p, from);
+  }
+
+  private repairParts(p: Pilot, dt: number) {
+    PARTS.forEach((part) => {
+      if (p.hurt[part] <= 0) return;
+      p.hurt[part] = Math.max(0, p.hurt[part] - dt);
+      if (p.hurt[part] === 0) p.ship.subsystems[part] = 100;
+    });
   }
 
   /** A siege ship lost too much hull while it charged: the shot goes off inside it. */
@@ -657,6 +748,11 @@ export class HuntingZoneController {
     if (this.chain.left === 0) this.chain.count = 0;
     if (this.banner && this.time > this.banner.until) this.banner = null;
     if (this.hint && this.time > this.hint.until) this.hint = null;
+    if (!this.hint && this.tips.length) {
+      const { title, text, time } = this.tips.shift()!;
+      this.hint = { title, text, until: this.time + time };
+      this.revision++;
+    }
 
     // Mines are made for raid bosses, here one clears a pack
     engine.ordnances.forEach((mine) => {
@@ -728,6 +824,7 @@ export class HuntingZoneController {
 
   private updatePilot(dt: number, engine: SpaceCombatEngine, pilot: Pilot) {
     const { ship } = pilot;
+    this.repairParts(pilot, pilot.safe || ship.isDestroyed ? 99 : dt);
     if (ship.isDestroyed) {
       if (pilot.gone === 0 && pilot === this.me && !this.trial) this.tell('system', 'Your ship was lost. The outpost is towing you back.', '#ff8d7a');
       pilot.gone += dt;
@@ -834,6 +931,8 @@ export class HuntingZoneController {
     mob.age += dt;
     mob.timer -= dt;
 
+    runParts(ship, dt);
+
     if (mob.mode === 'dead') {
       if (mob.timer > 0) return;
       // Nobody should see one appear on top of them
@@ -879,7 +978,7 @@ export class HuntingZoneController {
       .filter((p) => mob.threat.has(p.ship.id) && !p.ship.isDestroyed && !p.safe && gap(p.ship.position, ship.position) < T.sight)
       .sort((a, b) => mob.threat.get(b.ship.id)! - mob.threat.get(a.ship.id)!)[0];
     if (!prey || gap(ship.position, mob.home) > (this.trial ? 9 : 1) * T.leash * (this.time - mob.hurtAt < T.grudge.time ? T.grudge.reach : 1)) {
-      Object.assign(mob, { mode: 'return', prey: null, cast: null, run: null, link: null, vent: 0 });
+      Object.assign(mob, { mode: 'return', prey: null, cast: null, run: null, link: null, vent: 0, parts: wholeParts() });
       mob.threat.clear();
       this.pilots.forEach((p) => {
         if (p.ship.targetId === ship.id) this.nextTarget(p);
@@ -891,6 +990,14 @@ export class HuntingZoneController {
     const distance = gap(prey.ship.position, ship.position);
     const power = 1 + T.mob.damage * (mob.level - 1);
 
+    this.act(dt, engine, ship, prey, power, distance);
+    if (isDown(ship, 'engines')) ship.targetSpeed = ship.targetAngularVelocity = 0;
+  }
+
+  /** What each kind does in a fight. */
+  private act(dt: number, engine: SpaceCombatEngine, ship: ShipEntity, prey: Pilot, power: number, distance: number) {
+    const mob = ship.mob!;
+    const { def } = mob;
     if (def.siege) return this.siege(dt, engine, ship, mob, prey, power);
     if (def.pack) return this.packOf(mob.camp).fly(dt, engine, ship, prey, power);
     if (def.swell) return flyBell(this, dt, engine, ship, prey, power);
@@ -954,8 +1061,8 @@ export class HuntingZoneController {
       return;
     }
     // Somebody who stays behind it makes it lose its patience, and it charges at nothing
-    const lined = Math.abs(off) < aim;
-    if (distance <= def.cast!.within && mob.castIn <= (lined ? 0 : -patience)) {
+    const lined = Math.abs(off) < (isDown(ship, 'engines') ? 0.08 : aim);
+    if (!isDown(ship, 'weapons') && distance <= def.cast!.within && mob.castIn <= (lined ? 0 : -patience)) {
       this.beginCharge(ship, mob, lined ? off : 0, def.cast!.time);
       if (prey === this.me) soundManager.playCastWarning(lined);
       return;
@@ -1023,6 +1130,7 @@ export class HuntingZoneController {
   }
 
   shoot(engine: SpaceCombatEngine, from: ShipEntity, to: ShipEntity, damage: number, color: string, pulses: number) {
+    if (isDown(from, 'weapons')) return;
     for (let i = 0; i < pulses; i++) {
       engine.projectiles.push({
         id: `mob_shot_${++this.serial}`, ownerId: from.id, targetId: to.id, weaponType: 'mob_pulse' as never,
@@ -1052,8 +1160,7 @@ export class HuntingZoneController {
       const inside = cast.shape === 'circle' ? Math.hypot(dx, dz) < cast.length + 1 : ahead > 0 && ahead < cast.length && aside < cast.width / 2 + 1.5;
       if (inside) {
         hit = true;
-        engine.applyDamage(ship, p.ship, damage, 'mob_blast');
-        if (p === this.me) this.say(p.ship.position, `-${Math.round(damage)}`, 'hurt');
+        this.smash(engine, ship, p, damage);
       } else if (p === this.me && Math.hypot(dx, dz) < cast.length + 14) {
         this.say(p.ship.position, 'Dodged', 'note', '#8fe9ff');
       }
@@ -1241,7 +1348,8 @@ export class HuntingZoneController {
     const runs = this.incoming();
     if (runs.length) {
       const sides = [...new Set(runs.map((r) => SIDE_NAMES[r.side]))].join(' and ');
-      return { good: false, text: `${runs.length > 1 ? 'Pincer' : 'Attack run'}: ${sides} in ${Math.max(0, runs[0].left).toFixed(1)} s` };
+      const bare = runs.some((r) => ship.shields[r.side].current <= 0);
+      return { good: false, text: `${runs.length > 1 ? 'Pincer' : 'Attack run'}: ${sides} in ${Math.max(0, runs[0].left).toFixed(1)} s${bare ? ', no shield there' : ''}` };
     }
     const after = this.mobs.filter((m) => m.mob!.prey === ship.id && !m.isDestroyed);
     const bell = after.find((m) => m.mob!.def.swell && m.mob!.cast);
@@ -1268,6 +1376,12 @@ export class HuntingZoneController {
   advice(ship: ShipEntity): { text: string; good: boolean } | null {
     const mob = ship.mob;
     if (!mob || mob.mode !== 'fight') return null;
+    const gapSide = this.gapOf(ship);
+    if (gapSide && gapSide === this.sideTo(ship)) return { good: true, text: `Open side: your next hit knocks out its ${this.me.part}` };
+    const down = PARTS.filter((part) => isDown(ship, part));
+    // Behind a siege ship or next to a burnt-out one there is something better to say
+    if (down.length && !mob.cast && !mob.run) return { good: true, text: down.map((part) => `${PART_NAMES[part]} down: it ${mob.def.parts![part]}`)[0] };
+    if (gapSide && !mob.cast && !mob.run && !mob.def.siege) return { good: false, text: `Its ${SIDE_NAMES[gapSide]} side is open, get around to it` };
     if (mob.def.pack) {
       if (mob.vent > 0) return { good: true, text: 'Burnt out, no shields: shoot it now' };
       if (mob.cast || mob.run) return { good: false, text: 'It is about to ram you' };
@@ -1323,13 +1437,12 @@ export class HuntingZoneController {
   private meet(kind: MobKind) {
     if (this.progress.met.includes(kind)) return;
     this.progress.met.push(kind);
-    this.hint = { title: MOBS[kind].name, text: MOBS[kind].tip, until: this.time + 9 };
-    this.revision++;
+    this.tips.push({ title: MOBS[kind].name, text: MOBS[kind].tip, time: 9 });
   }
 
   private addPilot(ship: ShipEntity, setup: ZoneShip, level: number): Pilot {
     const pilot: Pilot = {
-      ship, setup, level, damage: damageAt(level), speed: classOf(setup).maxSpeed, attacking: false, lastHit: -99, calm: true, safe: false, gone: 0, jump: { wound: 0, running: false, pace: 0 },
+      ship, setup, level, damage: damageAt(level), speed: classOf(setup).maxSpeed, attacking: false, lastHit: -99, calm: true, safe: false, gone: 0, hurt: { engines: 0, weapons: 0, shields: 0 }, jump: { wound: 0, running: false, pace: 0 },
     };
     this.pilots.push(pilot);
     this.byId.set(ship.id, pilot);

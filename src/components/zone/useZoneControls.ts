@@ -86,6 +86,7 @@ export function useZoneControls(hunt: Hunt | null, busy: boolean, extras: Extras
       if (button === PAD.a || button === PAD.rt) fire();
       else if (button === PAD.x) skillDown();
       else if (button === PAD.y) special();
+      else if (button === PAD.b) zone.pickPart();
       else if (button === PAD.lb || button === PAD.rb) {
         zone.cycle(engine);
       } else more.current.buttons?.[button]?.();
@@ -102,7 +103,7 @@ export function useZoneControls(hunt: Hunt | null, busy: boolean, extras: Extras
     const press = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const first = !keys.current.has(e.code);
-      const known = e.code in SIDE_KEYS || e.code in GUN_KEYS || ['Space', 'Tab', 'KeyH', 'KeyE', 'KeyQ', 'Escape'].includes(e.code) || e.code in more.current.keys;
+      const known = e.code in SIDE_KEYS || e.code in GUN_KEYS || ['Space', 'Tab', 'KeyH', 'KeyE', 'KeyQ', 'KeyT', 'Escape'].includes(e.code) || e.code in more.current.keys;
       if (!known) return;
       e.preventDefault();
       keys.current.add(e.code);
@@ -113,6 +114,7 @@ export function useZoneControls(hunt: Hunt | null, busy: boolean, extras: Extras
         case 'Space': fire(); break;
         case 'KeyE': skillDown(); break;
         case 'KeyQ': special(); break;
+        case 'KeyT': zone.pickPart(); break;
         case 'Tab': case 'KeyH':
           zone.cycle(engine);
           break;

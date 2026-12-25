@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { Crosshair, Map as MapIcon, Rocket, Volume2, VolumeX, X } from 'lucide-react';
+import { Crosshair, Gauge, Map as MapIcon, Rocket, Shield, Volume2, VolumeX, X } from 'lucide-react';
 import { setCourse } from '../../game/helm';
 import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
+import type { ShipEntity } from '../../types';
 import { HuntingZoneController, threatColor } from '../../game/zone/HuntingZoneController';
 import { AREAS, GEAR, GearSlot, MOBS, RARITY, xpToNext, ZONE_TUNING } from '../../game/zone/zoneData';
 import { contractDef, contractXp } from '../../game/zone/zoneProgress';
+import { Part, PART_NAMES, PART_TUNING, PARTS } from '../../game/zone/parts';
 import { Bar, FireSlot, GunKeys, PANEL, percent, Slot } from '../hudParts';
 import { ShieldArcs, shieldColor } from '../ShieldArcs';
 import { FlightPanel } from '../FlightPanel';
@@ -27,9 +29,37 @@ interface ZoneHudProps {
   onSpecial: () => void;
 }
 
+const PART_ICONS: Record<Part, typeof Gauge> = { engines: Gauge, weapons: Crosshair, shields: Shield };
+
+/** What it means for the own ship that a part is knocked out. */
+const HURT: Record<Part, string> = { engines: 'Engines hit: slow', weapons: 'Weapons hit: slow reload', shields: 'Shields hit: no recharge' };
+
+/** The parts of the target: which one the next shot through a gap knocks out, and which ones are down. */
+const PartPicker: React.FC<{ zone: HuntingZoneController; mob: ShipEntity }> = ({ zone, mob }) => {
+  const { def, parts } = mob.mob!;
+  return (
+    <div className="pointer-events-auto mt-2.5 flex items-center gap-1.5">
+      {PARTS.map((part) => {
+        const Icon = PART_ICONS[part];
+        const left = parts.down[part];
+        const chosen = zone.player.part === part;
+        return (
+          <button key={part} onPointerDown={() => zone.pickPart(part)} aria-pressed={chosen} title={`Knock out its ${part}: it ${def.parts![part]} for ${PART_TUNING.down} s (T)`}
+            className={`relative flex h-7 flex-1 items-center justify-center gap-1 overflow-hidden rounded-md border text-xs font-semibold ${chosen ? 'border-amber-300 bg-[#4a3a12] text-amber-100' : 'border-slate-600 bg-black/40 text-slate-300 hover:border-slate-400'}`}>
+            {left > 0 && <span className="absolute inset-y-0 left-0 bg-emerald-600/60" style={{ width: percent(left, PART_TUNING.down) }} />}
+            <Icon size={13} className="relative shrink-0" />
+            <span className="relative whitespace-nowrap tabular-nums">{left > 0 ? `Down ${Math.ceil(left)}` : PART_NAMES[part]}</span>
+          </button>
+        );
+      })}
+      <span className="w-3 text-center text-xs text-slate-400">T</span>
+    </div>
+  );
+};
+
 export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
   const { zone, engine, isMuted, showMap, test } = props;
-  const { ship, setup, safe, calm, gone, jump } = zone.player;
+  const { ship, setup, safe, calm, gone, jump, hurt } = zone.player;
   const p = zone.progress;
   const [chatOpen, setChatOpen] = useState(true);
   const mob = zone.mobById(ship.targetId);
@@ -71,8 +101,10 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
       </div>}
 
       {/* Target */}
+      <div className="absolute left-1/2 top-3 flex -translate-x-1/2 flex-col items-center gap-2">
       {target && (
-        <div className={`${PANEL} absolute left-1/2 top-3 flex w-80 -translate-x-1/2 items-center gap-3 p-3`}>
+        <div className={`${PANEL} w-80 p-3`}>
+          <div className="flex items-center gap-3">
           {target.shields.front.max > 0 && (
             <ShieldArcs ship={target} small className="h-14 w-14 shrink-0"
               marked={facing} />
@@ -95,8 +127,17 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
               : setup.classId === 'sanctuary_support' ? 'Captain on your side. E mends this ship.' : 'Captain on your side, flown by the computer'}
           </div>
           </div>
+          </div>
+          {mob?.mob!.def.parts && <PartPicker zone={zone} mob={mob} />}
         </div>
       )}
+      {zone.hint && !zone.banner && !ship.isDestroyed && (
+        <div className={`${PANEL} ${target ? '' : 'mt-32'} flex w-max max-w-lg items-center gap-3 px-3 py-1.5 text-sm`}>
+          <Crosshair size={18} className="shrink-0 text-amber-300" />
+          <span><b className="text-white">{zone.hint.title}.</b> {zone.hint.text}</span>
+        </div>
+      )}
+      </div>
 
       {/* Map and contracts */}
       {!test && <div className="absolute right-3 top-3 flex w-60 flex-col items-end gap-2">
@@ -152,8 +193,15 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
 
       {/* Shields, skills and engines */}
       <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-end gap-2.5">
-        <div className={`${PANEL} h-[196px] w-[172px] shrink-0 p-2.5`}>
+        <div className={`${PANEL} relative h-[196px] w-[172px] shrink-0 p-2.5`}>
           <ShieldArcs ship={ship} filling={ship.recharge?.to} threats={zone.incoming().map((r) => r.from)} className="mx-auto h-[152px] w-[152px]" />
+          {PARTS.some((part) => hurt[part] > 0) && (
+            <div className="absolute inset-x-0 -top-1 flex -translate-y-full flex-col gap-1">
+              {PARTS.filter((part) => hurt[part] > 0).map((part) => (
+                <div key={part} className="rounded-md bg-[#3a0f0c]/90 px-2 py-1 text-center text-xs font-semibold text-red-200">{HURT[part]} for {Math.ceil(hurt[part])} s</div>
+              ))}
+            </div>
+          )}
           <div className="mt-1.5">
             <Bar part={ship.hull} whole={ship.maxHull} color={ship.hull / ship.maxHull > 0.3 ? '#2f9a63' : '#d2564a'} label={`Hull ${Math.ceil(ship.hull)} / ${ship.maxHull}`} />
           </div>
@@ -187,15 +235,9 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
 
       {/* News */}
       {zone.banner && !ship.isDestroyed && (
-        <div key={zone.banner.id} className="absolute left-1/2 top-[21%] -translate-x-1/2 text-center [text-shadow:0_2px_8px_#000,0_0_3px_#000]">
+        <div key={zone.banner.id} className="absolute left-1/2 top-[max(21%,11.5rem)] -translate-x-1/2 text-center [text-shadow:0_2px_8px_#000,0_0_3px_#000]">
           <div className="text-4xl font-bold" style={{ color: zone.banner.color }}>{zone.banner.title}</div>
           <div className="mt-1 text-lg text-white">{zone.banner.detail}</div>
-        </div>
-      )}
-      {zone.hint && !zone.banner && !ship.isDestroyed && (
-        <div className={`${PANEL} absolute left-1/2 top-[max(19%,8.75rem)] flex max-w-md -translate-x-1/2 items-center gap-3 px-4 py-2.5 text-sm`}>
-          <Crosshair size={18} className="shrink-0 text-amber-300" />
-          <span><b className="text-white">{zone.hint.title}.</b> {zone.hint.text}</span>
         </div>
       )}
       {ship.isDestroyed && !test && (

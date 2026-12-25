@@ -15,6 +15,8 @@ import { createEmbers, createLane, createSector, zoneTime } from './zones';
 
 const WHITE = colourOf('#ffffff');
 const FIRE = colourOf('#ff7a1c');
+/** Sparks of a part that was knocked out. */
+const SHORT = colourOf('#ffd98a');
 const EMBER = colourOf('#ffb347');
 const RED = colourOf('#ff3b30');
 const GOLD = new THREE.Color(1.0, 0.47, 0.02);
@@ -851,6 +853,16 @@ export class CombatEffects {
       const muzzle = MUZZLES[type];
       if (!mob || ship.isDestroyed || !model?.visible) return;
       const seed = this.seedOf(ship.id);
+      // Knocked-out parts crackle: engines at the stern, weapons at the bow
+      const { down } = mob.parts;
+      const crackle = (x: number, y: number, z: number) => {
+        for (let i = this.due(9, dt); i > 0; i--) {
+          const at = this.spot.set(x, y, z).applyMatrix4(model.matrixWorld);
+          this.particles.speck('ember', { x: at.x, y: at.y, z: at.z }, between(-4, 4), between(1, 6), between(-4, 4), SHORT, between(0.12, 0.26), between(0.3, 0.7), 1.4);
+        }
+      };
+      if (down.engines > 0) ENGINES[type]?.nozzles.forEach(([x, y, z]) => crackle(x, y, z));
+      if (down.weapons > 0) crackle(...(muzzle ?? [0, 0.6, 0.6 * ShipModelBuilder.getHullRadius(type)]));
       if (mob.cast && muzzle) {
         const part = 1 - mob.cast.left / mob.cast.total;
         const at = this.spot.set(...muzzle).applyMatrix4(model.matrixWorld);

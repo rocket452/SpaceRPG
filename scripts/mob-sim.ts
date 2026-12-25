@@ -2,6 +2,7 @@
  * One ship against one common mob, without graphics: how long it takes, how safe it is and what flying well is worth.
  *
  *   npx tsx scripts/mob-sim.ts [fights] [Meridian|Wisp|Solace|all] [level] [loaded]
+ *   PART=weapons npx tsx ...     what crippling hits aim at: engines (usual), weapons, shields or none
  *
  * "careless" flies up, stops, points its nose and shoots. "dodger" also leaves marked ground. "flanker" flies round
  * behind the enemy while it cannot turn. Each fight starts whole. The last column is how many fights in a row,
@@ -13,7 +14,7 @@ import { ZONE_SHIPS, zoneShipFor } from '../src/game/zone/zoneData';
 import { newProgress } from '../src/game/zone/zoneProgress';
 import { setMobLevel } from '../src/game/zone/zoneShips';
 import type { ShipEntity } from '../src/types';
-import { trigger } from './trigger';
+import { aimAtPart, countKnocks, knocks, trigger } from './trigger';
 
 (globalThis as any).window ??= {}; // the sound manager looks for an audio context
 
@@ -31,6 +32,7 @@ function open(classId: string, level: number, loaded: boolean) {
   const zone = new HuntingZoneController({ ...newProgress(classId), level });
   (zone as any).gainXp = () => {}; // a new level repairs the ship, which would hide the damage
   const engine = zone.createEngine();
+  aimAtPart(zone);
   // Only the enemy of this fight, and nobody who helps
   const foe = zone.mobs.find((m) => m.mob!.kind === 'hauler')!;
   zone.mobs.splice(0, zone.mobs.length, foe);
@@ -74,6 +76,7 @@ function open(classId: string, level: number, loaded: boolean) {
       engine.update(STEP);
       engine.effectEvents.length = 0;
       zone.floats.forEach((f) => { if (f.text.startsWith('Backfire')) result.backfires++; });
+      countKnocks(zone);
       zone.floats.length = 0;
       zone.loot.length = 0;
       const mob = foe.mob!;
@@ -162,7 +165,9 @@ const loaded = process.argv[5] === 'loaded';
 const mean = (list: number[]) => list.reduce((s, v) => s + v, 0) / Math.max(1, list.length);
 for (const setup of ZONE_SHIPS.filter((s) => only === 'all' || s.title.toLowerCase() === only)) {
   for (const style of ['careless', 'dodger', 'flanker'] as Style[]) {
+    Object.assign(knocks, { done: 0, taken: 0 });
     const all = Array.from({ length: fights }, () => open(setup.classId, level, loaded).fight(style));
+    const { done, taken } = knocks;
     const rows = Array.from({ length: Math.ceil(fights / 4) }, () => {
       const run = open(setup.classId, level, loaded);
       let n = 0;
@@ -174,7 +179,7 @@ for (const setup of ZONE_SHIPS.filter((s) => only === 'all' || s.title.toLowerCa
       `${zoneShipFor(setup.classId).title.padEnd(9)}${style.padEnd(9)} won ${all.filter((f) => f.won).length}/${fights}  time ${mean(times).toFixed(0)} s` +
       ` (${times[Math.floor(times.length * 0.1)]?.toFixed(0)}-${times[Math.floor(times.length * 0.9)]?.toFixed(0)})  health left ${Math.round(100 * mean(all.map((f) => f.left)))}%` +
       `  behind ${Math.round(100 * mean(all.map((f) => f.behind)))}%  shots taken ${mean(all.map((f) => f.struck)).toFixed(1)} of ${mean(all.map((f) => f.charges)).toFixed(1)}` +
-      `  backfires ${mean(all.map((f) => f.backfires)).toFixed(2)}  in a row ${mean(rows).toFixed(1)}`
+      `  backfires ${mean(all.map((f) => f.backfires)).toFixed(2)}  parts out ${(done / fights).toFixed(1)}, own ${(taken / fights).toFixed(1)}  in a row ${mean(rows).toFixed(1)}`
     );
   }
 }

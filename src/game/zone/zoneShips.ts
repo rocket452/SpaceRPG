@@ -4,6 +4,7 @@ import { PLAYABLE_SHIP_ARCHETYPES } from '../ShipArchetypeDefinitions';
 import { getShipAbilities } from '../shipPresets';
 import { MobDef, MOBS, Camp, MobKind, ZONE_TUNING, ZoneShip } from './zoneData';
 import type { Link } from './menders';
+import { PartState, wholeParts } from './parts';
 import { SIDES } from '../shieldRecharge';
 import type { ZoneProgress } from './zoneProgress';
 
@@ -53,6 +54,8 @@ export interface MobState {
   link: Link | null;
   /** An attack run that is under way: metres left, whom it hit and whom it was meant for. */
   run: { angle: number; left: number; at: string } | null;
+  /** What was knocked out, see parts.ts. */
+  parts: PartState;
   /** What its four sides had left when it burnt out. */
   kept: number[];
   /** When it made its last one, and when it was last hurt. */
@@ -136,7 +139,7 @@ export function buildMob(id: string, kind: MobKind, camp: Camp, home: { x: numbe
   const def = MOBS[kind];
   const mob: MobState = {
     kind, def, camp, level: 1, home, mode: 'idle', timer: Math.random() * 6, goal: { ...home }, threat: new Map(), prey: null,
-    side: Math.random() < 0.5 ? 1 : -1, behind: 0, attackIn: 1, castIn: 2, vent: 0, link: null, loaded: false, seen: false, run: null, kept: [0, 0, 0, 0], ran: 0, hurtAt: -99, age: 99, cast: null,
+    side: Math.random() < 0.5 ? 1 : -1, behind: 0, attackIn: 1, castIn: 2, vent: 0, link: null, loaded: false, seen: false, run: null, parts: wholeParts(), kept: [0, 0, 0, 0], ran: 0, hurtAt: -99, age: 99, cast: null,
   };
   const ship: ShipEntity = {
     id,
@@ -204,6 +207,7 @@ export function setMobLevel(ship: ShipEntity) {
   const { loaded } = ZONE_TUNING;
   mob.loaded = !!mob.def.siege && Math.random() < loaded.chance;
   mob.seen = false;
+  mob.parts = wholeParts();
   ship.name = mob.loaded ? `Loaded ${mob.def.name.split(' ').pop()}` : mob.def.name;
   const growth = (1 + ZONE_TUNING.mob.hull * (mob.level - 1)) * (mob.loaded ? loaded.hull : 1);
   ship.maxHull = Math.round(mob.def.hull * growth);
