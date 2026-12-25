@@ -3,7 +3,10 @@ import * as THREE from 'three';
 import { RotateCcw, Crosshair } from 'lucide-react';
 import { SpaceCombatEngine, DRONE_CONTROL_RANGE } from '../game/spaceCombatEngine';
 import { ShipModelBuilder } from '../game/shipModelBuilder';
-import { FiringArc, ShieldArcKey, ShipEntity } from '../types';
+import { FiringArc } from '../types';
+import { CombatEffects } from '../fx/CombatEffects';
+import { PostFx } from '../fx/PostFx';
+import { createLane, createSector, lightZone } from '../fx/zones';
 import { DragoonReticleHUD } from './DragoonReticleHUD';
 
 interface ThreeCanvasProps {
@@ -26,20 +29,12 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
   // Ship mesh caches
   const shipMeshesRef = useRef<Map<string, THREE.Group>>(new Map());
-  const shieldMeshesRef = useRef<Map<string, THREE.Group>>(new Map());
+  const effectsRef = useRef<CombatEffects | null>(null);
   const weaponArcMeshesRef = useRef<Map<string, THREE.Group>>(new Map());
   const droneRangeRingMeshesRef = useRef<Map<string, THREE.Group>>(new Map());
-  const projectileMeshesRef = useRef<Map<string, THREE.Group>>(new Map());
   const ordnanceMeshesRef = useRef<Map<string, THREE.Group>>(new Map());
-  const beamLinesRef = useRef<Map<string, THREE.Group>>(new Map());
-  const particleGroupRef = useRef<THREE.Group | null>(null);
   const asteroidGroupRef = useRef<THREE.Group | null>(null);
   const asteroidMeshesRef = useRef<Map<string, THREE.Object3D>>(new Map());
-
-  // Particle pool & shared geometry
-  const particlePoolRef = useRef<THREE.Mesh[]>([]);
-  const activeParticleMeshesRef = useRef<THREE.Mesh[]>([]);
-  const sharedParticleGeoRef = useRef<THREE.BufferGeometry | null>(null);
 
   // Keep refs for props used in animation loop to prevent stale closures
   const engineRef = useRef<SpaceCombatEngine>(engine);
@@ -97,30 +92,20 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         disposeObject3D(mesh);
       });
       shipMeshesRef.current.clear();
-      shieldMeshesRef.current.clear();
       weaponArcMeshesRef.current.clear();
+      effectsRef.current?.reset();
       droneRangeRingMeshesRef.current.forEach((ring) => {
         scene.remove(ring);
         disposeObject3D(ring);
       });
       droneRangeRingMeshesRef.current.clear();
 
-      // Clean up old projectiles & beams & ordnances
-      projectileMeshesRef.current.forEach((mesh) => {
-        scene.remove(mesh);
-        disposeObject3D(mesh);
-      });
-      projectileMeshesRef.current.clear();
+      // Clean up old ordnances
       ordnanceMeshesRef.current.forEach((mesh) => {
         scene.remove(mesh);
         disposeObject3D(mesh);
       });
       ordnanceMeshesRef.current.clear();
-      beamLinesRef.current.forEach((line) => {
-        scene.remove(line);
-        disposeObject3D(line);
-      });
-      beamLinesRef.current.clear();
 
       // Clean up old asteroid meshes
       asteroidMeshesRef.current.forEach((mesh) => {
@@ -163,10 +148,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     // 1. Scene Setup
     sceneRef.current = null;
     shipMeshesRef.current.clear();
-    shieldMeshesRef.current.clear();
     weaponArcMeshesRef.current.clear();
-    projectileMeshesRef.current.clear();
-    beamLinesRef.current.clear();
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x030712); // Deep space dark
@@ -192,7 +174,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     cameraRef.current = camera;
 
     // 3. Renderer Setup
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = new THREE.WebGLRenderer(); // edges are smoothed in PostFx
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
@@ -215,10 +197,9 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     createStarfield(scene);
     createAsteroidBelt(scene);
 
-    // Group for dynamic particles
-    const particleGroup = new THREE.Group();
-    scene.add(particleGroup);
-    particleGroupRef.current = particleGroup;
+    const effects = new CombatEffects(scene);
+    effectsRef.current = effects;
+    const postFx = new PostFx(renderer, scene, camera);
 
     // 6. Resize Observer
     const resizeObserver = new ResizeObserver(() => {
@@ -229,6 +210,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
         renderer.setSize(width, height);
+        postFx.setSize(width, height);
       }
     });
     resizeObserver.observe(container);
@@ -503,7 +485,10 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         selectedTargetIdRef.current
       );
 
-      renderer.render(scene, camera);
+      effects.update(delta, activeEngine, shipMeshesRef.current);
+      effects.shakeCamera(camera);
+      postFx.render(delta);
+      effects.steady(camera);
       animationFrameId = requestAnimationFrame(animate);
     };
 
@@ -524,26 +509,13 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       domElem.removeEventListener('dblclick', handleDoubleClick);
       shipMeshesRef.current.forEach((mesh) => disposeObject3D(mesh));
       shipMeshesRef.current.clear();
-      shieldMeshesRef.current.clear();
       weaponArcMeshesRef.current.clear();
       droneRangeRingMeshesRef.current.forEach((ring) => disposeObject3D(ring));
       droneRangeRingMeshesRef.current.clear();
 
-      projectileMeshesRef.current.forEach((mesh) => disposeObject3D(mesh));
-      projectileMeshesRef.current.clear();
-
-      beamLinesRef.current.forEach((line) => disposeObject3D(line));
-      beamLinesRef.current.clear();
-
-      particlePoolRef.current.forEach((mesh) => disposeObject3D(mesh));
-      particlePoolRef.current = [];
-      activeParticleMeshesRef.current.forEach((mesh) => disposeObject3D(mesh));
-      activeParticleMeshesRef.current = [];
-
-      if (sharedParticleGeoRef.current) {
-        sharedParticleGeoRef.current.dispose();
-        sharedParticleGeoRef.current = null;
-      }
+      effects.dispose();
+      effectsRef.current = null;
+      postFx.dispose();
       sceneRef.current = null;
       if (renderer.domElement.parentNode) {
         renderer.domElement.parentNode.removeChild(renderer.domElement);
@@ -651,17 +623,17 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         scene.add(shipGroup);
         shipMeshesRef.current.set(ship.id, shipGroup);
 
-        // Add 4-Arc Shield Visualizer
         const shieldRadius = ShipModelBuilder.getShieldRadius(ship.shipClass.modelType);
-
-        const shieldVisualizer = ShipModelBuilder.createShieldArcVisualizer(shieldRadius);
-        shieldVisualizer.visible = Object.values(ship.shields).some((arc) => arc.max > 0);
         const sX = shipGroup.scale.x || 1.0;
         const sY = shipGroup.scale.y || 1.0;
         const sZ = shipGroup.scale.z || 1.0;
-        shieldVisualizer.scale.set(1.0 / sX, 1.0 / sY, 1.0 / sZ);
-        shipGroup.add(shieldVisualizer);
-        shieldMeshesRef.current.set(ship.id, shieldVisualizer);
+
+        // Never drawn, only there so that a click anywhere on the shield selects the ship
+        const hitArea = new THREE.Mesh(new THREE.SphereGeometry(shieldRadius, 12, 8));
+        hitArea.name = 'hit_area';
+        hitArea.visible = false;
+        hitArea.scale.set(1.0 / sX, 0.6 / sY, 1.0 / sZ);
+        shipGroup.add(hitArea);
 
         // Add Weapon Firing Arcs Visualizer
         const weaponArcVisualizer = ShipModelBuilder.createWeaponArcVisualizer(ship.weapons, shieldRadius);
@@ -771,7 +743,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       }
 
       if (ship.isDestroyed) {
-        shipGroup.visible = false;
+        shipGroup.visible = !!effectsRef.current?.isBreakingUp(ship.id);
         return;
       }
 
@@ -816,10 +788,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         shipGroup.traverse((child) => {
           if (
             child instanceof THREE.Mesh &&
-            child.name !== 'border' &&
-            child.name !== 'arc_border' &&
-            !child.name.startsWith('shield_arc_') &&
-            !child.name.startsWith('arc_')
+            child.name !== 'border'
           ) {
             if (child.material) {
               const materials = Array.isArray(child.material) ? child.material : [child.material];
@@ -840,105 +809,6 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         });
       }
 
-      // Update 4 Shield Arc Visualizer Colors & Opacity
-      const shieldVisualizer = shieldMeshesRef.current.get(ship.id);
-      if (shieldVisualizer) {
-        const arcKeys: ShieldArcKey[] = ['front', 'starboard', 'back', 'port'];
-        const activeImpacts = combatEngine.shieldImpacts.filter((imp) => imp.shipId === ship.id);
-
-        arcKeys.forEach((key) => {
-          const arcMesh = shieldVisualizer.getObjectByName(`shield_arc_${key}`) as THREE.Mesh;
-          if (arcMesh) {
-            const arcData = ship.shields[key];
-            const ratio = arcData.max > 0 ? arcData.current / arcData.max : 0;
-
-            const hasImpact = activeImpacts.some((imp) => imp.arc === key);
-            const pulse = 0.85 + Math.sin(Date.now() * 0.03) * 0.15; // High frequency phaser impact shimmer
-
-            let fillOpacity = 0;
-            let borderOpacity = 0;
-            let fillColor = 0x38bdf8;
-            let borderColor = 0x38bdf8;
-
-            if (ratio <= 0.05) {
-              fillOpacity = 0; // Shield segment <= 5% HP disappears completely!
-              borderOpacity = 0;
-            } else {
-              // Determine health threshold base color & struck flash color
-              let idleColor = 0x38bdf8; // Cyan (>= 60%)
-              let flashFillColor = 0x7dd3fc; // Bright Cyan Flash
-              let flashBorderColor = 0xffffff; // Pure white-cyan border
-
-              if (ratio < 0.3) {
-                // RED HEALTH THRESHOLD (5% < ratio < 30%) -> Returns as Red segment
-                idleColor = 0xef4444; // Red
-                flashFillColor = 0xef4444; // Bright Red Flash
-                flashBorderColor = 0xf87171; // Glowing Red Border
-              } else if (ratio < 0.6) {
-                // YELLOW HEALTH THRESHOLD (30% - 60%)
-                idleColor = 0xf59e0b; // Amber/Yellow
-                flashFillColor = 0xfacc15; // Vibrant Yellow Flash
-                flashBorderColor = 0xfde047; // Glowing Yellow Border
-              }
-
-              if (hasImpact) {
-                fillOpacity = 0.85 * pulse;
-                borderOpacity = 1.0;
-                fillColor = flashFillColor;
-                borderColor = flashBorderColor;
-              } else {
-                fillOpacity = 0.08;
-                borderOpacity = 0.25;
-                fillColor = idleColor;
-                borderColor = idleColor;
-              }
-            }
-
-            // Apply fill color/opacity to primary outer 3D forcefield wall
-            if (arcMesh.material) {
-              const mat = arcMesh.material as THREE.MeshBasicMaterial;
-              mat.opacity = fillOpacity;
-              mat.color.setHex(fillColor);
-            }
-
-            // Traverse and update all child 3D forcefield structures (all 6 faces of the block + edge borders)
-            arcMesh.traverse((child) => {
-              if (child === arcMesh) return;
-              if (child instanceof THREE.Mesh) {
-                const cMat = child.material as THREE.MeshBasicMaterial;
-                if (cMat) {
-                  if (
-                    child.name.includes('border') ||
-                    child.name.includes('line')
-                  ) {
-                    cMat.opacity = borderOpacity;
-                    cMat.color.setHex(borderColor);
-                  } else if (
-                    child.name === 'top_cap' ||
-                    child.name === 'floor' ||
-                    child.name === 'left_side_wall' ||
-                    child.name === 'right_side_wall' ||
-                    child.name === 'inner_wall'
-                  ) {
-                    cMat.opacity = fillOpacity * 0.9;
-                    cMat.color.setHex(fillColor);
-                  } else {
-                    cMat.opacity = fillOpacity;
-                    cMat.color.setHex(fillColor);
-                  }
-                }
-              } else if (child instanceof THREE.Line) {
-                const lMat = child.material as THREE.LineBasicMaterial;
-                if (lMat) {
-                  lMat.opacity = borderOpacity;
-                  lMat.color.setHex(borderColor);
-                }
-              }
-            });
-          }
-        });
-      }
-
       // Update Faint Weapon Firing Arcs Visualizer
       const weaponArcVisualizer = weaponArcMeshesRef.current.get(ship.id);
       if (weaponArcVisualizer) {
@@ -946,11 +816,6 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         const showArcs = isHumanPlayer && !ship.isDestroyed;
 
         weaponArcVisualizer.visible = showArcs;
-        weaponArcVisualizer.traverse((child) => {
-          if (child !== weaponArcVisualizer) {
-            child.visible = showArcs;
-          }
-        });
 
         if (showArcs) {
           const currentTarget = allShips.find(
@@ -968,9 +833,6 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
           weaponArcVisualizer.children.forEach((child) => {
             if (child instanceof THREE.Mesh) {
               const arcType = child.userData.arcType as FiringArc;
-              const mat = child.material as THREE.MeshBasicMaterial;
-              const borderMesh = child.getObjectByName('arc_border') as THREE.Mesh;
-              const borderMat = borderMesh?.material as THREE.MeshBasicMaterial;
 
               let isInArcAndRange = false;
               let isWeaponReady = true;
@@ -1023,24 +885,13 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
               }
 
               const baseColor = child.userData.baseColor ?? 0x38bdf8;
-              const brightColor = child.userData.brightColor ?? 0xbae6fd;
 
+              const isLane = !!child.userData.isTorpedoLine;
               if (isInArcAndRange && isWeaponReady) {
-                // Target IN ARC & IN RANGE & Weapon READY -> Bright Glow matching weapon theme color
-                mat.opacity = child.userData.isTorpedoLine ? 0.75 : 0.45;
-                mat.color.setHex(baseColor);
-                if (borderMesh && borderMat) {
-                  borderMat.opacity = 1.0;
-                  borderMat.color.setHex(brightColor);
-                }
+                // Target in arc, in range and weapon ready: bright, with light running outwards
+                lightZone(child, baseColor, isLane ? 0.5 : 0.2, 0.85, true);
               } else {
-                // OUT OF ARC, OUT OF RANGE, or NO TARGET -> Faded matching weapon theme color
-                mat.opacity = child.userData.isTorpedoLine ? 0.20 : 0.15;
-                mat.color.setHex(baseColor);
-                if (borderMesh && borderMat) {
-                  borderMat.opacity = 0.45;
-                  borderMat.color.setHex(baseColor);
-                }
+                lightZone(child, baseColor, isLane ? 0.12 : 0.05, 0.2, false);
               }
             }
           });
@@ -1214,22 +1065,13 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       camera.lookAt(player.position.x, player.position.y + (isPortrait ? 1.5 : 0.5), player.position.z);
     }
 
-    // 3. Render Torpedo Projectiles
-    updateProjectilesInScene(scene, combatEngine);
-
-    // 3b. Render Zoning Ordnance Field Barriers
+    // 3. Render Zoning Ordnance Field Barriers
     updateOrdnancesInScene(scene, combatEngine);
 
-    // 4. Render Beam Weapon Lasers
-    updateBeamsInScene(scene, combatEngine);
-
-    // 5. Render Particle Explosions
-    updateParticlesInScene(combatEngine);
-
-    // 6. Render Boss Raid Obliteration Beam Telegraph & Tank Cover Shadow Zone
+    // 4. Render Boss Raid warning ring & Tank cover lane
     updateBossRaidTelegraphInScene(scene, combatEngine);
 
-    // 7. Mark the sides of the raid boss that have lost their shield
+    // 5. Mark the sides of the raid boss that have lost their shield
     updateBossOpenSidesInScene(scene, combatEngine);
   };
 
@@ -1246,17 +1088,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       wedges.name = 'boss_open_sides';
       raid.generators.forEach((g) => {
         // A quarter ring on the ground. Its angle 0 points along +X, a bearing of 0 along +Z.
-        const geo = new THREE.RingGeometry(26, 78, 32, 1, raid.sideBearing(g.arc) - (Math.PI * 3) / 4, Math.PI / 2);
-        geo.rotateX(-Math.PI / 2);
-        const wedge = new THREE.Mesh(
-          geo,
-          new THREE.MeshBasicMaterial({
-            color: 0xfbbf24,
-            side: THREE.DoubleSide,
-            transparent: true,
-            depthWrite: false,
-          })
-        );
+        const wedge = createSector(26, 78, raid.sideBearing(g.arc) - (Math.PI * 3) / 4, Math.PI / 2, 0xfbbf24);
+        wedge.rotation.x = -Math.PI / 2;
         wedge.name = `open_side_${g.arc}`;
         wedges!.add(wedge);
       });
@@ -1270,7 +1103,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       wedge.visible = g.state === 'open' && !raid.bossShip.isDestroyed;
       // Flickers faster in the last seconds before the shield returns
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() * (g.timer < 4 ? 0.02 : 0.005));
-      (wedge.material as THREE.MeshBasicMaterial).opacity = 0.1 + 0.1 * pulse;
+      lightZone(wedge, 0xfbbf24, 0.13 + 0.1 * pulse, 0.45 + 0.35 * pulse, true);
     });
   };
 
@@ -1289,57 +1122,17 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       overlay = new THREE.Group();
       overlay.name = 'boss_raid_telegraph_overlay';
 
-      // 1. Targeting Laser Line (Cylinder stretched from Boss muzzle to intercept point)
-      const lineGeo = new THREE.CylinderGeometry(0.32, 0.32, 1, 10);
-      lineGeo.rotateX(Math.PI / 2);
-      const lineMat = new THREE.MeshBasicMaterial({
-        color: 0xef4444,
-        transparent: true,
-        opacity: 0.72,
-        blending: THREE.AdditiveBlending,
-      });
-      const lineMesh = new THREE.Mesh(lineGeo, lineMat);
-      lineMesh.name = 'telegraph_laser';
-      overlay.add(lineMesh);
-
-      // 2. Impact Focal Orb (on Tank shield when covered, on the target when exposed)
-      const orbGeo = new THREE.SphereGeometry(2.2, 14, 14);
-      const orbMat = new THREE.MeshBasicMaterial({
-        color: 0xef4444,
-        transparent: true,
-        opacity: 0.65,
-        blending: THREE.AdditiveBlending,
-      });
-      const orbMesh = new THREE.Mesh(orbGeo, orbMat);
-      orbMesh.name = 'telegraph_orb';
-      overlay.add(orbMesh);
-
-      // 3. Warning ring under the beam's target on ground plane
-      const ringGeo = new THREE.RingGeometry(7.5, 9.2, 48);
-      ringGeo.rotateX(-Math.PI / 2);
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: 0xef4444,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.75,
-        blending: THREE.AdditiveBlending,
-      });
-      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      // Warning ring under the beam's target. The beam itself is drawn by CombatEffects.
+      const ringMesh = createSector(7.2, 9.2, 0, Math.PI * 2, 0xef4444);
       ringMesh.name = 'beam_warning_ring';
+      ringMesh.rotation.x = -Math.PI / 2;
       overlay.add(ringMesh);
 
-      // 4. Tank Shadow Safe-Cover Corridor strip behind Tank
-      const coverGeo = new THREE.PlaneGeometry(18, 46);
-      coverGeo.rotateX(-Math.PI / 2);
-      const coverMat = new THREE.MeshBasicMaterial({
-        color: 0x10b981,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.22,
-        depthWrite: false,
-      });
-      const coverMesh = new THREE.Mesh(coverGeo, coverMat);
+      // Safe lane behind the Tank
+      const coverMesh = createLane(18, 46, 0x10b981, true);
       coverMesh.name = 'tank_cover_corridor';
+      coverMesh.rotation.order = 'YXZ'; // laid flat first, then turned
+      coverMesh.rotation.x = -Math.PI / 2;
       overlay.add(coverMesh);
 
       scene.add(overlay);
@@ -1350,58 +1143,16 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     const { bossShip, tankShip, beamTarget, targetedAttack } = raid;
     const isCovered = targetedAttack.isIntercepted;
     const statusColor = isCovered ? 0x10b981 : 0xef4444;
-    const pulse = 0.55 + 0.45 * Math.sin(performance.now() * 0.015);
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.015);
     const chargeProgress = 1 - Math.max(0, targetedAttack.chargeTimer) / targetedAttack.maxChargeTime;
-
-    // The beam leaves the side of the boss that faces its target
-    const toTarget = Math.atan2(
-      targetedAttack.interceptPoint.x - bossShip.position.x,
-      targetedAttack.interceptPoint.z - bossShip.position.z
-    );
-    const bossMuzzle = new THREE.Vector3(
-      bossShip.position.x + Math.sin(toTarget) * 14,
-      bossShip.position.y + 0.6,
-      bossShip.position.z + Math.cos(toTarget) * 14
-    );
-    const targetPt = new THREE.Vector3(
-      targetedAttack.interceptPoint.x,
-      targetedAttack.interceptPoint.y + 0.4,
-      targetedAttack.interceptPoint.z
-    );
-
-    // Update Laser
-    const laser = overlay.getObjectByName('telegraph_laser') as THREE.Mesh;
-    if (laser) {
-      const dist = bossMuzzle.distanceTo(targetPt);
-      const mid = new THREE.Vector3().addVectors(bossMuzzle, targetPt).multiplyScalar(0.5);
-      laser.position.copy(mid);
-      laser.lookAt(targetPt);
-      const radiusScale = 0.6 + chargeProgress * 1.4;
-      laser.scale.set(radiusScale, radiusScale, Math.max(0.1, dist));
-      const mat = laser.material as THREE.MeshBasicMaterial;
-      mat.color.setHex(statusColor);
-      mat.opacity = 0.45 + 0.45 * pulse;
-    }
-
-    // Update Orb
-    const orb = overlay.getObjectByName('telegraph_orb') as THREE.Mesh;
-    if (orb) {
-      orb.position.copy(targetPt);
-      orb.scale.setScalar(0.75 + 0.6 * chargeProgress + 0.2 * pulse);
-      const mat = orb.material as THREE.MeshBasicMaterial;
-      mat.color.setHex(statusColor);
-      mat.opacity = 0.4 + 0.4 * pulse;
-    }
 
     // Update Warning Ring
     const ring = overlay.getObjectByName('beam_warning_ring') as THREE.Mesh;
     if (ring && !beamTarget.isDestroyed) {
       ring.visible = true;
       ring.position.set(beamTarget.position.x, 0.35, beamTarget.position.z);
-      ring.scale.setScalar(0.95 + 0.12 * pulse);
-      const mat = ring.material as THREE.MeshBasicMaterial;
-      mat.color.setHex(statusColor);
-      mat.opacity = 0.45 + 0.4 * pulse;
+      ring.scale.setScalar(1.9 - 0.9 * chargeProgress + 0.04 * pulse); // closes in as the shot charges
+      lightZone(ring, statusColor, 0.7 + 0.5 * pulse, 0.9, false);
     } else if (ring) {
       ring.visible = false;
     }
@@ -1418,99 +1169,10 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       // Place center of 46m-long corridor 30m behind Tank away from Boss
       cover.position.set(tankShip.position.x + ux * 30, 0.22, tankShip.position.z + uz * 30);
       cover.rotation.y = Math.atan2(ux, uz);
-      const mat = cover.material as THREE.MeshBasicMaterial;
-      mat.opacity = isCovered ? 0.32 : 0.18 + 0.12 * pulse;
+      lightZone(cover, 0x10b981, isCovered ? 0.5 : 0.3 + 0.2 * pulse, 0.7, !isCovered);
     } else if (cover) {
       cover.visible = false;
     }
-  };
-
-  // Helper: Torpedoes rendering (Multi-Layer Plasma Orbs)
-  const updateProjectilesInScene = (scene: THREE.Scene, combatEngine: SpaceCombatEngine) => {
-    const currentIds = new Set(combatEngine.projectiles.map((p) => p.id));
-
-    // Remove old meshes
-    projectileMeshesRef.current.forEach((group, id) => {
-      if (!currentIds.has(id)) {
-        scene.remove(group);
-        disposeObject3D(group);
-        projectileMeshesRef.current.delete(id);
-      }
-    });
-
-    // Add / update current torpedoes & pulse projectiles
-    combatEngine.projectiles.forEach((p) => {
-      let group = projectileMeshesRef.current.get(p.id);
-
-      if (!group) {
-        group = new THREE.Group();
-
-        if (p.isPulse) {
-          // 1. Stretched pulse core capsule
-          const coreGeo = new THREE.SphereGeometry(0.18, 8, 8);
-          coreGeo.scale(1, 1, 2.5);
-          const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-          const coreMesh = new THREE.Mesh(coreGeo, coreMat);
-          group.add(coreMesh);
-
-          // 2. High-intensity pulse plasma glow
-          const glowGeo = new THREE.SphereGeometry(0.42, 8, 8);
-          glowGeo.scale(1, 1, 2.2);
-          const glowMat = new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.85 });
-          const glowMesh = new THREE.Mesh(glowGeo, glowMat);
-          group.add(glowMesh);
-
-          // 3. Wide energy halo
-          const haloGeo = new THREE.SphereGeometry(0.8, 8, 8);
-          haloGeo.scale(1, 1, 1.8);
-          const haloMat = new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.35 });
-          const haloMesh = new THREE.Mesh(haloGeo, haloMat);
-          group.add(haloMesh);
-        } else {
-          // 1. Hot white core sphere
-          const coreGeo = new THREE.SphereGeometry(0.25, 8, 8);
-          const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-          const coreMesh = new THREE.Mesh(coreGeo, coreMat);
-          group.add(coreMesh);
-
-          // 2. Colored plasma glow aura
-          const glowGeo = new THREE.SphereGeometry(0.65, 10, 10);
-          const glowMat = new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.75 });
-          const glowMesh = new THREE.Mesh(glowGeo, glowMat);
-          group.add(glowMesh);
-
-          // 3. Wide energy halo
-          const haloGeo = new THREE.SphereGeometry(1.1, 8, 8);
-          const haloMat = new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.3 });
-          const haloMesh = new THREE.Mesh(haloGeo, haloMat);
-          group.add(haloMesh);
-
-          // 4. Directional plasma exhaust cone trailing behind torpedo
-          const tailGeo = new THREE.ConeGeometry(0.35, 2.2, 8);
-          tailGeo.rotateX(Math.PI / 2); // Align along Z axis
-          tailGeo.translate(0, 0, -1.1); // Position behind torpedo core
-          const tailMat = new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.85 });
-          const tailMesh = new THREE.Mesh(tailGeo, tailMat);
-          group.add(tailMesh);
-        }
-
-        scene.add(group);
-        projectileMeshesRef.current.set(p.id, group);
-      }
-
-      // Hide before launch frame
-      const isWaitingToLaunch = p.launchDelay !== undefined && p.launchDelay > 0 && !p.hasLaunched;
-      group.visible = !isWaitingToLaunch;
-
-      group.position.set(p.position.x, p.position.y, p.position.z);
-      if (p.velocity && (p.velocity.x !== 0 || p.velocity.z !== 0)) {
-        group.lookAt(
-          p.position.x + p.velocity.x,
-          p.position.y + p.velocity.y,
-          p.position.z + p.velocity.z
-        );
-      }
-    });
   };
 
   // Helper: Inertial Magnetic Mine rendering (3D mine core, arming strobe light & 30m boundary hazard ring)
@@ -1593,30 +1255,10 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
         // 3. Glowing 30m Boundary Hazard Area Ring (Projected on ground spatial grid)
         const hazardRadius = ord.hazardRadius || 30.0;
-        const ringGeo = new THREE.RingGeometry(hazardRadius - 0.5, hazardRadius + 0.5, 64);
-        ringGeo.rotateX(Math.PI / 2);
-        const ringMat = new THREE.MeshBasicMaterial({
-          color: 0x00e5ff,
-          side: THREE.DoubleSide,
-          transparent: true,
-          opacity: 0.15,
-        });
-        const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+        const ringMesh = createSector(hazardRadius * 0.12, hazardRadius, 0, Math.PI * 2, 0x00e5ff);
+        ringMesh.rotation.x = -Math.PI / 2;
         ringMesh.name = 'hazard_ring';
         group.add(ringMesh);
-
-        // Inner Pulsing Hazard Boundary Edge Line
-        const edgeGeo = new THREE.RingGeometry(hazardRadius - 0.15, hazardRadius + 0.15, 64);
-        edgeGeo.rotateX(Math.PI / 2);
-        const edgeMat = new THREE.MeshBasicMaterial({
-          color: 0xef4444,
-          side: THREE.DoubleSide,
-          transparent: true,
-          opacity: 0.7,
-        });
-        const edgeMesh = new THREE.Mesh(edgeGeo, edgeMat);
-        edgeMesh.name = 'hazard_edge';
-        group.add(edgeMesh);
 
         // Point light for spatial illumination
         const mineLight = new THREE.PointLight(0x00e5ff, 2.5, 35);
@@ -1629,8 +1271,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
       group.position.set(ord.position.x, ord.position.y, ord.position.z);
 
-      const hazardRing = group.getObjectByName('hazard_ring');
-      const hazardEdge = group.getObjectByName('hazard_edge');
+      const hazardRing = group.getObjectByName('hazard_ring') as THREE.Mesh | undefined;
       const lattice = group.getObjectByName('lattice');
       const beacons = group.getObjectByName('beacons');
       const mineLight = group.getObjectByName('mine_light') as THREE.PointLight;
@@ -1638,7 +1279,6 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       if (!ord.isArmed) {
         // Arming phase (1.2s): pulse warning amber light, hide 30m hazard ring
         if (hazardRing) hazardRing.visible = false;
-        if (hazardEdge) hazardEdge.visible = false;
         if (lattice) lattice.rotation.y += 0.05;
 
         const warningBlink = Math.sin(Date.now() * 0.015) > 0;
@@ -1653,13 +1293,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         // Armed phase (12s): display glowing 30m boundary hazard ring
         if (hazardRing) {
           hazardRing.visible = true;
-          hazardRing.rotation.z -= 0.005;
-          (hazardRing.material as THREE.MeshBasicMaterial).opacity = 0.2 + Math.sin(Date.now() * 0.004) * 0.1;
-        }
-        if (hazardEdge) {
-          hazardEdge.visible = true;
-          hazardEdge.rotation.z += 0.008;
-          (hazardEdge.material as THREE.MeshBasicMaterial).opacity = 0.6 + Math.sin(Date.now() * 0.006) * 0.25;
+          lightZone(hazardRing, 0x22c3ff, 0.12, 0.45 + 0.2 * Math.sin(Date.now() * 0.006), true);
         }
         if (lattice) {
           lattice.rotation.y += 0.02;
@@ -1674,141 +1308,6 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         }
       }
     });
-  };
-
-  // Helper: 3D Volumetric Energy Beam rendering (Dynamic endpoint tracking)
-  const updateBeamsInScene = (scene: THREE.Scene, combatEngine: SpaceCombatEngine) => {
-    const currentIds = new Set(combatEngine.beamEffects.map((b) => b.id));
-
-    beamLinesRef.current.forEach((beamGroup, id) => {
-      if (!currentIds.has(id)) {
-        scene.remove(beamGroup);
-        disposeObject3D(beamGroup);
-        beamLinesRef.current.delete(id);
-      }
-    });
-
-    combatEngine.beamEffects.forEach((b) => {
-      let beamGroup = beamLinesRef.current.get(b.id);
-
-      const source = new THREE.Vector3(b.sourcePos.x, b.sourcePos.y + 0.2, b.sourcePos.z);
-      const target = new THREE.Vector3(b.targetPos.x, b.targetPos.y + 0.2, b.targetPos.z);
-      const dist = source.distanceTo(target) || 0.1;
-      const mid = source.clone().add(target).multiplyScalar(0.5);
-      const dir = target.clone().sub(source).normalize();
-
-      const yAxis = new THREE.Vector3(0, 1, 0);
-      const quat = new THREE.Quaternion().setFromUnitVectors(yAxis, dir);
-
-      const pulseRatio = Math.max(0, b.duration / b.maxDuration);
-      const thickness = b.thickness || 1.0;
-
-      if (!beamGroup) {
-        beamGroup = new THREE.Group();
-
-        // White-hot inner core cylinder (Unit height = 1)
-        const coreGeo = new THREE.CylinderGeometry(0.12 * thickness, 0.12 * thickness, 1, 8);
-        const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 });
-        const coreMesh = new THREE.Mesh(coreGeo, coreMat);
-        coreMesh.name = 'core';
-        beamGroup.add(coreMesh);
-
-        // Volumetric energy glow cylinder (Unit height = 1)
-        const glowGeo = new THREE.CylinderGeometry(0.4 * thickness, 0.4 * thickness, 1, 8);
-        const glowMat = new THREE.MeshBasicMaterial({ color: b.color, transparent: true, opacity: 0.65 });
-        const glowMesh = new THREE.Mesh(glowGeo, glowMat);
-        glowMesh.name = 'glow';
-        beamGroup.add(glowMesh);
-
-        // Muzzle Energy Flash
-        const muzzleGeo = new THREE.SphereGeometry(0.55 * thickness, 8, 8);
-        const muzzleMat = new THREE.MeshBasicMaterial({ color: b.color, transparent: true, opacity: 0.85 });
-        const muzzleMesh = new THREE.Mesh(muzzleGeo, muzzleMat);
-        muzzleMesh.name = 'muzzle';
-        beamGroup.add(muzzleMesh);
-
-        // Impact Energy Flash
-        const impactGeo = new THREE.SphereGeometry(0.75 * thickness, 8, 8);
-        const impactMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 });
-        const impactMesh = new THREE.Mesh(impactGeo, impactMat);
-        impactMesh.name = 'impact';
-        beamGroup.add(impactMesh);
-
-        scene.add(beamGroup);
-        beamLinesRef.current.set(b.id, beamGroup);
-      }
-
-      // Update midpoint position and 3D orientation every frame
-      beamGroup.position.copy(mid);
-      beamGroup.quaternion.copy(quat);
-
-      // Dynamically re-scale cylinders and re-position endpoints as ships move
-      const core = beamGroup.getObjectByName('core') as THREE.Mesh;
-      if (core) core.scale.set(1, dist, 1);
-
-      const glow = beamGroup.getObjectByName('glow') as THREE.Mesh;
-      if (glow) {
-        glow.scale.set(1, dist, 1);
-        if (glow.material) {
-          (glow.material as THREE.MeshBasicMaterial).opacity = 0.65 * pulseRatio;
-        }
-      }
-
-      const muzzle = beamGroup.getObjectByName('muzzle') as THREE.Mesh;
-      if (muzzle) muzzle.position.set(0, -dist / 2, 0);
-
-      const impact = beamGroup.getObjectByName('impact') as THREE.Mesh;
-      if (impact) impact.position.set(0, dist / 2, 0);
-    });
-  };
-
-  // Helper: Pooled Explosion & Spark particles with zero per-frame allocation
-  const updateParticlesInScene = (combatEngine: SpaceCombatEngine) => {
-    const pGroup = particleGroupRef.current;
-    if (!pGroup) return;
-
-    if (!sharedParticleGeoRef.current) {
-      sharedParticleGeoRef.current = new THREE.SphereGeometry(1, 6, 6);
-    }
-
-    const pool = particlePoolRef.current;
-    const activeMeshes = activeParticleMeshesRef.current;
-
-    // Hide and pool all active particle meshes
-    while (activeMeshes.length > 0) {
-      const mesh = activeMeshes.pop()!;
-      mesh.visible = false;
-      pool.push(mesh);
-    }
-
-    // Re-assign pooled meshes for current active engine particles
-    const particles = combatEngine.particles;
-    for (let i = 0; i < particles.length; i++) {
-      const p = particles[i];
-      let mesh: THREE.Mesh;
-
-      if (pool.length > 0) {
-        mesh = pool.pop()!;
-      } else {
-        const mat = new THREE.MeshBasicMaterial({ transparent: true });
-        mesh = new THREE.Mesh(sharedParticleGeoRef.current, mat);
-        pGroup.add(mesh);
-      }
-
-      const ratio = Math.max(0, p.lifetime / p.maxLifetime);
-      const animatedSize = Math.max(0.05, p.size * (0.35 + ratio * 0.65));
-      const baseOpacity = p.opacity !== undefined ? p.opacity : 1.0;
-
-      mesh.visible = true;
-      mesh.position.set(p.position.x, p.position.y, p.position.z);
-      mesh.scale.setScalar(animatedSize);
-
-      const mat = mesh.material as THREE.MeshBasicMaterial;
-      mat.color.setStyle(p.color);
-      mat.opacity = Math.min(1.0, ratio * 1.25) * baseOpacity;
-
-      activeMeshes.push(mesh);
-    }
   };
 
   // Create Deep Space Background Starfield

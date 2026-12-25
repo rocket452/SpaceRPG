@@ -17,6 +17,10 @@ There is no automated test suite. Run lint and build, then check the change in t
 
 The computer-flown crew should win nearly every time in 5 to 7 minutes with the support ship under 20% of the damage, and every row with an idle player should be a defeat.
 
+## Combat effects
+
+`src/fx/` draws beams, shields, explosions, trails and glow. The engine never draws: it reports one-off events with `emitEffect`, and `CombatEffects` reads the rest from its state each frame. Each kind of effect is one instanced draw call, so add new looks as styles of an existing batch where possible. Colours above 1 glow. On a slow machine `PostFx` lowers the picture quality by itself; add `?fullfx` to the address to keep it at full quality while comparing pictures.
+
 ## Skills
 
 Use the relevant skill in `.agents/skills/`:

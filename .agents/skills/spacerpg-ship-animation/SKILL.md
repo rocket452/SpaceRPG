@@ -15,9 +15,10 @@ Adapted from the `crossfire-animation` skill in rocket452/crossFire. Ships here 
 | --- | --- |
 | Banking and heading | `shipGroup.rotation` in ThreeCanvas.tsx |
 | Speed, turn rate, drift | `ShipFlightController.updateFlightPhysics` |
-| Dash flare and camera kick | `engineFlareBurstTimer` and `fovKickbackTimer`: `executeVectorBurst` sets them, nothing counted them down or drew them when this was written |
+| Dash flare and camera kick | the `burst` event in CombatEffects.ts. `engineFlareBurstTimer` and `fovKickbackTimer` are set by `executeVectorBurst` but nothing reads them |
 | Muzzle positions and arcs | `src/game/WeaponHardpoint.ts`, hardpoints in ShipArchetypeDefinitions.ts |
-| Beams, impacts, particles | beam and particle sections of ThreeCanvas.tsx |
+| Beams, shields, impacts, explosions, trails | `src/fx/CombatEffects.ts`, which reads engine state each frame. One-off events arrive through `emitEffect` in the engine |
+| Glow, exposure and the slow-machine fallback | `src/fx/PostFx.ts` |
 
 ## Pose and move
 

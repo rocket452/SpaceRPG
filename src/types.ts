@@ -311,7 +311,10 @@ export interface BeamEffect {
   thickness?: number;
   duration: number; // remaining seconds
   maxDuration: number;
+  style?: BeamStyle; // look of the beam, phaser if left out
 }
+
+export type BeamStyle = 'phaser' | 'disruptor' | 'repair' | 'shield' | 'siphon' | 'obliteration';
 
 export interface ShieldImpactEffect {
   id: string;
@@ -323,16 +326,16 @@ export interface ShieldImpactEffect {
   beamId?: string;
 }
 
-export interface ExplosionParticle {
-  id: string;
-  position: { x: number; y: number; z: number };
-  color: string;
-  size: number;
-  velocity: { x: number; y: number; z: number };
-  lifetime: number;
-  maxLifetime: number;
-  opacity?: number;
-}
+type EffectPosition = { x: number; y: number; z: number };
+
+/** Something that happened once and should be seen. The engine reports it, src/fx/CombatEffects.ts draws it. */
+export type EffectEvent =
+  | { kind: 'sparks'; position: EffectPosition; color: string; count: number; surface: 'energy' | 'hull' | 'rock' }
+  | { kind: 'mend'; position: EffectPosition; color: string }
+  | { kind: 'explosion'; position: EffectPosition; size: number; shipId?: string; rock?: boolean }
+  | { kind: 'mine'; position: EffectPosition; radius: number }
+  | { kind: 'burst'; shipId: string }
+  | { kind: 'healWave'; position: EffectPosition; radius: number };
 
 export interface CombatLogEntry {
   id: string;

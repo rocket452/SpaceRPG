@@ -343,7 +343,7 @@ export class BossRaidModeController {
 
     const damage = rawDamage * (weaponType.includes('torpedo') ? 1 : RAID_TUNING.generator.lightWeaponShare);
     ship.hull = Math.max(0, ship.hull - damage);
-    engine.createImpactSparks(impactPos || ship.position, '#67e8f9', 14);
+    engine.createImpactSparks(impactPos || ship.position, '#67e8f9', 14, 'hull');
     soundManager.playHullImpact();
     engine.addLog(
       `${ship.name} took ${Math.round(damage)} damage (${Math.round(ship.hull)}/${ship.maxHull})`,
@@ -429,7 +429,6 @@ export class BossRaidModeController {
 
     this.fire.burnTime += delta;
     ship.hull = Math.max(0, ship.hull - Math.min(maxDamage, startDamage + damageGrowth * this.fire.burnTime) * delta);
-    if (Math.random() < delta * 40) this.spawnFlame(ship, engine);
 
     if (ship.hull <= 0) {
       this.fire = null;
@@ -444,20 +443,6 @@ export class BossRaidModeController {
     if (this.fire.repairsLeft > 0) return;
     this.fire = null;
     engine.addLog(`FIRE OUT! ${ship.name} is safe.`, 'heal');
-  }
-
-  private spawnFlame(ship: ShipEntity, engine: SpaceCombatEngine): void {
-    const spread = () => (Math.random() - 0.5) * 5;
-    const life = 0.5 + Math.random() * 0.5;
-    engine.particles.push({
-      id: `reactor_fire_${Date.now()}_${Math.random()}`,
-      position: { x: ship.position.x + spread(), y: ship.position.y + 0.8, z: ship.position.z + spread() },
-      velocity: { x: spread() * 0.4, y: 5 + Math.random() * 4, z: spread() * 0.4 },
-      color: Math.random() < 0.5 ? '#fb923c' : '#ef4444',
-      size: 0.6 + Math.random() * 0.8,
-      lifetime: life,
-      maxLifetime: life,
-    });
   }
 
   // ---------------------------------------------------------------- Boss
@@ -596,6 +581,7 @@ export class BossRaidModeController {
       thickness: blocked ? 3.4 : 3.8,
       duration: 1.5,
       maxDuration: 1.5,
+      style: 'obliteration',
     });
     engine.createImpactSparks(impactPos, color, blocked ? 24 : 30);
 

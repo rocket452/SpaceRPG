@@ -1,0 +1,249 @@
+import * as THREE from 'three';
+import type { ShieldArcKey, ShieldImpactEffect, ShipEntity } from '../types';
+import { ShipModelBuilder } from '../game/shipModelBuilder';
+import { approach, fxMaterial, InstancePool, NOISE } from './shared';
+
+/** Order of the sides in the shader. */
+export const ARCS: ShieldArcKey[] = ['front', 'starboard', 'back', 'port'];
+/** Height of the bubble against its width. */
+const FLATTEN = 0.62;
+/** At or below this share a side counts as gone. The engine lets shots through at the same value. */
+const GONE = 0.05;
+const HITS = 4;
+
+const vertex = /* glsl */ `
+attribute vec3 bary;
+attribute vec4 c0, c1, c2;     // the three cell centres of this triangle, with a random number each
+attribute vec4 a0;             // centre, radius
+attribute vec4 a1;             // sine and cosine of the heading, unused, seed
+attribute vec4 a2, a3, a4;     // per side: strength 0-1, struck 0-1, how much of it stands 0-1
+attribute vec4 a5, a6, a7, a8; // hits: direction times force, age
+varying vec3 vBary, vAt, vNormal2, vWorld;
+flat varying vec4 vC0, vC1, vC2, vLevel, vStruck, vUp, vH0, vH1, vH2, vH3;
+flat varying float vSeed;
+vec3 turn(vec3 p) { return vec3(p.x * a1.y + p.z * a1.x, p.y, p.z * a1.y - p.x * a1.x); }
+void main() {
+  vBary = bary; vC0 = c0; vC1 = c1; vC2 = c2;
+  vLevel = a2; vStruck = a3; vUp = a4;
+  vH0 = a5; vH1 = a6; vH2 = a7; vH3 = a8;
+  vSeed = a1.w;
+  vAt = position;
+  vNormal2 = turn(normalize(position / vec3(1.0, ${FLATTEN}, 1.0)));
+  vWorld = a0.xyz + turn(position * vec3(1.0, ${FLATTEN}, 1.0)) * a0.w;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+}`;
+
+const fragment = /* glsl */ `
+uniform float uTime;
+varying vec3 vBary, vAt, vNormal2, vWorld;
+flat varying vec4 vC0, vC1, vC2, vLevel, vStruck, vUp, vH0, vH1, vH2, vH3;
+flat varying float vSeed;
+${NOISE}
+float pick(vec4 v, int i) { return i == 0 ? v.x : i == 1 ? v.y : i == 2 ? v.z : v.w; }
+// x: lights whole cells, y: smooth ripples
+vec2 hit(vec4 h, vec3 cell, vec3 at) {
+  float force = length(h.xyz);
+  if (force < 0.01) return vec2(0.0);
+  vec3 dir = h.xyz / force;
+  float d = acos(clamp(dot(cell, dir), -1.0, 1.0));
+  float s = acos(clamp(dot(at, dir), -1.0, 1.0));
+  float spot = exp(-d * d * 16.0);
+  float wave = exp(-pow((d - h.w * 2.4) * 4.5, 2.0)) * exp(-h.w * 1.3);
+  float ripple = pow(0.5 + 0.5 * sin(s * 26.0 - h.w * 24.0), 3.0) * exp(-s * 3.0);
+  return vec2(spot * 1.2 + wave * 0.9, ripple) * force;
+}
+void main() {
+  vec3 b = vBary;
+  vec4 cell = b.x >= b.y && b.x >= b.z ? vC0 : b.y >= b.z ? vC1 : vC2;
+  float top = max(b.x, max(b.y, b.z)), low = min(b.x, min(b.y, b.z));
+  float edge = top - (1.0 - top - low);               // 0 on the border between two cells
+  float soft = fwidth(edge);
+  float line = 1.0 - smoothstep(0.05, 0.05 + soft * 1.6, edge);
+  line *= 1.0 - smoothstep(0.25, 0.8, soft);          // far away the lines would only flicker
+
+  vec3 at = normalize(vAt);
+  float bearing = atan(cell.x, cell.z), turned = abs(bearing);
+  int side = turned < 0.7854 ? 0 : turned > 2.3562 ? 2 : bearing > 0.0 ? 1 : 3;
+  float level = pick(vLevel, side), struck = pick(vStruck, side), up = pick(vUp, side);
+
+  // Cells switch on from the belt outwards, and off the same way
+  float order = abs(cell.y) * 0.65 + cell.w * 0.35;
+  float there = smoothstep(order, order + 0.06, up * 1.12);
+  if (there <= 0.0) discard;
+  float fresh = there * (1.0 - smoothstep(order + 0.06, order + 0.35, up * 1.12)) * step(up, 0.995);
+
+  vec3 c = mix(vec3(0.94, 0.06, 0.05), vec3(0.98, 0.42, 0.03), smoothstep(0.28, 0.32, level));
+  c = mix(c, vec3(0.04, 0.5, 0.95), smoothstep(0.58, 0.62, level));
+  float full = mix(0.35, 1.0, smoothstep(cell.w - 0.12, cell.w + 0.02, level * 1.35)); // weak sides have dead cells
+  float unsteady = level < 0.3 ? 0.55 + 0.45 * step(0.35, hash2(vec2(cell.w * 91.0, floor(uTime * 14.0)))) : 1.0;
+
+  c *= 1.0 + 0.9 * (1.0 - smoothstep(0.55, 0.62, level));                              // warnings stand out
+
+  vec3 eye = normalize(cameraPosition - vWorld);
+  float rim = pow(1.0 - abs(dot(normalize(vNormal2), eye)), 2.6);
+  float belt = exp(-at.y * at.y * 9.0);
+  float shimmer = 0.8 + 0.2 * sin(uTime * 1.7 + cell.w * 40.0 + vSeed * 9.0);
+  // Dark seams between the four sides
+  float seam = smoothstep(0.02, 0.09, abs(turned - 0.7854)) * smoothstep(0.02, 0.09, abs(turned - 2.3562));
+
+  // At rest it is a lit band around the ship. The top stays clear until something hits it.
+  float low2 = smoothstep(0.75, 0.1, abs(at.y));
+  float idle = (0.012 + 0.07 * belt + 0.3 * rim * low2 + line * (0.02 + 0.2 * belt + 0.2 * rim * low2)) * full * shimmer * unsteady;
+  idle *= (0.3 + 0.7 * seam) * (gl_FrontFacing ? 1.0 : 0.55);
+  vec2 e = hit(vH0, cell.xyz, at) + hit(vH1, cell.xyz, at) + hit(vH2, cell.xyz, at) + hit(vH3, cell.xyz, at);
+  float flash = struck * (0.05 + 0.22 * rim + line * 0.32) * (gl_FrontFacing ? 1.0 : 0.4);
+  vec3 bright = mix(c, vec3(1.0), 0.35);
+  vec3 col = c * (idle * 1.5 + flash * 1.6) + c * e.y * 1.3 + mix(c, bright, 0.5) * e.x * (0.6 + line * 1.9) + bright * fresh * (0.5 + line * 1.6);
+  gl_FragColor = vec4(col * there, 0.0);
+}`;
+
+/** Sphere of triangles whose shader draws one six-sided cell around every corner. */
+function honeycombSphere(detail: number): THREE.BufferGeometry {
+  const sphere = new THREE.IcosahedronGeometry(1, detail);
+  const at = sphere.getAttribute('position');
+  const cells: number[][] = [[], [], []];
+  const bary: number[] = [];
+  const seeds = new Map<string, number>();
+  for (let v = 0; v < at.count; v += 3) {
+    const corners = [0, 1, 2].map((k) => {
+      const [x, y, z] = [at.getX(v + k), at.getY(v + k), at.getZ(v + k)];
+      const key = `${x.toFixed(3)},${y.toFixed(3)},${z.toFixed(3)}`.replace(/-0\.000/g, '0.000');
+      if (!seeds.has(key)) seeds.set(key, (seeds.size * 0.61803) % 1);
+      return [x, y, z, seeds.get(key)!];
+    });
+    for (let k = 0; k < 3; k++) {
+      bary.push(+(k === 0), +(k === 1), +(k === 2));
+      corners.forEach((corner, i) => cells[i].push(...corner));
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', at.clone());
+  geometry.setAttribute('bary', new THREE.Float32BufferAttribute(bary, 3));
+  cells.forEach((data, i) => geometry.setAttribute(`c${i}`, new THREE.Float32BufferAttribute(data, 4)));
+  sphere.dispose();
+  return geometry;
+}
+
+interface Hit {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  age: number;
+  force: number;
+}
+
+interface Bubble {
+  shares: number[];
+  struck: number[];
+  standing: number[];
+  hits: Hit[];
+  seed: number;
+}
+
+/** Shield bubbles of all ships, in one draw call. */
+export class Shields {
+  readonly pool: InstancePool;
+  private readonly bubbles = new Map<string, Bubble>();
+
+  constructor(time: THREE.IUniform<number>) {
+    this.pool = new InstancePool(
+      honeycombSphere(4),
+      fxMaterial(vertex, fragment, { uTime: time }),
+      64,
+      ['a0', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8'],
+      18
+    );
+  }
+
+  /** `onCollapse` and `onReturn` are called when a side goes down or comes back. */
+  update(
+    dt: number,
+    ships: ShipEntity[],
+    impacts: ShieldImpactEffect[],
+    onCollapse: (ship: ShipEntity, side: number) => void,
+    onReturn: (ship: ShipEntity, side: number) => void
+  ) {
+    const seen = new Set<string>();
+    this.pool.begin();
+    ships.forEach((ship) => {
+      if (ship.isDestroyed || !ARCS.some((key) => ship.shields[key].max > 0)) return;
+      seen.add(ship.id);
+      const shares = ARCS.map((key) => (ship.shields[key].max > 0 ? ship.shields[key].current / ship.shields[key].max : 0));
+      let bubble = this.bubbles.get(ship.id);
+      if (!bubble) {
+        bubble = { shares, struck: [0, 0, 0, 0], standing: shares.map((s) => +(s > GONE)), hits: [], seed: Math.random() };
+        this.bubbles.set(ship.id, bubble);
+      }
+      const own = impacts.filter((impact) => impact.shipId === ship.id);
+
+      shares.forEach((share, side) => {
+        const was = bubble.shares[side] > GONE;
+        const is = share > GONE;
+        if (was && !is) onCollapse(ship, side);
+        if (!was && is) onReturn(ship, side);
+        bubble.shares[side] = share;
+        const step = is ? dt / 0.8 : -dt / 0.3;
+        bubble.standing[side] = Math.min(1, Math.max(0, bubble.standing[side] + step));
+        const hit = own.some((impact) => impact.arc === ARCS[side]);
+        bubble.struck[side] += ((hit ? 1 : 0) - bubble.struck[side]) * approach(hit ? 30 : 5, dt);
+      });
+
+      this.trackHits(bubble, ship, own, dt);
+      this.write(ship, bubble);
+    });
+    this.pool.end();
+    this.bubbles.forEach((_, id) => {
+      if (!seen.has(id)) this.bubbles.delete(id);
+    });
+  }
+
+  clear() {
+    this.bubbles.clear();
+    this.pool.begin();
+    this.pool.end();
+  }
+
+  private trackHits(bubble: Bubble, ship: ShipEntity, impacts: ShieldImpactEffect[], dt: number) {
+    bubble.hits.forEach((hit) => {
+      hit.age += dt;
+      if (!impacts.some((impact) => impact.id === hit.id)) hit.force -= hit.force * approach(4.5, dt);
+    });
+    bubble.hits = bubble.hits.filter((hit) => hit.force > 0.02);
+    const sin = Math.sin(ship.rotation.y);
+    const cos = Math.cos(ship.rotation.y);
+    impacts.forEach((impact) => {
+      let hit = bubble.hits.find((h) => h.id === impact.id);
+      if (!hit) {
+        hit = { id: impact.id, x: 0, y: 0, z: 1, age: 0, force: 1 };
+        if (bubble.hits.length >= HITS) bubble.hits.shift();
+        bubble.hits.push(hit);
+      }
+      const dx = impact.position.x - ship.position.x;
+      const dz = impact.position.z - ship.position.z;
+      const x = dx * cos - dz * sin;
+      const y = (impact.position.y - ship.position.y) / FLATTEN;
+      const z = dx * sin + dz * cos;
+      const length = Math.hypot(x, y, z) || 1;
+      hit.x = x / length;
+      hit.y = y / length;
+      hit.z = z / length;
+    });
+  }
+
+  private write(ship: ShipEntity, bubble: Bubble) {
+    const d = this.pool.data;
+    let i = this.pool.next();
+    const put = (...values: number[]) => values.forEach((value) => (d[i++] = value));
+    put(ship.position.x, ship.position.y, ship.position.z, ShipModelBuilder.getShieldRadius(ship.shipClass.modelType));
+    put(Math.sin(ship.rotation.y), Math.cos(ship.rotation.y), 0, bubble.seed);
+    put(...bubble.shares);
+    put(...bubble.struck);
+    put(...bubble.standing);
+    for (let h = 0; h < HITS; h++) {
+      const hit = bubble.hits[h];
+      if (hit) put(hit.x * hit.force, hit.y * hit.force, hit.z * hit.force, hit.age);
+      else put(0, 0, 0, 0);
+    }
+  }
+}

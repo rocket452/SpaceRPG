@@ -2,7 +2,7 @@ import {
   Asteroid,
   BeamEffect,
   CombatLogEntry,
-  ExplosionParticle,
+  EffectEvent,
   PowerLevels,
   PowerPreset,
   Projectile,
@@ -36,7 +36,7 @@ export class SpaceCombatEngine {
   public beamEffects: BeamEffect[] = [];
   public ordnances: ZoningOrdnance[] = [];
   public shieldImpacts: ShieldImpactEffect[] = [];
-  public particles: ExplosionParticle[] = [];
+  public effectEvents: EffectEvent[] = []; // emptied by the view
   public combatLogs: CombatLogEntry[] = [];
   public siegeController: StarbaseSiegeModeController | null = null;
   public bossRaidController: BossRaidModeController | null = null;
@@ -237,8 +237,7 @@ export class SpaceCombatEngine {
 
       // Register collision signal listener for impact sparks and sound effects
       astObj.onCollision((_ast, _shipName, _damage, impactPoint) => {
-        this.createImpactSparks(impactPoint, '#f97316', 10);
-        this.createImpactSparks(impactPoint, '#cbd5e1', 8);
+        this.createImpactSparks(impactPoint, '#f97316', 14, 'rock');
         soundManager.playHullImpact();
       });
 
@@ -260,12 +259,10 @@ export class SpaceCombatEngine {
 
     asteroid.health -= damage;
 
-    this.createImpactSparks(impactPoint, '#f97316', 14);
-    this.createImpactSparks(impactPoint, '#cbd5e1', 10);
+    this.createImpactSparks(impactPoint, '#f97316', 18, 'rock');
 
     if (asteroid.health <= 0) {
-      this.createExplosionParticles(impactPoint, 35);
-      this.createImpactSparks(impactPoint, '#e2e8f0', 30);
+      this.emitEffect({ kind: 'explosion', position: { ...asteroid.position }, size: asteroid.radius * 1.3, rock: true });
       soundManager.playExplosion();
       this.addLog(`${attackerName}'s ${weaponName} destroyed an asteroid!`, 'system');
       this.asteroids = this.asteroids.filter((a) => a.id !== asteroid.id);
@@ -890,30 +887,13 @@ export class SpaceCombatEngine {
     const explosionPos = interceptPoint || { ...ordnance.position };
 
     soundManager.playExplosion();
-    this.createImpactSparks(explosionPos, isShotDownEarly ? '#f59e0b' : '#00e5ff', 45);
-
-    for (let i = 0; i < 30; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const speed = 10 + Math.random() * 25;
-      this.particles.push({
-        id: `mine_exp_${Date.now()}_${Math.random()}`,
-        position: { ...explosionPos },
-        velocity: {
-          x: Math.cos(angle) * speed,
-          y: (Math.random() - 0.5) * 12,
-          z: Math.sin(angle) * speed,
-        },
-        color: isShotDownEarly ? '#f59e0b' : Math.random() > 0.5 ? '#00e5ff' : '#ff4500',
-        size: 0.5 + Math.random() * 1.0,
-        lifetime: 0.5 + Math.random() * 0.6,
-        maxLifetime: 1.1,
-      });
-    }
 
     // Skillshot Interception: if shot down prior to proximity trigger, detonates with reduced (30%) splash radius and damage
     const radiusMultiplier = isShotDownEarly ? 0.3 : 1.0;
     const blastRadius = (ordnance.hazardRadius || 30.0) * radiusMultiplier;
     const baseDamage = Math.round((ordnance.damage || 800) * radiusMultiplier);
+
+    this.emitEffect({ kind: 'mine', position: { ...explosionPos }, radius: blastRadius });
 
     const allShips = [this.player, ...this.enemies].filter((s) => !s.isDestroyed);
 
@@ -1040,40 +1020,6 @@ export class SpaceCombatEngine {
   private updateShipMovement(ship: ShipEntity, delta: number) {
     // Delegates EVE-style heavy inertia and momentum physics to ShipFlightController
     ShipFlightController.updateFlightPhysics(ship, delta);
-
-    // 3. Spawn faint vapor trail behind impulse engines while traveling
-    if (ship.speed > 0.5 && Math.random() < 0.65) {
-      const backDist = 2.4; // Position behind stern engines
-      const forwardX = Math.sin(ship.rotation.y);
-      const forwardZ = Math.cos(ship.rotation.y);
-
-      // Offset left/right slightly for dual impulse nozzle spread
-      const sideSpread = (Math.random() - 0.5) * 0.9;
-      const sideX = Math.cos(ship.rotation.y) * sideSpread;
-      const sideZ = -Math.sin(ship.rotation.y) * sideSpread;
-
-      const vaporX = ship.position.x - forwardX * backDist + sideX;
-      const vaporZ = ship.position.z - forwardZ * backDist + sideZ;
-      const vaporY = ship.position.y + (Math.random() - 0.5) * 0.2;
-
-      // Color: soft translucent cyan for player, soft warm amber for enemies
-      const vaporColor = ship.isPlayer ? '#a5f3fc' : '#fde68a';
-
-      this.particles.push({
-        id: `vapor_${Date.now()}_${Math.random()}`,
-        position: { x: vaporX, y: vaporY, z: vaporZ },
-        velocity: {
-          x: -forwardX * (ship.speed * 0.15) + (Math.random() - 0.5) * 0.5,
-          y: (Math.random() - 0.5) * 0.4,
-          z: -forwardZ * (ship.speed * 0.15) + (Math.random() - 0.5) * 0.5,
-        },
-        color: vaporColor,
-        size: 0.45 + Math.random() * 0.4,
-        lifetime: 0.7 + Math.random() * 0.5,
-        maxLifetime: 1.2,
-        opacity: 0.30, // Faint wispy vapor mist
-      });
-    }
   }
 
   // Shield regeneration & Subsystem recovery
@@ -1165,7 +1111,7 @@ export class SpaceCombatEngine {
             z: ship.position.z + Math.cos(heading) * 10,
           };
 
-          this.createImpactSparks(bowPos, '#ef4444', 35);
+          this.createImpactSparks(bowPos, '#ef4444', 35, 'hull');
           soundManager.playExplosion();
 
           this.addLog(
@@ -1185,7 +1131,7 @@ export class SpaceCombatEngine {
           if (ship.hull <= 0) {
             ship.isDestroyed = true;
             this.addLog(`DESTROYED: ${ship.name} was destroyed by plasma backfire explosion!`, 'kill');
-            this.createExplosionParticles(ship.position, 40);
+            this.explodeShip(ship);
           }
         }
       }
@@ -1425,6 +1371,7 @@ export class SpaceCombatEngine {
 
       // Find first valid target entity (or asteroid/ordnance) hit by phaser beam along line of sight
       const beamHit = this.findFirstBeamHit(shooter, sourcePos, target);
+      const beamStyle = weapon.type === 'disruptor_beam' ? 'disruptor' : 'phaser';
 
       if (beamHit.hitType === 'ordnance' && beamHit.ordnance) {
         this.beamEffects.push({
@@ -1439,6 +1386,7 @@ export class SpaceCombatEngine {
           thickness: weapon.thickness || 1.0,
           duration: 1.40,
           maxDuration: 1.40,
+          style: beamStyle,
         });
 
         soundManager.playPhaserBeam(weapon.color);
@@ -1459,6 +1407,7 @@ export class SpaceCombatEngine {
           thickness: weapon.thickness || 1.0,
           duration: 1.40,
           maxDuration: 1.40,
+          style: beamStyle,
         });
 
         soundManager.playPhaserBeam(weapon.color);
@@ -1484,6 +1433,7 @@ export class SpaceCombatEngine {
         thickness: weapon.thickness || 1.0,
         duration: beamDuration,
         maxDuration: beamDuration,
+        style: beamStyle,
       });
 
       soundManager.playPhaserBeam(weapon.color);
@@ -1579,12 +1529,13 @@ export class SpaceCombatEngine {
         thickness: weapon.thickness || 1.8,
         duration: 1.2,
         maxDuration: 1.2,
+        style: isShieldBeam ? 'shield' : 'repair',
       });
     }
 
     if (isShieldBeam) {
       const restored = DirectionalShieldSystem.restoreShields(chosenAlly, healAmount);
-      this.createImpactSparks(impactPos, '#38bdf8', 10);
+      this.emitEffect({ kind: 'mend', position: { ...chosenAlly.position }, color: '#38bdf8' });
       if (shooter.isPlayer || chosenAlly.isPlayer) {
         soundManager.playPowerPreset();
       }
@@ -1599,7 +1550,7 @@ export class SpaceCombatEngine {
       chosenAlly.hull = Math.min(chosenAlly.maxHull, chosenAlly.hull + healAmount);
       const repaired = Math.round(chosenAlly.hull - beforeHull);
       this.bossRaidController?.onHullRepaired(chosenAlly, this);
-      this.createImpactSparks(impactPos, '#10b981', 10);
+      this.emitEffect({ kind: 'mend', position: { ...chosenAlly.position }, color: '#10b981' });
       if (shooter.isPlayer || chosenAlly.isPlayer) {
         soundManager.playPowerPreset();
       }
@@ -1843,7 +1794,7 @@ export class SpaceCombatEngine {
 
       if (res.hull_damage_applied > 0) {
         soundManager.playHullImpact();
-        this.createImpactSparks(impactPos, '#ff4500', 12);
+        this.createImpactSparks(impactPos, '#ff7a1c', 12, 'hull');
         this.addLog(
           `${target.name} took ${Math.round(res.hull_damage_applied)} HULL damage (${Math.round(target.hull)}/${target.maxHull})`,
           'damage_hull',
@@ -1855,7 +1806,7 @@ export class SpaceCombatEngine {
       if (res.minion_destroyed) {
         target.isDestroyed = true;
         soundManager.playExplosion();
-        this.createExplosionParticles(target.position, 35);
+        this.explodeShip(target);
         this.addLog(
           `MINION DESTROYED! ${shooter ? shooter.name : 'Unknown'} scored fatal blow on ${target.name}!`,
           'kill',
@@ -1975,7 +1926,7 @@ export class SpaceCombatEngine {
       const hullDamage = actualDamage * effectiveHullMult;
       target.hull = Math.max(0, target.hull - hullDamage);
 
-      this.createImpactSparks(impactPos, '#ff4500', 12);
+      this.createImpactSparks(impactPos, '#ff7a1c', 12, 'hull');
 
       const hitLogSource: 'player' | 'enemy' | 'system' = target.isPlayer ? 'enemy' : shooter.isPlayer ? 'player' : 'system';
 
@@ -2000,7 +1951,7 @@ export class SpaceCombatEngine {
     ship.hull = 0;
     soundManager.playExplosion();
     this.addLog(message, 'kill');
-    this.createExplosionParticles(ship.position, ship.shipClass.modelType === 'cube' ? 60 : 35);
+    this.explodeShip(ship);
   }
 
   // Subsystem targeting (Weapons, Shields, Engines, Aux)
@@ -2066,6 +2017,7 @@ export class SpaceCombatEngine {
       case 'vector_burst': {
         const movementDir = ship.isPlayer ? this.activeMovementKeys : (ship as any).aiVectorDirection;
         const res = ShipFlightController.executeVectorBurst(ship, movementDir);
+        this.emitEffect({ kind: 'burst', shipId: ship.id });
         this.addLog(
           `VECTOR BURST: ${ship.name} canceled active drift momentum & applied 25m/s impulse thrust (heading ${res.boostDirectionDeg}°) with 0.2s I-Frame!`,
           'ability'
@@ -2140,6 +2092,7 @@ export class SpaceCombatEngine {
               color: '#06b6d4',
               duration: 1.0,
               maxDuration: 1.0,
+              style: 'siphon',
             });
 
             this.createImpactSparks(impactPos, '#06b6d4', 12);
@@ -2171,6 +2124,8 @@ export class SpaceCombatEngine {
             this.getDistance(ship.position, a.position) <= 220
         );
 
+        this.emitEffect({ kind: 'healWave', position: { ...ship.position }, radius: 70 });
+
         let totalShieldRestored = 0;
         let totalHullRestored = 0;
         allies.forEach((ally) => {
@@ -2179,7 +2134,7 @@ export class SpaceCombatEngine {
           ally.hull = Math.min(ally.maxHull, ally.hull + 180);
           totalHullRestored += Math.round(ally.hull - prevHull);
           this.bossRaidController?.onHullRepaired(ally, this);
-          this.createImpactSparks(ally.position, '#38bdf8', 12);
+          this.emitEffect({ kind: 'mend', position: { ...ally.position }, color: '#34d399' });
 
           if (ally.id !== ship.id) {
             this.beamEffects.push({
@@ -2193,6 +2148,7 @@ export class SpaceCombatEngine {
               thickness: 2.0,
               duration: 1.1,
               maxDuration: 1.1,
+              style: 'repair',
             });
           }
         });
@@ -3034,27 +2990,6 @@ export class SpaceCombatEngine {
       proj.position.x += proj.velocity.x * delta;
       proj.position.z += proj.velocity.z * delta;
 
-      // Spawning trailing plasma exhaust trail behind traveling torpedoes / pulse bolts
-      if (Math.random() < (proj.isPulse ? 0.4 : 0.75)) {
-        this.particles.push({
-          id: `trail_${Date.now()}_${Math.random()}`,
-          position: {
-            x: proj.position.x + (Math.random() - 0.5) * 0.3,
-            y: proj.position.y + (Math.random() - 0.5) * 0.3,
-            z: proj.position.z + (Math.random() - 0.5) * 0.3,
-          },
-          velocity: {
-            x: -proj.velocity.x * 0.15 + (Math.random() - 0.5) * 2.0,
-            y: (Math.random() - 0.5) * 2.0,
-            z: -proj.velocity.z * 0.15 + (Math.random() - 0.5) * 2.0,
-          },
-          color: proj.color,
-          size: proj.isPulse ? 0.18 + Math.random() * 0.2 : 0.25 + Math.random() * 0.35,
-          lifetime: proj.isPulse ? 0.15 + Math.random() * 0.15 : 0.3 + Math.random() * 0.25,
-          maxLifetime: proj.isPulse ? 0.3 : 0.55,
-        });
-      }
-
       // Check collision with hostile Zoning Ordnance (2.5m Area3D collider)
       const projOwner = allShips.find((s) => s.id === proj.ownerId);
       const projOwnerTeam = projOwner ? projOwner.team || (projOwner.isPlayer ? 'alpha' : 'beta') : 'alpha';
@@ -3152,23 +3087,25 @@ export class SpaceCombatEngine {
     }
   }
 
-  // Create weapon impact sparks
-  public createImpactSparks(pos: { x: number; y: number; z: number }, color: string, count: number = 10) {
-    for (let i = 0; i < count; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const speed = 6 + Math.random() * 16;
-      const vy = (Math.random() - 0.5) * 12;
+  /** Reports something for the view to draw. Nobody empties the list in headless runs, so it is kept short. */
+  public emitEffect(event: EffectEvent) {
+    this.effectEvents.push(event);
+    if (this.effectEvents.length > 150) this.effectEvents.shift();
+  }
 
-      this.particles.push({
-        id: `spark_${Date.now()}_${Math.random()}`,
-        position: { ...pos },
-        velocity: { x: Math.cos(angle) * speed, y: vy, z: Math.sin(angle) * speed },
-        color: Math.random() > 0.3 ? color : '#ffffff',
-        size: 0.25 + Math.random() * 0.6,
-        lifetime: 0.3 + Math.random() * 0.45,
-        maxLifetime: 0.75,
-      });
-    }
+  /** Weapon impact. `surface` is what was struck: a shield or beam, bare hull, or an asteroid. */
+  public createImpactSparks(
+    pos: { x: number; y: number; z: number },
+    color: string,
+    count: number = 10,
+    surface: 'energy' | 'hull' | 'rock' = 'energy'
+  ) {
+    this.emitEffect({ kind: 'sparks', position: { ...pos }, color, count, surface });
+  }
+
+  private explodeShip(ship: ShipEntity) {
+    const size = ShipModelBuilder.getHullRadius(ship.shipClass.modelType) * 1.5;
+    this.emitEffect({ kind: 'explosion', position: { ...ship.position }, size, shipId: ship.id });
   }
 
   // Update visual effects
@@ -3268,63 +3205,6 @@ export class SpaceCombatEngine {
       if (this.shieldImpacts[i].duration <= 0) {
         this.shieldImpacts.splice(i, 1);
       }
-    }
-
-    // Particles
-    if (this.particles.length > 120) {
-      this.particles.splice(0, this.particles.length - 120);
-    }
-
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
-      p.lifetime -= delta;
-      p.position.x += p.velocity.x * delta;
-      p.position.y += p.velocity.y * delta;
-      p.position.z += p.velocity.z * delta;
-
-      if (p.lifetime <= 0) {
-        this.particles.splice(i, 1);
-      }
-    }
-  }
-
-  // Create rich multi-stage debris particles on explosion
-  private createExplosionParticles(pos: { x: number; y: number; z: number }, count: number = 30) {
-    // Stage 1: Central White Flash Core
-    for (let i = 0; i < 8; i++) {
-      this.particles.push({
-        id: `core_${Date.now()}_${Math.random()}`,
-        position: { ...pos },
-        velocity: {
-          x: (Math.random() - 0.5) * 4,
-          y: (Math.random() - 0.5) * 4,
-          z: (Math.random() - 0.5) * 4,
-        },
-        color: '#ffffff',
-        size: 1.2 + Math.random() * 1.5,
-        lifetime: 0.25 + Math.random() * 0.2,
-        maxLifetime: 0.45,
-      });
-    }
-
-    // Stage 2: Fiery Plasma Debris Sparks
-    for (let i = 0; i < count; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const speed = 12 + Math.random() * 28;
-      const vy = (Math.random() - 0.5) * 18;
-
-      const colors = ['#f97316', '#ef4444', '#f59e0b', '#38bdf8', '#22c55e'];
-      const chosenColor = colors[Math.floor(Math.random() * colors.length)];
-
-      this.particles.push({
-        id: `p_${Date.now()}_${Math.random()}`,
-        position: { ...pos },
-        velocity: { x: Math.cos(angle) * speed, y: vy, z: Math.sin(angle) * speed },
-        color: chosenColor,
-        size: 0.4 + Math.random() * 0.9,
-        lifetime: 1.0 + Math.random() * 1.8,
-        maxLifetime: 2.8,
-      });
     }
   }
 
@@ -3620,7 +3500,7 @@ export class SpaceCombatEngine {
         if (!droneEntity || droneEntity.isDestroyed || droneEntity.hull <= 0) {
           if (droneEntity) {
             droneEntity.isDestroyed = true;
-            this.createExplosionParticles(droneEntity.position, 20);
+            this.explodeShip(droneEntity);
           }
           drone.state = 'rebuilding';
           drone.rebuildTimer = 8.0;
@@ -3823,7 +3703,7 @@ export class SpaceCombatEngine {
 
           if (drone.fuseTimer <= 0 || enemyTarget || (hs.swarmWaypoint && distToTarget <= 5)) {
             // DETONATE! 250 AoE Heavy Kinetic Damage in 10m blast radius
-            this.createExplosionParticles(droneEntity.position, 35);
+            this.emitEffect({ kind: 'explosion', position: { ...droneEntity.position }, size: 8 });
             soundManager.playExplosion?.();
 
             const potentialVictims = [this.player, ...this.enemies].filter(

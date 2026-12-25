@@ -4,6 +4,7 @@ import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { Faction, FiringArc, ModelType, Weapon } from '../types';
 import { getWeaponColorTheme } from '../utils/weaponUtils';
 import { buildMeridian, buildSolace, buildWisp } from './auroraFleet';
+import { createLane, createSector } from '../fx/zones';
 
 export class ShipModelBuilder {
   private static loadedModelCache = new Map<string, THREE.Object3D>();
@@ -1411,254 +1412,6 @@ export class ShipModelBuilder {
     }
   }
 
-  // 4 Shield Arcs Mesh Visualizer (3D Volumetric Forcefield Arc Segments with Vertical Depth)
-  public static createShieldArcVisualizer(radius: number = 5.5): THREE.Group {
-    const shieldGroup = new THREE.Group();
-    shieldGroup.name = 'shield_arcs_visualizer';
-
-    const gap = 0.05; // Gap in radians between segments for a clean split look
-    const innerRadius = radius * 0.82;
-    const outerRadius = radius * 1.15;
-    const height = Math.max(0.9, radius * 0.21); // 3D vertical height of shield forcefield wall
-
-    const arcAngles = [
-      { key: 'front', startAngle: -Math.PI / 4, endAngle: Math.PI / 4 },
-      { key: 'starboard', startAngle: Math.PI / 4, endAngle: (3 * Math.PI) / 4 },
-      { key: 'back', startAngle: (3 * Math.PI) / 4, endAngle: (5 * Math.PI) / 4 },
-      { key: 'port', startAngle: (5 * Math.PI) / 4, endAngle: (7 * Math.PI) / 4 },
-    ];
-
-    arcAngles.forEach(({ key, startAngle, endAngle }) => {
-      const thetaStart = startAngle + gap;
-      const thetaLength = (endAngle - startAngle) - (2 * gap);
-      const thetaEnd = thetaStart + thetaLength;
-      const segments = 16;
-      const halfH = height / 2;
-
-      // Common material template
-      const baseMat = new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.25,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-
-      // 1. Primary Outer Curved Wall
-      const outerWallPos: number[] = [];
-      for (let i = 0; i < segments; i++) {
-        const t1 = thetaStart + (i / segments) * thetaLength;
-        const t2 = thetaStart + ((i + 1) / segments) * thetaLength;
-
-        const x1 = Math.sin(t1) * outerRadius;
-        const z1 = Math.cos(t1) * outerRadius;
-        const x2 = Math.sin(t2) * outerRadius;
-        const z2 = Math.cos(t2) * outerRadius;
-
-        outerWallPos.push(
-          x1, halfH, z1,   x1, -halfH, z1,  x2, -halfH, z2,
-          x1, halfH, z1,   x2, -halfH, z2,  x2, halfH, z2
-        );
-      }
-      const outerWallGeo = new THREE.BufferGeometry();
-      outerWallGeo.setAttribute('position', new THREE.Float32BufferAttribute(outerWallPos, 3));
-      outerWallGeo.computeVertexNormals();
-      const arcMesh = new THREE.Mesh(outerWallGeo, baseMat.clone());
-      arcMesh.name = `shield_arc_${key}`;
-
-      // 2. Secondary Inner Curved Wall
-      const innerWallPos: number[] = [];
-      for (let i = 0; i < segments; i++) {
-        const t1 = thetaStart + (i / segments) * thetaLength;
-        const t2 = thetaStart + ((i + 1) / segments) * thetaLength;
-
-        const x1 = Math.sin(t1) * innerRadius;
-        const z1 = Math.cos(t1) * innerRadius;
-        const x2 = Math.sin(t2) * innerRadius;
-        const z2 = Math.cos(t2) * innerRadius;
-
-        innerWallPos.push(
-          x1, halfH, z1,   x1, -halfH, z1,  x2, -halfH, z2,
-          x1, halfH, z1,   x2, -halfH, z2,  x2, halfH, z2
-        );
-      }
-      const innerWallGeo = new THREE.BufferGeometry();
-      innerWallGeo.setAttribute('position', new THREE.Float32BufferAttribute(innerWallPos, 3));
-      innerWallGeo.computeVertexNormals();
-      const innerWallMesh = new THREE.Mesh(innerWallGeo, baseMat.clone());
-      innerWallMesh.name = 'inner_wall';
-      arcMesh.add(innerWallMesh);
-
-      // 3. Top Cap
-      const topCapPos: number[] = [];
-      for (let i = 0; i < segments; i++) {
-        const t1 = thetaStart + (i / segments) * thetaLength;
-        const t2 = thetaStart + ((i + 1) / segments) * thetaLength;
-
-        const x1In = Math.sin(t1) * innerRadius;
-        const z1In = Math.cos(t1) * innerRadius;
-        const x1Out = Math.sin(t1) * outerRadius;
-        const z1Out = Math.cos(t1) * outerRadius;
-
-        const x2In = Math.sin(t2) * innerRadius;
-        const z2In = Math.cos(t2) * innerRadius;
-        const x2Out = Math.sin(t2) * outerRadius;
-        const z2Out = Math.cos(t2) * outerRadius;
-
-        topCapPos.push(
-          x1In, halfH, z1In,  x1Out, halfH, z1Out,  x2Out, halfH, z2Out,
-          x1In, halfH, z1In,  x2Out, halfH, z2Out,  x2In, halfH, z2In
-        );
-      }
-      const topCapGeo = new THREE.BufferGeometry();
-      topCapGeo.setAttribute('position', new THREE.Float32BufferAttribute(topCapPos, 3));
-      topCapGeo.computeVertexNormals();
-      const topCapMesh = new THREE.Mesh(topCapGeo, baseMat.clone());
-      topCapMesh.name = 'top_cap';
-      arcMesh.add(topCapMesh);
-
-      // 4. Floor (Bottom Cap)
-      const floorPos: number[] = [];
-      for (let i = 0; i < segments; i++) {
-        const t1 = thetaStart + (i / segments) * thetaLength;
-        const t2 = thetaStart + ((i + 1) / segments) * thetaLength;
-
-        const x1In = Math.sin(t1) * innerRadius;
-        const z1In = Math.cos(t1) * innerRadius;
-        const x1Out = Math.sin(t1) * outerRadius;
-        const z1Out = Math.cos(t1) * outerRadius;
-
-        const x2In = Math.sin(t2) * innerRadius;
-        const z2In = Math.cos(t2) * innerRadius;
-        const x2Out = Math.sin(t2) * outerRadius;
-        const z2Out = Math.cos(t2) * outerRadius;
-
-        floorPos.push(
-          x1In, -halfH, z1In,  x1Out, -halfH, z1Out,  x2Out, -halfH, z2Out,
-          x1In, -halfH, z1In,  x2Out, -halfH, z2Out,  x2In, -halfH, z2In
-        );
-      }
-      const floorGeo = new THREE.BufferGeometry();
-      floorGeo.setAttribute('position', new THREE.Float32BufferAttribute(floorPos, 3));
-      floorGeo.computeVertexNormals();
-      const floorMesh = new THREE.Mesh(floorGeo, baseMat.clone());
-      floorMesh.name = 'floor';
-      arcMesh.add(floorMesh);
-
-      // 5. Left Side Wall
-      const xInStart = Math.sin(thetaStart) * innerRadius;
-      const zInStart = Math.cos(thetaStart) * innerRadius;
-      const xOutStart = Math.sin(thetaStart) * outerRadius;
-      const zOutStart = Math.cos(thetaStart) * outerRadius;
-
-      const leftWallPos = [
-        xInStart, -halfH, zInStart,  xOutStart, -halfH, zOutStart,  xOutStart, halfH, zOutStart,
-        xInStart, -halfH, zInStart,  xOutStart, halfH, zOutStart,   xInStart, halfH, zInStart
-      ];
-      const leftWallGeo = new THREE.BufferGeometry();
-      leftWallGeo.setAttribute('position', new THREE.Float32BufferAttribute(leftWallPos, 3));
-      leftWallGeo.computeVertexNormals();
-      const leftSideWall = new THREE.Mesh(leftWallGeo, baseMat.clone());
-      leftSideWall.name = 'left_side_wall';
-      arcMesh.add(leftSideWall);
-
-      // 6. Right Side Wall
-      const xInEnd = Math.sin(thetaEnd) * innerRadius;
-      const zInEnd = Math.cos(thetaEnd) * innerRadius;
-      const xOutEnd = Math.sin(thetaEnd) * outerRadius;
-      const zOutEnd = Math.cos(thetaEnd) * outerRadius;
-
-      const rightWallPos = [
-        xInEnd, -halfH, zInEnd,  xOutEnd, -halfH, zOutEnd,  xOutEnd, halfH, zOutEnd,
-        xInEnd, -halfH, zInEnd,  xOutEnd, halfH, zOutEnd,   xInEnd, halfH, zInEnd
-      ];
-      const rightWallGeo = new THREE.BufferGeometry();
-      rightWallGeo.setAttribute('position', new THREE.Float32BufferAttribute(rightWallPos, 3));
-      rightWallGeo.computeVertexNormals();
-      const rightSideWall = new THREE.Mesh(rightWallGeo, baseMat.clone());
-      rightSideWall.name = 'right_side_wall';
-      arcMesh.add(rightSideWall);
-
-      // Helper for wireframe border lines
-      const lineMat = new THREE.LineBasicMaterial({
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.75,
-      });
-
-      const createArcLine = (r: number, y: number, name: string) => {
-        const points: THREE.Vector3[] = [];
-        for (let i = 0; i <= segments; i++) {
-          const t = thetaStart + (i / segments) * thetaLength;
-          points.push(new THREE.Vector3(Math.sin(t) * r, y, Math.cos(t) * r));
-        }
-        const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
-        const line = new THREE.Line(lineGeo, lineMat.clone());
-        line.name = name;
-        return line;
-      };
-
-      // Border lines
-      arcMesh.add(createArcLine(outerRadius, halfH, 'border'));
-      arcMesh.add(createArcLine(outerRadius, -halfH, 'bottom_border'));
-      arcMesh.add(createArcLine(outerRadius, 0, 'mid_border'));
-
-      // Vertical corner pillar lines
-      const leftPillarGeo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(xOutStart, -halfH, zOutStart),
-        new THREE.Vector3(xOutStart, halfH, zOutStart),
-      ]);
-      const leftPillar = new THREE.Line(leftPillarGeo, lineMat.clone());
-      leftPillar.name = 'side_line_start';
-      arcMesh.add(leftPillar);
-
-      const rightPillarGeo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(xOutEnd, -halfH, zOutEnd),
-        new THREE.Vector3(xOutEnd, halfH, zOutEnd),
-      ]);
-      const rightPillar = new THREE.Line(rightPillarGeo, lineMat.clone());
-      rightPillar.name = 'side_line_end';
-      arcMesh.add(rightPillar);
-
-      // Radial top and bottom connector lines
-      const leftFloorGeo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(xInStart, -halfH, zInStart),
-        new THREE.Vector3(xOutStart, -halfH, zOutStart),
-      ]);
-      const leftFloorLine = new THREE.Line(leftFloorGeo, lineMat.clone());
-      leftFloorLine.name = 'left_floor_line';
-      arcMesh.add(leftFloorLine);
-
-      const rightFloorGeo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(xInEnd, -halfH, zInEnd),
-        new THREE.Vector3(xOutEnd, -halfH, zOutEnd),
-      ]);
-      const rightFloorLine = new THREE.Line(rightFloorGeo, lineMat.clone());
-      rightFloorLine.name = 'right_floor_line';
-      arcMesh.add(rightFloorLine);
-
-      const leftTopGeo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(xInStart, halfH, zInStart),
-        new THREE.Vector3(xOutStart, halfH, zOutStart),
-      ]);
-      const leftTopLine = new THREE.Line(leftTopGeo, lineMat.clone());
-      leftTopLine.name = 'left_top_line';
-      arcMesh.add(leftTopLine);
-
-      const rightTopGeo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(xInEnd, halfH, zInEnd),
-        new THREE.Vector3(xOutEnd, halfH, zOutEnd),
-      ]);
-      const rightTopLine = new THREE.Line(rightTopGeo, lineMat.clone());
-      rightTopLine.name = 'right_top_line';
-      arcMesh.add(rightTopLine);
-
-      shieldGroup.add(arcMesh);
-    });
-
-    return shieldGroup;
-  }
-
   // Faint Color-Coded Firing Arcs Visualizer (Renders weapon firing fields around ship)
   public static createWeaponArcVisualizer(weapons: Weapon[], shieldRadius: number = 5.5): THREE.Group {
     const arcGroup = new THREE.Group();
@@ -1676,7 +1429,6 @@ export class ShipModelBuilder {
       const matchingWeapon = matchingWeapons[0];
       const theme = getWeaponColorTheme(matchingWeapon?.color, isTorpedoArc);
       const arcColor = theme.hex;
-      const brightColor = theme.brightHex;
 
       // Determine maximum range for weapons in this firing arc
       const maxRange = matchingWeapons.length > 0
@@ -1688,69 +1440,15 @@ export class ShipModelBuilder {
       if (isTorpedoArc) {
         // Torpedo launchers are represented by a straight targeting vector line extending out to max weapon range
         const lineLength = Math.max(20.0, maxRange - innerRadius);
-        const lineWidth = 0.8;
         const isAft = arc.startsWith('aft');
         const zCenter = isAft ? -(innerRadius + lineLength / 2) : (innerRadius + lineLength / 2);
 
-        // Core straight line fill plane
-        const fillGeo = new THREE.PlaneGeometry(lineWidth, lineLength);
-        const mat = new THREE.MeshBasicMaterial({
-          color: arcColor,
-          transparent: true,
-          opacity: 0.25,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-
-        const arcMesh = new THREE.Mesh(fillGeo, mat);
+        // Turned to lie flat, the lane's +Y points along -Z
+        const arcMesh = createLane(2.6, lineLength, arcColor, !isAft);
         arcMesh.name = `weapon_arc_${arc}`;
-        arcMesh.userData = { arcType: arc, baseColor: arcColor, brightColor, label: arc, isTorpedoLine: true };
+        arcMesh.userData = { arcType: arc, baseColor: arcColor, label: arc, isTorpedoLine: true };
         arcMesh.rotation.x = -Math.PI / 2;
         arcMesh.position.set(0, -0.02, zCenter);
-
-        // Outer glowing border plane
-        const borderGeo = new THREE.PlaneGeometry(lineWidth + 0.4, lineLength + 0.5);
-        const borderMat = new THREE.MeshBasicMaterial({
-          color: arcColor,
-          transparent: true,
-          opacity: 0.65,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-        const borderMesh = new THREE.Mesh(borderGeo, borderMat);
-        borderMesh.name = 'arc_border';
-        borderMesh.position.z = -0.001; // Sits slightly below main plane
-        arcMesh.add(borderMesh);
-
-        // Side laser guide lines
-        const lineMat = new THREE.LineBasicMaterial({
-          color: arcColor,
-          transparent: true,
-          opacity: 0.8,
-        });
-
-        // Left guide line
-        const p1 = new THREE.Vector3(-lineWidth / 2, -lineLength / 2, 0.003);
-        const p2 = new THREE.Vector3(-lineWidth / 2, lineLength / 2, 0.003);
-        const leftLineGeo = new THREE.BufferGeometry().setFromPoints([p1, p2]);
-        const leftLine = new THREE.Line(leftLineGeo, lineMat);
-        arcMesh.add(leftLine);
-
-        // Right guide line
-        const p3 = new THREE.Vector3(lineWidth / 2, -lineLength / 2, 0.003);
-        const p4 = new THREE.Vector3(lineWidth / 2, lineLength / 2, 0.003);
-        const rightLineGeo = new THREE.BufferGeometry().setFromPoints([p3, p4]);
-        const rightLine = new THREE.Line(rightLineGeo, lineMat);
-        arcMesh.add(rightLine);
-
-        // Max Range Crossbar Cap Line at the end of the torpedo line
-        const capY = isAft ? -lineLength / 2 : lineLength / 2;
-        const p5 = new THREE.Vector3(-lineWidth * 2.5, capY, 0.003);
-        const p6 = new THREE.Vector3(lineWidth * 2.5, capY, 0.003);
-        const capGeo = new THREE.BufferGeometry().setFromPoints([p5, p6]);
-        const capLine = new THREE.Line(capGeo, lineMat);
-        arcMesh.add(capLine);
-
         arcGroup.add(arcMesh);
         return;
       }
@@ -1900,94 +1598,11 @@ export class ShipModelBuilder {
 
       segments.forEach((seg) => {
         const segInnerRadius = seg.isThin360 ? outerRadius - 1.5 : innerRadius;
-        const ringGeo = new THREE.RingGeometry(
-          segInnerRadius,
-          outerRadius,
-          64,
-          1,
-          seg.start,
-          seg.length
-        );
-
-        const mat = new THREE.MeshBasicMaterial({
-          color: seg.color,
-          transparent: true,
-          opacity: seg.isThin360 ? 0.05 : 0.15,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-
-        const arcMesh = new THREE.Mesh(ringGeo, mat);
+        const arcMesh = createSector(segInnerRadius, outerRadius, seg.start, seg.length, seg.color);
         arcMesh.name = `weapon_arc_${seg.label}`;
-        arcMesh.userData = { arcType: arc, baseColor: seg.color, brightColor, label: seg.label };
+        arcMesh.userData = { arcType: arc, baseColor: seg.color, label: seg.label };
         arcMesh.rotation.x = -Math.PI / 2;
         arcMesh.position.y = -0.02; // Float right beneath ship/shields
-
-        // Outer Glowing Border Line at MAX WEAPON RANGE
-        const borderWidth = seg.isThin360 ? 1.5 : Math.max(1.0, outerRadius * 0.015);
-        const borderGeo = new THREE.RingGeometry(
-          outerRadius - borderWidth,
-          outerRadius,
-          64,
-          1,
-          seg.start,
-          seg.length
-        );
-        const borderMat = new THREE.MeshBasicMaterial({
-          color: seg.color,
-          transparent: true,
-          opacity: seg.isThin360 ? 0.35 : 0.55,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-        const borderMesh = new THREE.Mesh(borderGeo, borderMat);
-        borderMesh.name = 'arc_border';
-        borderMesh.position.z = 0.002;
-        arcMesh.add(borderMesh);
-
-        if (!seg.isThin360) {
-          // Radial Border Side Lines for directional arcs extending out to max range
-          const lineMat = new THREE.LineBasicMaterial({
-            color: seg.color,
-            transparent: true,
-            opacity: 0.45,
-          });
-
-          // Radial Line Start
-          const p1 = new THREE.Vector3(segInnerRadius * Math.cos(seg.start), segInnerRadius * Math.sin(seg.start), 0.003);
-          const p2 = new THREE.Vector3(outerRadius * Math.cos(seg.start), outerRadius * Math.sin(seg.start), 0.003);
-          const lineGeo1 = new THREE.BufferGeometry().setFromPoints([p1, p2]);
-          const line1 = new THREE.Line(lineGeo1, lineMat);
-          line1.name = 'line_start';
-          arcMesh.add(line1);
-
-          // Radial Line End
-          const endAngle = seg.start + seg.length;
-          const p3 = new THREE.Vector3(segInnerRadius * Math.cos(endAngle), segInnerRadius * Math.sin(endAngle), 0.003);
-          const p4 = new THREE.Vector3(outerRadius * Math.cos(endAngle), outerRadius * Math.sin(endAngle), 0.003);
-          const lineGeo2 = new THREE.BufferGeometry().setFromPoints([p3, p4]);
-          const line2 = new THREE.Line(lineGeo2, lineMat);
-          line2.name = 'line_end';
-          arcMesh.add(line2);
-
-          // Intermediate range ring ticks (e.g. at 50% and 75% max range)
-          [0.5, 0.75].forEach((factor) => {
-            const tickR = segInnerRadius + (outerRadius - segInnerRadius) * factor;
-            const tickWidth = Math.max(0.5, outerRadius * 0.008);
-            const tickGeo = new THREE.RingGeometry(tickR - tickWidth, tickR, 48, 1, seg.start, seg.length);
-            const tickMat = new THREE.MeshBasicMaterial({
-              color: seg.color,
-              transparent: true,
-              opacity: 0.2,
-              side: THREE.DoubleSide,
-              depthWrite: false,
-            });
-            const tickMesh = new THREE.Mesh(tickGeo, tickMat);
-            tickMesh.position.z = 0.001;
-            arcMesh.add(tickMesh);
-          });
-        }
-
         arcGroup.add(arcMesh);
       });
     });
