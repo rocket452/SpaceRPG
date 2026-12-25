@@ -4,6 +4,7 @@ import { RotateCcw, Crosshair } from 'lucide-react';
 import { SpaceCombatEngine, DRONE_CONTROL_RANGE } from '../game/spaceCombatEngine';
 import { ShipModelBuilder } from '../game/shipModelBuilder';
 import { FiringArc } from '../types';
+import { FullscreenButton } from './FullscreenButton';
 import { CombatEffects } from '../fx/CombatEffects';
 import { PostFx } from '../fx/PostFx';
 import { createLane, createSector, lightZone } from '../fx/zones';
@@ -24,6 +25,9 @@ interface ThreeCanvasProps {
   /** Where the frame rate and the camera button go. */
   cornerClass?: string;
 }
+
+/** Brightness of the weapon ranges in Haven Reach, whose bright dust needs more: out of combat, and in it. */
+const ZONE_RANGES = { calm: 1.3, combat: 1.8 };
 
 export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
   engine,
@@ -898,11 +902,18 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       const weaponArcVisualizer = weaponArcMeshesRef.current.get(ship.id);
       if (weaponArcVisualizer) {
         const isHumanPlayer = ship.isPlayer && ship.id === combatEngine.player?.id;
-        const showArcs = isHumanPlayer && !ship.isDestroyed && !combatEngine.huntingZone?.player.calm;
+        const showArcs = isHumanPlayer && !ship.isDestroyed;
 
         weaponArcVisualizer.visible = showArcs;
 
         if (showArcs) {
+          // Out of combat the ranges stay in sight, only fainter
+          const zone = combatEngine.huntingZone;
+          const wanted = !zone ? 1 : zone.player.calm ? ZONE_RANGES.calm : ZONE_RANGES.combat;
+          const shown: number = weaponArcVisualizer.userData.shown ?? wanted;
+          const rest = shown + (wanted - shown) * Math.min(1, delta * 4);
+          weaponArcVisualizer.userData.shown = rest;
+
           const currentTarget = allShips.find(
             (s) => s.id === selectedTargetIdRef.current && !s.isDestroyed
           );
@@ -976,7 +987,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
                 // Target in arc, in range and weapon ready: bright, with light running outwards
                 lightZone(child, baseColor, isLane ? 0.5 : 0.2, 0.85, true);
               } else {
-                lightZone(child, baseColor, isLane ? 0.12 : 0.05, 0.2, false);
+                lightZone(child, baseColor, (isLane ? 0.12 : 0.05) * rest, 0.2 * rest, false);
               }
             }
           });
@@ -1500,6 +1511,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
           <RotateCcw className="w-3.5 h-3.5 text-cyan-400" />
           <span>Recenter View</span>
         </button>
+        <FullscreenButton className="rounded-lg bg-[#071621]/80 px-2 py-1.5 text-cyan-400 hover:bg-[#12384a] cursor-pointer" />
       </div>
     </div>
   );

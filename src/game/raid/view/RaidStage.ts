@@ -200,13 +200,15 @@ export abstract class RaidStage<R extends RaidBattle<any, any> = RaidBattle<any,
     lightZone(this.ownRing, 0x9fe8ff, 0.05, 0.42, false);
     lightZone(this.nose, 0xd8f8ff, 0.9, 0.7, false);
 
-    this.aim.visible = up && kit.role === 'dps' && raid.exposed && raid.stage === 'fight';
+    // The reach of the Spear stays in sight, but it only lights up when the boss can be hurt
+    this.aim.visible = up && kit.role === 'dps' && raid.stage !== 'won' && raid.stage !== 'lost';
     if (this.aim.visible) {
+      const useful = raid.exposed && raid.stage === 'fight';
       const middle = polar(ship.rotation.y, 6 + SKILL.spear.reach / 2);
       this.aim.position.set(x + middle.x, GROUND, z + middle.z);
       this.aim.rotation.y = ship.rotation.y + Math.PI;
-      const lined = raid.linedUp(ship.position, ship.rotation.y);
-      const ready = charge >= SKILL.spear.least;
+      const lined = useful && raid.linedUp(ship.position, ship.rotation.y);
+      const ready = useful && charge >= SKILL.spear.least;
       lightZone(this.aim, lined ? 0x8ff0ff : 0x6d8796, ready ? 0.12 + (charge / 100) * (lined ? 0.4 : 0.15) : 0.05, ready && lined ? 0.4 : 0.12, ready && lined);
     }
 

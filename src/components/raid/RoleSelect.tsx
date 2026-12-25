@@ -1,6 +1,7 @@
 import React from 'react';
 import { Difficulty, LEVELS, Role, SHIPS } from '../../game/raid/crewData';
 import type { RaidRecord } from '../../game/raid/raidProgress';
+import { FullscreenButton } from '../FullscreenButton';
 import { useShipStages } from '../shipStages';
 import { clock, ROLE_ICONS } from './RaidHud';
 import type { RaidKit } from './raidKit';
@@ -45,6 +46,7 @@ export const RoleSelect: React.FC<RoleSelectProps> = ({ kit, raids, record, gear
             {onClose && <button onClick={onClose} className="rounded-lg border border-slate-600 px-4 py-2 text-slate-200 hover:bg-slate-800">Back to the fight</button>}
             <button onClick={onHunt} className="rounded-lg border border-slate-600 px-4 py-2 text-slate-200 hover:bg-slate-800">Hunt in Haven Reach</button>
             <button onClick={onLeave} className="rounded-lg border border-slate-600 px-4 py-2 text-slate-200 hover:bg-slate-800">Other missions</button>
+            <FullscreenButton note="below" className="rounded-lg border border-slate-600 px-3 py-2 text-slate-200 hover:bg-slate-800" />
           </div>
         </div>
 

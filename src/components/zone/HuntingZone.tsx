@@ -231,7 +231,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
           <ThreeCanvas
             engine={hunt.engine}
             cameraMode="follow"
-            cornerClass="bottom-3 right-3 max-[1180px]:bottom-[210px]"
+            cornerClass="bottom-3 right-3 max-[1180px]:bottom-auto max-[1180px]:left-3 max-[1180px]:right-auto max-[1180px]:top-[76px]"
             selectedTargetId={hunt.zone.player.ship.targetId}
             onSelectShip={(id) => hunt.zone.select(hunt.engine, id)}
           />

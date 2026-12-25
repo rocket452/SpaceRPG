@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { PLAYABLE_SHIP_ARCHETYPES } from '../../game/ShipArchetypeDefinitions';
 import { ZONE_SHIPS } from '../../game/zone/zoneData';
 import type { ZoneProgress } from '../../game/zone/zoneProgress';
+import { FullscreenButton } from '../FullscreenButton';
 import { useShipStages } from '../shipStages';
 
 interface ShipSelectProps {
@@ -55,6 +56,7 @@ export const ShipSelect: React.FC<ShipSelectProps> = ({ progress, onClose, onLau
             {onClose && <button onClick={onClose} className="rounded-lg border border-slate-600 px-4 py-2 text-slate-200 hover:bg-slate-800">Back to the hunt</button>}
             <button onClick={onRaid} className="rounded-lg border border-amber-300/60 px-4 py-2 text-amber-100 hover:bg-amber-300/10">To the raids</button>
             <button onClick={onLeave} className="rounded-lg border border-slate-600 px-4 py-2 text-slate-200 hover:bg-slate-800">Other missions</button>
+            <FullscreenButton note="below" className="rounded-lg border border-slate-600 px-3 py-2 text-slate-200 hover:bg-slate-800" />
           </div>
         </div>
 
