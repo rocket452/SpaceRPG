@@ -169,6 +169,30 @@ class SoundManager {
     osc.stop(ctx.currentTime + 1.2);
   }
 
+  /** One of the small blasts while a giant breaks apart. */
+  public playBreakup() {
+    this.playNoise(0.4, 0.16);
+  }
+
+  /** The end of a boss: a long, deep blast that rolls away. */
+  public playGiantExplosion() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    this.playNoise(3.6, 0.8);
+    this.playNoise(0.5, 0.35);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(110, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(24, ctx.currentTime + 2.4);
+    gain.gain.setValueAtTime(0.55, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 3);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 3);
+  }
+
   // Tactical Ability Use Chime
   public playAbilityUse() {
     const ctx = this.getContext();

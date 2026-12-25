@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { soundManager } from '../audio/soundManager';
 import type { SpaceCombatEngine } from '../game/spaceCombatEngine';
 import { ShipModelBuilder } from '../game/shipModelBuilder';
 import type { BeamEffect, EffectEvent, ModelType, Projectile, ShipEntity } from '../types';
@@ -714,10 +715,12 @@ export class CombatEffects {
         this.particles.ring(ship.position, 0, 1, 0, EMBER, 6, 150, 6, 1.7, 0.9);
         this.particles.ring(ship.position, 0.25, 1, 0.1, RED, 4, 95, 7, 1.3, 0.8, false, 0.12);
         this.shake = 1.6;
+        soundManager.playGiantExplosion();
         return;
       }
       if (now < breakup.next) return;
       breakup.next = now + between(0.09, 0.24);
+      soundManager.playBreakup();
       const turn = Math.random() * Math.PI * 2;
       const r = between(2, 13);
       const at = { x: ship.position.x + Math.cos(turn) * r, y: ship.position.y + between(0, 4), z: ship.position.z + Math.sin(turn) * r };
