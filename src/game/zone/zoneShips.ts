@@ -1,10 +1,11 @@
 /** Builds the ships that fly in the hunting zone. */
 import type { ShieldArcKey, ShipClass, ShipEntity } from '../../types';
 import { PLAYABLE_SHIP_ARCHETYPES } from '../ShipArchetypeDefinitions';
+import { isGun } from '../shipGuns';
 import { getShipAbilities } from '../shipPresets';
 import { MobDef, MOBS, Camp, MobKind, ZONE_TUNING, ZoneShip } from './zoneData';
 import type { Link } from './menders';
-import { PartState, wholeParts } from './parts';
+import { isDown, PartState, wholeParts } from './parts';
 import { SIDES } from '../shieldRecharge';
 import type { ZoneProgress } from './zoneProgress';
 
@@ -80,12 +81,13 @@ export const classOf = (setup: ZoneShip): ShipClass => PLAYABLE_SHIP_ARCHETYPES[
 
 export function buildPilotShip(id: string, name: string, setup: ZoneShip, isPlayer: boolean): ShipEntity {
   const base = classOf(setup);
+  const slots = base.weaponSlots.filter((w) => !setup.fitted || !isGun(w)).map((w) => ({ ...w, range: setup.ranges, ...setup.weapons[w.id] }));
   const shipClass: ShipClass = {
     ...base,
     name: setup.title,
     maxHull: setup.hull,
     maxShieldPerArc: setup.shield,
-    weaponSlots: base.weaponSlots.map((w) => ({ ...w, range: setup.ranges, ...setup.weapons[w.id] })),
+    weaponSlots: [...slots, ...(setup.fitted ?? [])],
   };
   const abilities = getShipAbilities(base);
   const own = [setup.special.ability, setup.classId === 'vanguard_brawler' ? 'distribute_shields' : '']
@@ -195,7 +197,13 @@ export function drifting(ship: ShipEntity, dt: number): boolean {
   mob.vent -= dt;
   ship.targetSpeed = 0;
   ship.targetAngularVelocity = 0;
-  if (mob.vent <= 0) SIDES.forEach((side, i) => (ship.shields[side].current = mob.kept[i]));
+  if (mob.vent <= 0) {
+    SIDES.forEach((side, i) => {
+      // Knocked-out shields stay away until that is over as well, see runParts
+      if (isDown(ship, 'shields')) mob.parts.kept[side] = Math.max(mob.parts.kept[side], mob.kept[i]);
+      else ship.shields[side].current = mob.kept[i];
+    });
+  }
   return true;
 }
 

@@ -19,7 +19,7 @@ interface Extras {
 }
 
 /** Every gun has its own key, from left to right. */
-const GUN_KEYS: Record<string, number> = { Digit1: 0, Digit2: 1, Digit3: 2 };
+const GUN_KEYS: Record<string, number> = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4 };
 const isWisp = (zone: HuntingZoneController) => zone.player.setup.classId === 'vector_dragoon';
 
 /** Keyboard and gamepad for every map with the rules of Haven Reach. Returns what the buttons on the screen do. */

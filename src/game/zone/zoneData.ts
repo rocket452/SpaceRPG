@@ -1,5 +1,5 @@
 /** Haven Reach: the open hunting map. Numbers, places and names only, the rules are in HuntingZoneController.ts. */
-import type { ModelType, ShieldArcKey } from '../../types';
+import type { ModelType, ShieldArcKey, Weapon } from '../../types';
 import type { Part } from './parts';
 
 export type MobKind = 'ray' | 'skiff' | 'leader' | 'hauler' | 'mender' | 'jelly';
@@ -261,6 +261,8 @@ export interface ZoneShip {
   shield: number;
   ranges: number;
   weapons: Record<string, { baseDamage: number; cooldown: number; thickness?: number }>;
+  /** What the player mounted in the shipyard. It takes the place of the guns, the weapons behind the skill on E stay. */
+  fitted?: Weapon[];
   skill: { name: string; hint: string };
   special: { ability: string; name: string; hint: string; cooldown: number };
 }

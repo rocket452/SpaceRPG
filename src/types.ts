@@ -40,7 +40,11 @@ export type WeaponType =
   | 'quantum_torpedo'
   | 'heavy_cannon'
   | 'shield_transfer_beam'
-  | 'hull_repair_beam';
+  | 'hull_repair_beam'
+  | 'breaker_beam'
+  | 'stall_torpedo'
+  | 'jam_torpedo'
+  | 'drain_torpedo';
 
 export type FiringArc =
   | 'forward_15'
@@ -63,7 +67,9 @@ export type FiringArc =
   | 'aft_180'
   | 'aft_250'
   | 'broadside'
-  | 'broadside_360';
+  | 'broadside_360'
+  /** The arc of one hardpoint of a ship from the shipyard, given by its angles alone. */
+  | `mount_${string}`;
 
 export interface Weapon {
   id: string;
@@ -87,6 +93,11 @@ export interface Weapon {
   isHealHull?: boolean;
   /** A slow torpedo that follows its target: metres per second, degrees per second, seconds. */
   guided?: { speed: number; turn: number; life: number };
+  /** A torpedo that is aimed and fired like a gun, and knocks out this part when it hits the hull. */
+  disables?: 'engines' | 'weapons' | 'shields';
+  /** Hardpoint of a ship from the shipyard: where it sits on the hull, and what is drawn there (weaponModels.ts). */
+  mountAt?: [number, number, number];
+  model?: string;
 }
 
 export type ModelType =
@@ -330,6 +341,8 @@ export interface Projectile {
   scale?: number;
   /** Follows its target, turning at most this many radians per second. */
   homing?: number;
+  /** Leans towards a side of its target that has no shield. */
+  seeksGap?: boolean;
 }
 
 export interface BeamEffect {
@@ -396,6 +409,7 @@ export interface Mission {
   isHuntingZone?: boolean;
   /** The arena for trying out fights. */
   isCombatTest?: boolean;
+  isShipyard?: boolean;
   /** A raid with rules and screens of its own. */
   raid?: 'hollowSun' | 'singingStorm';
   /** One cruiser against an equal one. */

@@ -16,6 +16,8 @@ const SHORT: Record<string, string> = {
 };
 
 export const isHeal = (w: Weapon): boolean => !!(w.isHealHull || w.isHealShield);
+/** Fired with the gun keys: every gun, and torpedoes from the shipyard. The others have keys of their own. */
+export const isGun = (w: Weapon): boolean => (!w.isTorpedo || !!w.disables) && !isHeal(w);
 export const gunName = (w: Weapon): string => SHORT[w.id] ?? w.name;
 
 /** Whether a weapon can hit from here. */
@@ -24,7 +26,7 @@ export const bears = (ship: ShipEntity, target: { position: ShipEntity['position
   SpaceCombatEngine.isInFiringArc(ship.position, ship.rotation.y, target.position, w.firingArc, w);
 
 /** What the pilot has to do so that a gun reaches the target. */
-export function whyNoGun(ship: ShipEntity, target: ShipEntity, guns = ship.weapons.filter((w) => !w.isTorpedo && !isHeal(w))): string | null {
+export function whyNoGun(ship: ShipEntity, target: ShipEntity, guns = ship.weapons.filter(isGun)): string | null {
   const far = Math.hypot(target.position.x - ship.position.x, target.position.z - ship.position.z);
   const near = guns.filter((w) => far <= w.range - 1);
   if (!near.length) return 'Too far away, fly closer';

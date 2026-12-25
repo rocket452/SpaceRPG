@@ -1,8 +1,11 @@
 /** The combat testing map: one empty arena, one ship and as many enemies as asked for. The rules are those of Haven Reach. */
+import type { Build } from './shipyard';
 import type { Camp, MobKind } from './zoneData';
 
 export interface Trial {
   classId: string;
+  /** A ship from the shipyard, in place of the usual one of its class. */
+  build?: Build;
   /** One of LINEUPS. */
   lineup: string;
   count: number;

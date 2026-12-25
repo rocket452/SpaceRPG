@@ -132,6 +132,22 @@ Grazing Shoals and Ember Drift are kept open on purpose: few muted rocks, crysta
 
 The player's ship turns only when the player steers (A and D, holding the right mouse button, or a gamepad) or has clicked a spot to fly to. It never keeps turning by itself after that, apart from the short run-out of a heavy ship. Attacking never turns or moves it: `aim` tells the player why no gun reaches the target.
 
+## Shipyard
+
+`?yard` opens the shipyard (`components/yard/`): the player chooses a hull, puts weapons on its hardpoints and takes the ship on a test flight, which is the combat test with that ship. Built ships also stand in the list of the combat test. They are kept in the browser (`spacerpg.shipyard.v1`, at most six).
+
+- `zone/shipyard.ts` holds every number: hulls with their hardpoints (size, facing, place, turret or not), weapons, torpedoes, and `AGAINST` (how a weapon does against shields and hulls). `shipOf(build)` turns a build into a `ZoneShip` with `fitted` weapons. Haven Reach and the raids still use the usual ships.
+- The order of the hardpoints of a hull is the order of the number keys, from left to right.
+- Built ships cripple through torpedoes only. Guns open a side, and the torpedo that hits the hull there knocks out its own part: Stall the engines, Jam the weapons, Drain the shields. A shield takes a tenth of a torpedo and nothing breaks. Do not give guns that effect too, or ships without torpedoes get it for free. The names are our own; keep it that way.
+- The key for all guns holds torpedoes back while a shield is in the way (`AimedGun.held`), the number key of the torpedo fires it anyway.
+- `weaponModels.ts` builds the weapons that show on the hull. A new weapon needs a shape there and a line in `YARD_WEAPONS`.
+- Sectors lie flat on the ground, so the middle of an arc is `3π/2 + localFacingAngle`; +X of a ship is its left side. The rules check compares what is drawn with where the weapon shoots.
+- The view in the yard turns only when somebody drags it, and draws only when something changed.
+
+No weapon should be the only good choice, and every sensible build should win at least 95 of 100 fights when flown carelessly. Check that after changing numbers:
+
+    npx tsx scripts/yard-sim.ts 40 hauler 1 Wisp     # fights, enemies of the combat test, how many, hull
+
 ## Combat effects
 
 `src/fx/` draws beams, shields, explosions, trails and glow. The engine never draws: it reports one-off events with `emitEffect`, and `CombatEffects` reads the rest from its state each frame. Each kind of effect is one instanced draw call, so add new looks as styles of an existing batch where possible. Colours above 1 glow. Below 50 frames per second `PostFx` lowers the resolution in small steps, and keeps it if that does not help; add `?fullfx` to the address to keep it at full quality while comparing pictures.

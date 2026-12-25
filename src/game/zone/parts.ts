@@ -1,7 +1,8 @@
 /**
  * Crippling hits. A side without a shield is a gap: the next shot through it knocks out one part of the enemy for a
  * while, the one that the player aims at. Each side gives one such hit, so for the next one the ship has to break
- * another side. The big announced attacks of the enemies do the same to a ship when they get through its shield.
+ * another side. A ship from the shipyard does it with torpedoes instead: every one that reaches the hull knocks out the
+ * part that it is made for. The big announced attacks of the enemies do the same to a ship when they get through its shield.
  */
 import type { ShieldArcKey, ShipEntity } from '../../types';
 import { SIDES } from '../shieldRecharge';
@@ -57,10 +58,10 @@ export function nearestGap(ship: ShipEntity, from: number): ShieldArcKey | null 
 /** Where a side points, seen from the bow. +X is on the left. */
 export const POINTS: Record<ShieldArcKey, number> = { front: 0, port: Math.PI / 2, back: Math.PI, starboard: -Math.PI / 2 };
 
-/** Knocks a part out. What that means for an enemy is up to its own rules, only the shields are the same for all. */
-export function knockOut(ship: ShipEntity, side: ShieldArcKey, part: Part) {
+/** Knocks a part out. What that means for an enemy is up to its own rules, only the shields are the same for all. `used` is the side that gave its one hit for it. */
+export function knockOut(ship: ShipEntity, part: Part, used?: ShieldArcKey) {
   const { parts } = ship.mob!;
-  parts.used[side] = true;
+  if (used) parts.used[used] = true;
   if (part === 'shields' && !isDown(ship, 'shields')) {
     SIDES.forEach((s) => {
       parts.kept[s] = ship.shields[s].current;

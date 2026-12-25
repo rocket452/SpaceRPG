@@ -10,6 +10,7 @@ import { PostFx } from '../fx/PostFx';
 import { createEmbers, createLane, createSector, lightZone } from '../fx/zones';
 import { type BurningLane, GROUND_TUNING } from '../game/burningGround';
 import { bears } from '../game/shipGuns';
+import { mountWeapons } from '../game/weaponModels';
 import { HollowSunRaid } from '../game/hollowSun/HollowSunRaid';
 import { SunView } from '../game/hollowSun/view/SunView';
 import { SingingStormRaid } from '../game/singingStorm/SingingStormRaid';
@@ -725,6 +726,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
           (ship.shipClass as any).assetModelPath,
           currentDesign
         );
+        mountWeapons(shipGroup, ship.weapons);
         shipGroup.userData = { ...shipGroup.userData, shipId: ship.id, carrierDesign: currentDesign };
 
         const isStation = ship.shipClass.modelType === 'station';
@@ -1043,10 +1045,11 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
               const gun = guns.find((g) => g.weapon.firingArc === arcType);
               if (gun) {
                 // The pilot fires: a lit arc means that a shot would hit, amber that this is a good moment
-                const [fill, line] = gun.ready ? [arcType === 'broadside_360' ? 0.03 : combatEngine.duel ? 0.15 : 0.28, child.userData.rim ? 1.4 : 0.8]
+                const lit = gun.ready && !gun.held;
+                const [fill, line] = lit ? [arcType === 'broadside_360' ? 0.03 : combatEngine.duel ? 0.15 : 0.28, child.userData.rim ? 1.4 : 0.8]
                   : gun.mark && combatEngine.duel ? [0.1, child.userData.rim ? 0.8 : 0.34] // on target, but still loading
                   : [0.05 * rest, (child.userData.rim ? 0.45 : 0.2) * rest];
-                lightZone(child, gun.ready && gun.open ? 0xffb52e : baseColor, fill, line, false);
+                lightZone(child, lit && gun.open ? 0xffb52e : baseColor, fill, line, false);
               } else if (isInArcAndRange && isWeaponReady) {
                 // Target in arc, in range and weapon ready: bright, with light running outwards
                 if (combatEngine.duel) lightZone(child, baseColor, 0.12, child.userData.rim ? 0.9 : 0.34, false);

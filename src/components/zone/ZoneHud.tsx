@@ -37,22 +37,26 @@ const HURT: Record<Part, string> = { engines: 'Engines hit: slow', weapons: 'Wea
 /** The parts of the target: which one the next shot through a gap knocks out, and which ones are down. */
 const PartPicker: React.FC<{ zone: HuntingZoneController; mob: ShipEntity }> = ({ zone, mob }) => {
   const { def, parts } = mob.mob!;
+  // On a ship from the shipyard the torpedoes decide, so there is nothing to pick
+  const picks = !!zone.player.part;
+  if (!picks && !zone.torpedoes.length) return null;
   return (
     <div className="pointer-events-auto mt-2.5 flex items-center gap-1.5">
       {PARTS.map((part) => {
         const Icon = PART_ICONS[part];
         const left = parts.down[part];
         const chosen = zone.player.part === part;
+        const torpedo = zone.torpedoes.some((w) => w.disables === part);
         return (
-          <button key={part} onPointerDown={() => zone.pickPart(part)} aria-pressed={chosen} title={`Knock out its ${part}: it ${def.parts![part]} for ${PART_TUNING.down} s (T)`}
-            className={`relative flex h-7 flex-1 items-center justify-center gap-1 overflow-hidden rounded-md border text-xs font-semibold ${chosen ? 'border-amber-300 bg-[#4a3a12] text-amber-100' : 'border-slate-600 bg-black/40 text-slate-300 hover:border-slate-400'}`}>
+          <button key={part} onPointerDown={() => zone.pickPart(part)} aria-pressed={chosen} disabled={!picks} title={picks || torpedo ? `Knock out its ${part}: it ${def.parts![part]} for ${PART_TUNING.down} s${picks ? ' (T)' : ''}` : `You have no torpedo for its ${part}`}
+            className={`relative flex h-7 flex-1 items-center justify-center gap-1 overflow-hidden rounded-md border text-xs font-semibold ${chosen ? 'border-amber-300 bg-[#4a3a12] text-amber-100' : `border-slate-600 bg-black/40 text-slate-300 ${picks ? 'hover:border-slate-400' : torpedo || left > 0 ? '' : 'opacity-45'}`}`}>
             {left > 0 && <span className="absolute inset-y-0 left-0 bg-emerald-600/60" style={{ width: percent(left, PART_TUNING.down) }} />}
             <Icon size={13} className="relative shrink-0" />
             <span className="relative whitespace-nowrap tabular-nums">{left > 0 ? `Down ${Math.ceil(left)}` : PART_NAMES[part]}</span>
           </button>
         );
       })}
-      <span className="w-3 text-center text-xs text-slate-400">T</span>
+      {picks && <span className="w-3 text-center text-xs text-slate-400">T</span>}
     </div>
   );
 };
@@ -206,7 +210,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
             <Bar part={ship.hull} whole={ship.maxHull} color={ship.hull / ship.maxHull > 0.3 ? '#2f9a63' : '#d2564a'} label={`Hull ${Math.ceil(ship.hull)} / ${ship.maxHull}`} />
           </div>
         </div>
-        <div className="flex w-[352px] flex-col items-center gap-2">
+        <div className="flex min-w-[352px] flex-col items-center gap-2">
         {zone.chain.count > 1 && (
           <div className="flex items-center gap-2 text-sm font-semibold text-violet-100 [text-shadow:0_1px_3px_#000]">
             Chain of {zone.chain.count}, +{Math.round(100 * ZONE_TUNING.chainStep * Math.min(zone.chain.count - 1, ZONE_TUNING.chainMax))}% XP

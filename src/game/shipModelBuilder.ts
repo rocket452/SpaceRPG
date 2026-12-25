@@ -1500,7 +1500,7 @@ export class ShipModelBuilder {
       if (guided) {
         // Only the rim of its arc, the inside belongs to the guns
         const length = (guided.arcAngleDegrees! * Math.PI) / 180;
-        const rim = createSector(maxRange - 1.6, maxRange, (3 * Math.PI) / 2 - guided.localFacingAngle! - length / 2, length, arcColor);
+        const rim = createSector(maxRange - 1.6, maxRange, (3 * Math.PI) / 2 + guided.localFacingAngle! - length / 2, length, arcColor);
         rim.name = `weapon_arc_${arc}`;
         rim.userData = { arcType: arc, baseColor: arcColor, label: arc, rim: true };
         rim.rotation.x = -Math.PI / 2;
@@ -1658,7 +1658,7 @@ export class ShipModelBuilder {
         });
       } else if (matchingWeapon?.localFacingAngle !== undefined && matchingWeapon?.arcAngleDegrees !== undefined) {
         const angleRad = (matchingWeapon.arcAngleDegrees * Math.PI) / 180;
-        const centerAngle = (3 * Math.PI) / 2 - matchingWeapon.localFacingAngle;
+        const centerAngle = (3 * Math.PI) / 2 + matchingWeapon.localFacingAngle; // lying flat, +X stays on the left
         const startAngle = centerAngle - angleRad / 2;
         segments.push({
           start: startAngle,

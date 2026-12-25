@@ -1236,6 +1236,11 @@ export class SpaceCombatEngine {
     weaponIndex: number = 0,
     targetPos?: { x: number; y: number; z: number }
   ): { x: number; y: number; z: number } {
+    if (weapon.mountAt) {
+      const [x, y, z] = weapon.mountAt;
+      const [sin, cos] = [Math.sin(shooter.rotation.y), Math.cos(shooter.rotation.y)];
+      return { x: shooter.position.x + x * cos + z * sin, y: shooter.position.y + y + 0.25, z: shooter.position.z + z * cos - x * sin };
+    }
     const shieldRadius = ShipModelBuilder.getShieldRadius(shooter.shipClass.modelType) || 4.5;
     const hullOffset = Math.max(1.8, shieldRadius * 0.45); // Emitter location on hull edge
 
@@ -1330,10 +1335,8 @@ export class SpaceCombatEngine {
       // Create physical traveling torpedo projectile launching straight ahead relative to ship heading
       const { guided } = weapon;
       const speed = guided?.speed ?? 45;
-      const forwardDir = {
-        x: Math.sin(shooter.rotation.y),
-        z: Math.cos(shooter.rotation.y),
-      };
+      const way = shooter.rotation.y + (weapon.mountAt ? weapon.localFacingAngle ?? 0 : 0);
+      const forwardDir = { x: Math.sin(way), z: Math.cos(way) };
 
       this.projectiles.push({
         id: `proj_${Date.now()}_${Math.random()}`,
@@ -1348,6 +1351,7 @@ export class SpaceCombatEngine {
         color: weapon.color,
         lifetime: guided?.life ?? 4.0,
         homing: guided && (guided.turn * Math.PI) / 180,
+        seeksGap: !!weapon.disables,
         scale: guided && 1.6, // slow enough to look at
       });
 
@@ -1409,7 +1413,7 @@ export class SpaceCombatEngine {
 
       // Find first valid target entity (or asteroid/ordnance) hit by phaser beam along line of sight
       const beamHit = this.findFirstBeamHit(shooter, sourcePos, target);
-      const beamStyle = weapon.type === 'disruptor_beam' ? 'disruptor' : 'phaser';
+      const beamStyle = weapon.type === 'disruptor_beam' || weapon.type === 'breaker_beam' ? 'disruptor' : 'phaser';
 
       if (beamHit.hitType === 'ordnance' && beamHit.ordnance) {
         this.beamEffects.push({
@@ -2844,7 +2848,13 @@ export class SpaceCombatEngine {
     const { linearVelocity } = ShipFlightController.getFlightState(target);
     const ahead = Math.min(1.5, this.getDistance(shot.position, target.position) / speed / 2);
     const heading = Math.atan2(shot.velocity.x, shot.velocity.z);
-    const wanted = Math.atan2(target.position.x + linearVelocity.x * ahead - shot.position.x, target.position.z + linearVelocity.z * ahead - shot.position.z);
+    const goal = { x: target.position.x + linearVelocity.x * ahead, z: target.position.z + linearVelocity.z * ahead };
+    const way = shot.seeksGap && this.huntingZone?.wayIn(target, shot.position);
+    if (way) {
+      goal.x += way.x;
+      goal.z += way.z;
+    }
+    const wanted = Math.atan2(goal.x - shot.position.x, goal.z - shot.position.z);
     const off = Math.atan2(Math.sin(wanted - heading), Math.cos(wanted - heading));
     const most = shot.homing! * delta;
     const next = heading + Math.max(-most, Math.min(most, off));

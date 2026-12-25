@@ -3,11 +3,13 @@ import { soundManager } from '../../audio/soundManager';
 import type { Asteroid, ShieldArcKey, ShipEntity, Weapon } from '../../types';
 import { around, steerTo } from '../helm';
 import { AimedGun, aimGuns, FIRE_HINT } from '../gunnery';
-import { isHeal, whyNoGun } from '../shipGuns';
+import { isGun, isHeal, whyNoGun } from '../shipGuns';
 import { AsteroidObject } from '../Asteroid';
 import { DirectionalShieldSystem } from '../DirectionalShieldSystem';
 import { ShipCollisionHandler } from '../ShipCollisionHandler';
 import { ShipFlightController } from '../ShipFlightController';
+import { ShipModelBuilder } from '../shipModelBuilder';
+import { SIDES } from '../shieldRecharge';
 import { SpaceCombatEngine } from '../spaceCombatEngine';
 import {
   Area, AREAS, Camp, CAMPS, CAPTAINS, GEAR, GearSlot, MOBS, MobKind, RARITY, xpToNext, ZoneShip, zoneShipFor, ZONE_TUNING as T,
@@ -16,7 +18,8 @@ import { contractDef, contractXp, GearPiece, refillContracts, ZoneProgress } fro
 import { burstBell, flyBell } from './bells';
 import { flyMender, unlink } from './menders';
 import { contact, Pack } from './packs';
-import { isDown, isGap, knockOut, nearestGap, Part, PARTS, PART_NAMES, PART_TUNING, runParts, wholeParts } from './parts';
+import { isDown, isGap, knockOut, nearestGap, Part, PARTS, PART_NAMES, PART_TUNING, POINTS, runParts, wholeParts } from './parts';
+import { AGAINST, DISABLES, shipOf } from './shipyard';
 import { Trial, TRIAL, trialCamp } from './trial';
 import { buildMob, classOf, buildPilotShip, damageAt, defenceAt, MobState, setMobLevel, strengthen } from './zoneShips';
 
@@ -38,7 +41,7 @@ export interface Pilot {
   gone: number;
   /** The drive for long courses: how long it has wound up, and how fast it goes. */
   jump: { wound: number; running: boolean; pace: number };
-  /** The part that a shot through a gap knocks out. Captains leave that to the player. */
+  /** The part that a shot through a gap knocks out. Captains leave that to the player, and ships from the shipyard need torpedoes for it. */
   part?: Part;
   /** Seconds that parts of this ship are still knocked out. */
   hurt: Record<Part, number>;
@@ -143,6 +146,8 @@ export class HuntingZoneController {
   revision = 0;
 
   private readonly me: Pilot;
+  /** The torpedoes of the player, for ships from the shipyard. */
+  readonly torpedoes: Weapon[];
   private readonly byId = new Map<string, Pilot>();
   private tuned = new WeakSet<object>();
   private slow = 0;
@@ -156,9 +161,10 @@ export class HuntingZoneController {
 
   constructor(readonly progress: ZoneProgress, readonly trial: Trial | null = null) {
     this.camps = trial ? [trialCamp(trial)] : CAMPS;
-    const setup = zoneShipFor(progress.classId);
+    const setup = trial?.build ? shipOf(trial.build) : zoneShipFor(progress.classId);
     this.me = this.addPilot(buildPilotShip('player_ship', 'You', setup, true), setup, progress.level);
-    this.me.part = 'engines';
+    this.torpedoes = this.me.ship.weapons.filter((w) => w.disables);
+    if (!setup.fitted) this.me.part = 'engines'; // on ships from the shipyard only torpedoes knock parts out
     if (trial) this.place(this.me.ship, 0, -TRIAL.start, 0);
     else this.place(this.me.ship, 0, 46, 0.25);
     (trial ? [] : CAPTAINS).forEach((c, i) => {
@@ -198,11 +204,14 @@ export class HuntingZoneController {
   guns(): AimedGun[] {
     const { ship, safe } = this.me;
     const foes = this.foesOf(ship);
-    return aimGuns(ship, (weapon) => (safe ? undefined : this.markFor(this.me, weapon, foes, true)), (mark) => this.isOpen(mark));
+    const guns = aimGuns(ship, (weapon) => (safe ? undefined : this.markFor(this.me, weapon, foes, true)), (mark, weapon) => this.isOpen(mark, weapon));
+    guns.forEach((g) => (g.held = !!g.weapon.disables && !!g.mark && this.shieldAt(g.mark) > 0));
+    return guns;
   }
 
   /** The part that the next shot through a gap knocks out: this one, or the next in line. */
   pickPart(part?: Part) {
+    if (!this.me.part) return;
     this.me.part = part ?? PARTS[(PARTS.indexOf(this.me.part!) + 1) % PARTS.length];
     if (!this.mobById(this.me.ship.targetId)?.mob!.def.parts) this.say(this.me.ship.position, `Aiming at ${this.me.part}`, 'note');
   }
@@ -218,10 +227,32 @@ export class HuntingZoneController {
     return nearestGap(ship, Math.atan2(x - ship.position.x, z - ship.position.z) - ship.rotation.y);
   }
 
+  /**
+   * Where a torpedo has to go to reach a side without a shield, measured from the middle of the enemy. Undefined if it is
+   * on the right way already, or if no such side is near enough. It turns slowly, so this only helps a shot that was aimed well.
+   */
+  wayIn(ship: ShipEntity, from: Spot): Spot | undefined {
+    if (!ship.mob?.def.sides) return undefined;
+    const angle = wrap(Math.atan2(from.x - ship.position.x, from.z - ship.position.z) - ship.rotation.y);
+    const [best] = SIDES.filter((side) => ship.shields[side].current <= 0)
+      .map((side) => wrap(angle - POINTS[side])).sort((a, b) => Math.abs(a) - Math.abs(b));
+    const most = 0.6; // a little inside the quarter that belongs to the side
+    if (best === undefined || Math.abs(best) < most || Math.abs(best) > 1.6) return undefined;
+    const into = ship.rotation.y + angle - best + Math.sign(best) * most;
+    const out = ShipModelBuilder.getShieldRadius(ship.shipClass.modelType) * 1.1;
+    return { x: Math.sin(into) * out, z: Math.cos(into) * out };
+  }
+
+  /** What a shot from here has to get through before it reaches the hull. */
+  private shieldAt(ship: ShipEntity): number {
+    return ship.mob!.def.sides ? ship.shields[this.sideTo(ship)].current : this.shieldOf(ship);
+  }
+
   /** A hit from here does more than usual: it knocks out a part, or finds burnt-out engines or the open back of a siege ship. */
-  private isOpen(ship: ShipEntity): boolean {
+  private isOpen(ship: ShipEntity, weapon: Weapon): boolean {
     const { def, vent } = ship.mob!;
-    if (isGap(ship, this.sideTo(ship), this.time)) return true;
+    if (weapon.disables) return !!def.parts && this.shieldAt(ship) <= 0;
+    if (this.me.part && isGap(ship, this.sideTo(ship), this.time)) return true;
     if (!def.weak) return false;
     return def.siege ? SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, this.me.ship.position) === 'back' : vent > 0;
   }
@@ -229,20 +260,23 @@ export class HuntingZoneController {
   /**
    * One press of a fire key: the gun with this number, or every gun that points at an enemy. Nothing fires without a press.
    * Without a target the press only picks one, so that nobody starts a fight by accident after the last kill.
+   * The key for all guns keeps torpedoes for a side without a shield, their own keys fire them at any time.
    */
   fire(engine: SpaceCombatEngine, which?: number) {
     const { ship, safe } = this.me;
     if (ship.isDestroyed) return;
     if (safe) return this.say(ship.position, 'Weapons are off at the outpost', 'note');
     const guns = this.guns();
-    const chosen = which === undefined ? guns : guns.slice(which, which + 1);
-    if (!chosen.length) return;
+    const chosen = which === undefined ? guns.filter((g) => !g.held) : guns.slice(which, which + 1);
+    if (!guns[which ?? 0]) return;
     if (!this.mobById(ship.targetId) && !guns.some((g) => g.mark)) {
       this.refreshTargets();
       ship.targetId = engine.getSortedTargets(ship)[0]?.id ?? null;
       return;
     }
     this.me.attacking = !!this.mobById(ship.targetId);
+    const saved = guns.findIndex((g) => g.held && g.ready);
+    if (!chosen.some((g) => g.mark) && saved >= 0) return this.say(ship.position, `A shield is in the way. ${saved + 1} fires the torpedo anyway`, 'note');
     const fired = engine.trigger.press(engine, ship, chosen);
     if (fired || chosen.some((g) => g.mark)) return;
     this.aimless = 1; // says at once what is wrong
@@ -363,7 +397,7 @@ export class HuntingZoneController {
   private skillParts(): { currentCooldown: number; cooldown: number }[] {
     const { ship, setup } = this.me;
     if (setup.classId === 'vanguard_brawler') return ship.abilities.filter((a) => a.id === 'distribute_shields');
-    return ship.weapons.filter((w) => w.isTorpedo || w.isHealHull || w.isHealShield);
+    return ship.weapons.filter((w) => !isGun(w));
   }
 
   /** Seconds until the skill on E is ready, and how many there are in all. */
@@ -410,7 +444,9 @@ export class HuntingZoneController {
     }
 
     // A mine reports itself with its owner's id, but it has no hull of its own
-    const plasma = weapon.includes('torpedo') && !!shooter.shipClass;
+    const torpedo = DISABLES[weapon];
+    const against = AGAINST[weapon];
+    const plasma = weapon.includes('torpedo') && !torpedo && !!shooter.shipClass;
     const { sides, siege } = mob.def;
     const arc = SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, impact);
     // Big numbers are luck, except where they can be earned
@@ -418,14 +454,19 @@ export class HuntingZoneController {
     const crit = !!weak || (!sides && weapon !== 'splash' && Math.random() < 0.08);
     let amount = raw * pilot.damage * roll(0.92, 1.08) * (weak ?? (crit ? 1.6 : 1)) * (plasma ? PLASMA : 1) * (isDown(ship, 'shields') ? PART_TUNING.bare : 1);
     if (plasma && sides) amount *= ship.shields[arc].current > 0 ? PLASMA_ON.shield : PLASMA_ON.hull;
-    const dealt = Math.round(amount);
+    const shield = sides ? ship.shields[arc].current : this.shieldOf(ship);
+    if (against) amount *= shield > 0 ? against.shield : against.hull;
+    let dealt = Math.round(amount);
     pilot.lastHit = mob.hurtAt = this.time;
 
-    const shield = sides ? ship.shields[arc].current : this.shieldOf(ship);
     const through = isGap(ship, arc, this.time);
     if (shield > 0) {
       const left = Math.max(0, shield - amount);
       amount = Math.max(0, amount - shield);
+      if (against) { // what is left over hits the hull as this weapon does
+        amount *= against.hull / against.shield;
+        dealt = Math.round(shield - left + amount);
+      }
       if (sides) {
         ship.shields[arc].current = left;
         if (!left) this.broken(engine, ship, arc);
@@ -446,7 +487,11 @@ export class HuntingZoneController {
 
     this.provoke(ship, pilot, dealt);
     // Only aimed shots find a part, not mines, bursts and beams that jump over
-    if (through && pilot.part && amount > 0 && ship.hull > 0 && !!shooter.shipClass && weapon !== 'splash' && weapon !== 'chain') this.cripple(engine, ship, arc, pilot);
+    if (amount > 0 && ship.hull > 0 && !!shooter.shipClass && weapon !== 'splash' && weapon !== 'chain') {
+      if (torpedo) mob.def.parts && this.cripple(engine, ship, torpedo, pilot);
+      else if (through && pilot.part) this.cripple(engine, ship, pilot.part, pilot, arc);
+    }
+    if (torpedo && !amount && pilot === this.me) this.say({ ...ship.position, y: 4 }, 'The shield stopped it', 'note');
     if (siege && mob.cast) {
       if (arc !== 'front') mob.cast.hurt += amount;
       if (mob.cast.hurt >= ship.maxHull * siege.breaks) this.backfire(engine, ship, pilot);
@@ -461,7 +506,7 @@ export class HuntingZoneController {
         }
       });
     }
-    if (pilot.setup.classId === 'sanctuary_support' && weapon !== 'chain' && !plasma) this.drain(engine, pilot, ship, raw, dealt);
+    if (pilot.setup.classId === 'sanctuary_support' && weapon === 'phaser_beam') this.drain(engine, pilot, ship, raw, dealt);
     if (ship.hull <= 0 && !ship.isDestroyed) this.killMob(engine, ship);
   }
 
@@ -469,7 +514,7 @@ export class HuntingZoneController {
   private broken(engine: SpaceCombatEngine, ship: ShipEntity, side: ShieldArcKey) {
     const { parts, def } = ship.mob!;
     parts.broke[side] = this.time;
-    if (!def.parts || parts.used[side] || this.me.ship.targetId !== ship.id) return;
+    if (!def.parts || (this.me.part && parts.used[side]) || this.me.ship.targetId !== ship.id) return;
     engine.emitEffect({ kind: 'sparks', position: { ...ship.position }, color: '#8fd8ff', count: 16, surface: 'energy' });
     soundManager.playFaceBreak();
     this.say({ ...ship.position, y: 3 }, `${SIDE_NAMES[side]} side open`.replace(/^./, (c) => c.toUpperCase()), 'crit', '#ffc861');
@@ -478,14 +523,13 @@ export class HuntingZoneController {
     // This one is about right now, the one before it comes back afterwards
     if (this.hint) this.tips.unshift({ ...this.hint, time: Math.max(5, this.hint.until - this.time) });
     this.hint = null;
-    this.tips.unshift({ title: 'You broke a side', text: 'Your next hit there knocks out the part you picked. T picks another.', time: 9 });
+    this.tips.unshift({ title: 'You broke a side', text: this.me.part ? 'Your next hit there knocks out the part you picked. T picks another.' : this.torpedoes.length ? 'Send a torpedo through it. It knocks out the part that it is made for.' : 'All your hits there go into the hull.', time: 9 });
   }
 
-  /** A shot went through a gap and knocks out what the pilot aimed at. */
-  private cripple(engine: SpaceCombatEngine, ship: ShipEntity, side: ShieldArcKey, pilot: Pilot) {
+  /** A shot went through a gap and knocks out what the pilot aimed at, or a torpedo what it is made for. */
+  private cripple(engine: SpaceCombatEngine, ship: ShipEntity, part: Part, pilot: Pilot, side?: ShieldArcKey) {
     const mob = ship.mob!;
-    const part = pilot.part!;
-    knockOut(ship, side, part);
+    knockOut(ship, part, side);
     engine.emitEffect({ kind: 'bloom', position: { ...ship.position, y: 1.2 }, color: '#ffc861', size: 4 });
     engine.emitEffect({ kind: 'sparks', position: { ...ship.position }, color: '#ffc861', count: 26, surface: 'hull' });
     if (part === 'engines' && mob.run) this.packOf(mob.camp).stopRun(ship);
@@ -1378,7 +1422,7 @@ export class HuntingZoneController {
     const mob = ship.mob;
     if (!mob || mob.mode !== 'fight') return null;
     const gapSide = this.gapOf(ship);
-    if (gapSide && gapSide === this.sideTo(ship)) return { good: true, text: `Open side: your next hit knocks out its ${this.me.part}` };
+    if (gapSide && gapSide === this.sideTo(ship)) return { good: true, text: this.me.part ? `Open side: your next hit knocks out its ${this.me.part}` : this.torpedoes.some((w) => w.currentCooldown <= 0) ? 'Open side: send a torpedo' : 'Open side: hits go into the hull' };
     const down = PARTS.filter((part) => isDown(ship, part));
     // Behind a siege ship or next to a burnt-out one there is something better to say
     if (down.length && !mob.cast && !mob.run) return { good: true, text: down.map((part) => `${PART_NAMES[part]} down: it ${mob.def.parts![part]}`)[0] };

@@ -362,6 +362,19 @@ export const MISSIONS: Mission[] = [
     isHuntingZone: true,
   },
   {
+    id: 'mission_shipyard',
+    title: 'Shipyard',
+    description: 'Build your own ships. Choose a hull, put guns and torpedoes on its hardpoints, and take the ship on a test flight. Each hardpoint has its own arc, so where a weapon sits matters as much as what it is.',
+    difficulty: 'Cadet',
+    objectives: [
+      'Guns break the shield of a side',
+      'A torpedo through the open side hits hard and knocks out engines, weapons or shields',
+      'Your ships are kept, and you can fly them in the Combat Test as well'
+    ],
+    enemies: [],
+    isShipyard: true,
+  },
+  {
     id: 'mission_combat_test',
     title: 'Combat Test',
     description: 'An empty arena for trying out fights. Choose your ship, the enemy and how many of them, and start again as often as you like. Nothing here counts towards your progress.',

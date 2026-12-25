@@ -1,6 +1,6 @@
 /** How the player fires guns, the same in every map: nothing fires without a press. */
 import type { ShipEntity, Weapon } from '../types';
-import { bears, isHeal } from './shipGuns';
+import { bears, isGun } from './shipGuns';
 import { SpaceCombatEngine } from './spaceCombatEngine';
 
 /** A key that is pressed this many seconds too early still counts. */
@@ -20,14 +20,17 @@ export interface AimedGun {
   ready: boolean;
   /** A good moment: the hit would do extra damage, or go straight into the hull. */
   open: boolean;
+  /** A torpedo that a shield would stop. The key for all guns saves it, its own key fires it anyway. */
+  held?: boolean;
 }
 
 /** The guns of a ship from left to right, as the keys 1, 2 and 3 fire them. */
 export function aimGuns(ship: ShipEntity, markFor: (weapon: Weapon) => ShipEntity | undefined, isOpen: (mark: ShipEntity, weapon: Weapon) => boolean): AimedGun[] {
   return ship.weapons
     .map((weapon, index) => ({ weapon, index }))
-    .filter(({ weapon }) => !weapon.isTorpedo && !isHeal(weapon))
-    .sort((a, b) => (b.weapon.localFacingAngle ?? 0) - (a.weapon.localFacingAngle ?? 0))
+    .filter(({ weapon }) => isGun(weapon))
+    // Ships from the shipyard already have them in order
+    .sort((a, b) => (a.weapon.mountAt ? 0 : (b.weapon.localFacingAngle ?? 0) - (a.weapon.localFacingAngle ?? 0)))
     .map(({ weapon, index }) => {
       const mark = ship.isDestroyed ? undefined : markFor(weapon);
       return { weapon, index, mark, ready: !!mark && weapon.currentCooldown <= 0, open: !!mark && isOpen(mark, weapon) };
@@ -60,7 +63,7 @@ export class Trigger {
 
   update(dt: number, engine: SpaceCombatEngine, ship: ShipEntity, guns: AimedGun[]) {
     this.board(ship);
-    this.idle = this.shots < LESSONS && guns.some((g) => g.ready) ? this.idle + dt : 0;
+    this.idle = this.shots < LESSONS && guns.some((g) => g.ready && !g.held) ? this.idle + dt : 0;
     if (!this.early.size) return;
     guns.forEach((gun) => gun.ready && this.early.has(gun.index) && this.discharge(engine, ship, gun));
     this.early.forEach((left, index) => (left > dt ? this.early.set(index, left - dt) : this.early.delete(index)));

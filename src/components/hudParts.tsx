@@ -41,11 +41,14 @@ export const Slot: React.FC<{
 
 /** The big button for every gun that points at an enemy: ready as soon as one of them is. */
 export const FireSlot: React.FC<{ guns: AimedGun[]; hotkey?: string; wide?: string; onFire: () => void }> = ({ guns, hotkey = 'Space', wide, onFire }) => {
-  const aimed = guns.filter((g) => g.mark);
-  const [next] = [...(aimed.length ? aimed : guns)].sort((a, b) => a.weapon.currentCooldown - b.weapon.currentCooldown);
+  // Torpedoes that a shield would stop are not fired by this key
+  const aimed = guns.filter((g) => g.mark && !g.held);
+  const others = guns.filter((g) => !g.held);
+  const [next] = [...(aimed.length ? aimed : others.length ? others : guns)].sort((a, b) => a.weapon.currentCooldown - b.weapon.currentCooldown);
   if (!next) return null;
   return (
-    <Slot hotkey={hotkey} wide={wide} name={guns.length > 1 ? 'Fire' : gunName(next.weapon)} hint="Fires every gun that points at an enemy. Without a target it picks the nearest enemy"
+    <Slot hotkey={hotkey} wide={wide} name={guns.length > 1 ? 'Fire' : gunName(next.weapon)}
+      hint={`Fires every gun that points at an enemy. Without a target it picks the nearest enemy${guns.some((g) => g.weapon.disables) ? '. Torpedoes wait for a side without a shield' : ''}`}
       wait={Math.max(0, next.weapon.currentCooldown)} total={next.weapon.cooldown} dim={!aimed.length} active={next.ready} now={aimed.some((g) => g.ready && g.open)} onDown={onFire} />
   );
 };
@@ -54,22 +57,22 @@ export const FireSlot: React.FC<{ guns: AimedGun[]; hotkey?: string; wide?: stri
 export const GunKeys: React.FC<{ guns: AimedGun[]; keys?: boolean; onFire: (gun: number) => void }> = ({ guns, keys, onFire }) =>
   guns.length < 2 ? null : (
     <div className="pointer-events-auto flex gap-2">
-      {guns.map(({ weapon, index, mark, open }, i) => (
-        <GunKey key={index} name={gunName(weapon)} hotkey={keys ? String(i + 1) : ''} wait={Math.max(0, weapon.currentCooldown)} total={weapon.cooldown} aimed={!!mark} open={open} onFire={() => onFire(i)} />
+      {guns.map(({ weapon, index, mark, open, held }, i) => (
+        <GunKey key={index} held={held} slim={guns.length > 3} name={gunName(weapon)} hotkey={keys ? String(i + 1) : ''} wait={Math.max(0, weapon.currentCooldown)} total={weapon.cooldown} aimed={!!mark} open={open} onFire={() => onFire(i)} />
       ))}
     </div>
   );
 
-/** A gun that the player fires: green when it points at an enemy, amber when the hit does extra damage. */
-const GunKey: React.FC<{ name: string; hotkey: string; wait: number; total: number; aimed: boolean; open: boolean; onFire: () => void }> = ({ name, hotkey, wait, total, aimed, open, onFire }) => {
+/** A gun that the player fires: green when it points at an enemy, amber when the hit does extra damage. A torpedo stays dark while a shield is in its way. */
+const GunKey: React.FC<{ name: string; hotkey: string; wait: number; total: number; aimed: boolean; open: boolean; held?: boolean; slim?: boolean; onFire: () => void }> = ({ name, hotkey, wait, total, aimed, open, held, slim, onFire }) => {
   const ready = wait <= 0;
-  const look = !aimed ? 'border-slate-600 bg-[#071621]/85 opacity-60' : !ready ? 'border-slate-500 bg-[#071621]/85' : open ? 'border-amber-200 bg-[#8a5f10]' : 'border-emerald-300 bg-[#1f6b58]';
+  const look = !aimed ? 'border-slate-600 bg-[#071621]/85 opacity-60' : !ready || held ? 'border-slate-500 bg-[#071621]/85' : open ? 'border-amber-200 bg-[#8a5f10]' : 'border-emerald-300 bg-[#1f6b58]';
   return (
-    <button onPointerDown={onFire} title={`${name}: every ${Number(total.toFixed(1))} s. ${aimed ? '' : 'No enemy in its arc'}`} className={`relative h-9 w-28 overflow-hidden rounded-lg border ${look}`}>
+    <button onPointerDown={onFire} title={`${name}: every ${Number(total.toFixed(1))} s. ${!aimed ? 'No enemy in its arc' : held ? 'A shield would stop it' : ''}`} className={`relative h-9 ${slim ? 'w-[108px]' : 'w-28'} overflow-hidden rounded-lg border ${look}`}>
       {!ready && <span className="absolute inset-y-0 left-0 bg-[#1d4a5f]" style={{ width: percent(total - wait, total) }} />}
-      <span className="relative flex h-full items-center justify-between whitespace-nowrap px-2 text-white">
-        <span className="text-[13px] font-semibold">{name}</span>
-        <span className="text-xs tabular-nums text-slate-200">{ready ? hotkey : wait.toFixed(1)}</span>
+      <span className="relative flex h-full items-center justify-between whitespace-nowrap px-1.5 text-white">
+        <span className="text-xs font-semibold">{name}</span>
+        <span className="text-xs tabular-nums text-slate-200">{ready ? hotkey : wait < 9.95 ? wait.toFixed(1) : Math.ceil(wait)}</span>
       </span>
     </button>
   );
