@@ -56,33 +56,33 @@ export interface MobDef {
 export const MOBS: Record<MobKind, MobDef> = {
   ray: {
     name: 'Drift Ray', model: 'mob_ray', hostile: false, creature: true,
-    hull: 137, shield: 0, xp: 20, speed: 15, turn: 110, aggro: 0, distance: 15,
+    hull: 137, shield: 0, xp: 20, speed: 15, turn: 55, aggro: 0, distance: 15,
     attack: { damage: 16, cooldown: 2.3, range: 26, color: '#7df0e0' },
     drop: 'Ray Silk', tip: 'Grazes in herds. Leaves you alone until you shoot.',
   },
   skiff: {
     name: 'Scrap Skiff', model: 'mob_skiff', hostile: true, creature: false,
-    hull: 114, shield: 0, xp: 23, speed: 19, turn: 120, aggro: 36, distance: 25,
+    hull: 114, shield: 0, xp: 23, speed: 19, turn: 60, aggro: 36, distance: 25,
     attack: { damage: 21, cooldown: 2.5, range: 44, color: '#ffa24d', pulse: 2 },
     flees: true, drop: 'Scrap Plating', tip: 'Hunts in packs and runs for help when badly hurt.',
   },
   hauler: {
     name: 'Slag Hauler', model: 'mob_hauler', hostile: true, creature: false,
-    hull: 338, shield: 0, xp: 52, speed: 8, turn: 45, aggro: 34, distance: 34,
+    hull: 338, shield: 0, xp: 52, speed: 8, turn: 22.5, aggro: 34, distance: 34,
     attack: { damage: 26, cooldown: 3.1, range: 48, color: '#ff6b4a' },
-    cast: { name: 'Slag Shot', shape: 'lane', damage: 130, time: 2.4, cooldown: 9, length: 64, width: 11, within: 52, color: '#ff7a2e' },
+    cast: { name: 'Slag Shot', shape: 'lane', damage: 130, time: 3.4, cooldown: 9, length: 64, width: 11, within: 52, color: '#ff7a2e' },
     drop: 'Slag Core', tip: 'Slow and tough. Leave the marked lane or hit it hard to stop the shot.',
   },
   mender: {
     name: 'Mender Drone', model: 'mob_mender', hostile: true, creature: false,
-    hull: 94, shield: 78, xp: 34, speed: 13, turn: 100, aggro: 0, distance: 40,
+    hull: 94, shield: 78, xp: 34, speed: 13, turn: 50, aggro: 0, distance: 40,
     mend: { amount: 11, cooldown: 2.2, range: 42 },
     drop: 'Mender Circuit', tip: 'Repairs its camp. Take it out first.',
   },
   jelly: {
     name: 'Ember Bell', model: 'mob_jelly', hostile: true, creature: true,
-    hull: 215, shield: 0, xp: 40, speed: 9.5, turn: 70, aggro: 30, distance: 7,
-    cast: { name: 'Flare', shape: 'circle', damage: 105, time: 2.2, cooldown: 5.5, length: 19, width: 19, within: 17, color: '#ff5fa8' },
+    hull: 215, shield: 0, xp: 40, speed: 9.5, turn: 35, aggro: 30, distance: 7,
+    cast: { name: 'Flare', shape: 'circle', damage: 105, time: 3.2, cooldown: 5.5, length: 19, width: 19, within: 17, color: '#ff5fa8' },
     drop: 'Ember Core', tip: 'Drifts in and flares. Keep your distance or outrun the ring.',
   },
 };
@@ -163,16 +163,12 @@ export const CONTRACTS: ContractDef[] = [
   { id: 'slag', title: 'Cold Slag', goal: { type: 'collect', kind: 'hauler', count: 5 }, level: 5, xp: 480, area: 'works' },
 ];
 
-/** How a ship is set up here. The raid versions are far too slow for open country and useless alone. */
+/** How a ship is set up here. It flies like its class does everywhere, see flight.ts, only its strength is its own. */
 export interface ZoneShip {
   classId: string;
   title: string;
   role: string;
   pitch: string;
-  speed: number;
-  turn: number;
-  acceleration: number;
-  mass: number;
   hull: number;
   shield: number;
   ranges: number;
@@ -185,7 +181,7 @@ export const ZONE_SHIPS: ZoneShip[] = [
   {
     classId: 'vanguard_brawler', title: 'Meridian', role: 'Heavy',
     pitch: 'Side guns fire at everything around you. Fly into a pack and turn your strong side to it.',
-    speed: 16, turn: 52, acceleration: 8, mass: 1900, hull: 620, shield: 150, ranges: 56,
+    hull: 620, shield: 150, ranges: 56,
     weapons: {
       brawler_fore_shield_stripper: { baseDamage: 26, cooldown: 1.7 },
       brawler_port_pulse_battery: { baseDamage: 33, cooldown: 1.5 },
@@ -197,10 +193,10 @@ export const ZONE_SHIPS: ZoneShip[] = [
   {
     classId: 'vector_dragoon', title: 'Wisp', role: 'Strike',
     pitch: 'Fast and fragile. Charge a plasma shot, line up the nose and let go. It bursts on impact.',
-    speed: 25, turn: 92, acceleration: 14, mass: 720, hull: 380, shield: 95, ranges: 58,
+    hull: 380, shield: 95, ranges: 58,
     weapons: {
       dragoon_omnidirectional_turret: { baseDamage: 14, cooldown: 1.15 },
-      dragoon_charged_bow_plasma: { baseDamage: 100, cooldown: 3 },
+      dragoon_charged_bow_plasma: { baseDamage: 100, cooldown: 6 },
     },
     skill: { name: 'Plasma Shot', hint: 'Hold to charge, release to fire along the nose' },
     special: { ability: 'vector_burst', name: 'Vector Burst', hint: 'Dashes in the direction you steer', cooldown: 8 },
@@ -208,7 +204,7 @@ export const ZONE_SHIPS: ZoneShip[] = [
   {
     classId: 'sanctuary_support', title: 'Solace', role: 'Support',
     pitch: 'Its drain beam jumps between enemies and feeds your shields. Mend yourself or a captain nearby.',
-    speed: 20, turn: 72, acceleration: 11, mass: 1200, hull: 470, shield: 115, ranges: 54,
+    hull: 470, shield: 115, ranges: 54,
     weapons: {
       support_shield_transfer_beam: { baseDamage: 44, cooldown: 5 },
       support_hull_repair_beam: { baseDamage: 52, cooldown: 5 },

@@ -63,8 +63,11 @@ function travel(raid: RaidBattle<any, any>, c: Crew, { goal: wanted, around, roc
   const me = c.ship.position;
   const heart = raid.boss.position;
   let goal = wanted;
+  // Heavy ships slide on for a long way, so it steers by the spot where it would come to rest
+  const { grip } = c.flight;
+  const rest = { x: me.x + (c.velocity.x / grip) * 0.9, z: me.z + (c.velocity.z / grip) * 0.9 };
   const distance = gap(me, goal);
-  if (distance < 1.2) {
+  if (gap(rest, goal) < 1.5) {
     c.move = { x: 0, z: 0 };
     return;
   }
@@ -73,15 +76,16 @@ function travel(raid: RaidBattle<any, any>, c: Crew, { goal: wanted, around, roc
   const turn = wrap(bearing(heart, goal) - from);
   const reach = gap(me, heart);
   if (around && Math.abs(turn) > 0.5) {
-    const past = clamp(-((me.x - heart.x) * (goal.x - me.x) + (me.z - heart.z) * (goal.z - me.z)) / (distance * distance), 0, 1);
+    const past = clamp(-((me.x - heart.x) * (goal.x - me.x) + (me.z - heart.z) * (goal.z - me.z)) / (distance * distance || 1), 0, 1);
     if (gap(lerp(me, goal, past), heart) < around + 7) {
       const by = polar(from + Math.sign(turn) * 0.5, Math.max(around + 11, Math.min(reach, 60)));
       goal = { x: heart.x + by.x, z: heart.z + by.z };
     }
   }
-  let x = goal.x - me.x;
-  let z = goal.z - me.z;
+  let x = goal.x - rest.x;
+  let z = goal.z - rest.z;
   const length = Math.hypot(x, z) || 1;
+  const pace = Math.min(1, length / 6);
   x /= length;
   z /= length;
   rocks?.forEach(({ at, reach: room }) => {
@@ -100,7 +104,6 @@ function travel(raid: RaidBattle<any, any>, c: Crew, { goal: wanted, around, roc
     z += ((me.z - f.ship.position.z) / near) * (1 - near / 10) * 0.8;
   });
   const size = Math.hypot(x, z) || 1;
-  const pace = Math.min(1, distance / 5);
   c.move = { x: (x / size) * pace, z: (z / size) * pace };
 }
 

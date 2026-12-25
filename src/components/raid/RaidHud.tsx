@@ -3,7 +3,7 @@ import { Crosshair, Eye, Hand, Heart, Menu, MousePointer2, Shield, Volume2, Volu
 import { DASH, Role, RULES, Side, SIDES, SKILL } from '../../game/raid/crewData';
 import type { Crew, RaidBattle } from '../../game/raid/RaidBattle';
 import { bearing, wrap } from '../../game/raid/space';
-import { Bar, PANEL, percent, Slot } from '../hudParts';
+import { Bar, Guns, PANEL, percent, Slot } from '../hudParts';
 import { ShieldArcs } from '../ShieldArcs';
 import { Radar } from './Radar';
 import type { RaidKit } from './raidKit';
@@ -165,11 +165,7 @@ export const RaidHud: React.FC<RaidHudProps> = ({ raid, kit: map, isMuted, onTog
                 </div>
               </div>
             )}
-            {role === 'healer' && raid.fighting && (
-              <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-[13px] text-emerald-200">
-                {player.friend ? 'Healing' : 'Healing whoever needs it:'} <b className="text-white">{raid.patient(player)?.human ? 'yourself' : raid.patient(player)?.ship.name ?? 'nobody'}</b>
-              </div>
-            )}
+            <Guns list={raid.weapons(player)} />
             <div className="pointer-events-auto flex gap-1.5">
               <Slot wide="w-[74px]" hotkey="Space" name={DASH.name} hint={DASH.hint} wait={player.wait[0]} total={DASH.cooldown} active={player.dash.left > 0} onDown={() => raid.press(0)} />
               {kit.abilities.map((ability, i) => (

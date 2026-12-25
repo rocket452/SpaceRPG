@@ -17,7 +17,6 @@ const WIRE = colour(POWERS.wire.color);
 const LEAP = 1.5;
 /** Arcs that close in on the own ship, one for each wave that is on its way. */
 const COMING = 4;
-const LOOK_AHEAD = 2.6;
 
 /** Draws what only the Singing Storm has: the eye of the storm, Ondrith, the waves and the beacons. */
 export class StormView extends RaidStage<SingingStormRaid> {
@@ -125,7 +124,7 @@ export class StormView extends RaidStage<SingingStormRaid> {
     const song = raid.casts.find((k) => k.power === 'song');
     const bite = raid.casts.find((k) => k.power === 'bite');
     const next = raid.notes.find((n) => !n.echo);
-    const snap = bite && !bite.done ? bite.total + bite.hits * STORM.bite.gap - bite.age : 9;
+    const snap = bite && !bite.done ? raid.snapIn(bite) : 9;
     const gape = bite ? (snap < 0.16 ? 0 : snap < 1.2 ? 0.62 : 0.3) : song && song.age > 0.8 ? 0.2 + 0.26 * Math.max(0, 1 - Math.abs(next?.in ?? 9) * 1.5) : won ? 0.16 + 0.12 * Math.sin(raid.time * 1.1) : 0.03;
     this.jaw += (gape - this.jaw) * ease(bite && snap < 0.16 ? 40 : 9, dt);
     parts.jaw.rotation.x = this.jaw;
@@ -252,7 +251,7 @@ export class StormView extends RaidStage<SingingStormRaid> {
     const { raid } = this;
     const { boss, player } = raid;
     const bite = raid.casts.find((k) => k.power === 'bite');
-    const snap = bite ? bite.total + bite.hits * STORM.bite.gap - bite.age : 9;
+    const snap = bite ? raid.snapIn(bite) : 9;
     this.jaws.visible = !!bite;
     if (bite) {
       const near = clamp(1 - snap / STORM.bite.gap, 0, 1);
@@ -308,7 +307,7 @@ export class StormView extends RaidStage<SingingStormRaid> {
     const { ship } = player;
     const { x, z } = ship.position;
     const up = player.down === null;
-    const list = up ? raid.coming(player, LOOK_AHEAD).slice(0, COMING) : [];
+    const list = up ? raid.coming(player, raid.lead(player)).slice(0, COMING) : [];
     const next = list[0];
     const beacon = raid.goalBeacon;
     const wanted = next?.tone ?? beacon?.tone ?? null;

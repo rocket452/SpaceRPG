@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BALANCED, flightOf, turnShare } from './flight';
 import { ShipEntity } from '../types';
 
 export enum SpeedStep {
@@ -187,9 +188,10 @@ export class ShipFlightController {
 
     // 2. Subsystem & Power Factors
     const pMods = ship.powerController ? ship.powerController.getModifiers() : null;
-    const topSpeedPowerMult = pMods ? pMods.engineTopSpeedMult : (0.5 + (ship.power.engines / 100) * 0.8);
-    const accelPowerMult = pMods ? pMods.engineAccelMult : 1.0;
-    const turnRatePowerMult = pMods ? pMods.engineTurnRateMult : (0.6 + (ship.power.engines / 100) * 0.5);
+    const even = ship.evenPower ? BALANCED : null;
+    const topSpeedPowerMult = pMods?.engineTopSpeedMult ?? even?.top ?? 0.5 + (ship.power.engines / 100) * 0.8;
+    const accelPowerMult = pMods?.engineAccelMult ?? even?.accel ?? 1.0;
+    const turnRatePowerMult = pMods?.engineTurnRateMult ?? even?.turn ?? 0.6 + (ship.power.engines / 100) * 0.5;
 
     const enginePowerFactor = topSpeedPowerMult * (ship.subsystems.engines / 100);
     const evasiveSpeedMult = (ship.evasiveActiveTimer && ship.evasiveActiveTimer > 0) ? 1.75 : 1.0;
@@ -207,14 +209,13 @@ export class ShipFlightController {
     );
 
     // 3. Acceleration & Mass Mechanics (Mass-dependent thrust lerp)
-    const baseAccel = ship.shipClass.acceleration * inhibitorMultiplier * accelPowerMult;
-    const accelRate = (baseAccel * 1000) / flight.mass; // Heavy ships take longer to reach top speed
+    const { push, brake, grip, turnPush } = flightOf({ ...ship.shipClass, mass: flight.mass }, { accel: inhibitorMultiplier * accelPowerMult, turn: 1 });
 
     if (ship.speed < targetSpeed) {
-      ship.speed = Math.min(targetSpeed, ship.speed + accelRate * 10 * delta);
+      ship.speed = Math.min(targetSpeed, ship.speed + push * delta);
     } else if (ship.speed > targetSpeed) {
       // Drags to stop or accelerates into reverse
-      ship.speed = Math.max(targetSpeed, ship.speed - accelRate * 7 * delta);
+      ship.speed = Math.max(targetSpeed, ship.speed - brake * delta);
     }
 
     // 4. Yaw / Rotational Speed Interpolation & Overshoot Dynamics
@@ -223,12 +224,7 @@ export class ShipFlightController {
 
     // Overshoot Dynamics: At 10%-35% speed, RCS maneuvering thrusters give highest turn rate.
     // At high linear speed (>50%), linear momentum widens turn radius (overshoot drift).
-    let speedTurnFactor = 1.0;
-    if (speedRatio <= 0.35) {
-      speedTurnFactor = 1.0 + (speedRatio / 0.35) * 0.45; // Optimal RCS maneuvering band
-    } else {
-      speedTurnFactor = 1.45 - ((speedRatio - 0.35) / 0.65) * 0.65; // High speed momentum overshoot
-    }
+    const speedTurnFactor = turnShare(speedRatio);
 
     // Waypoint Navigation Autopilot (MOBA / Point-and-Click movement)
     if (ship.waypoint) {
@@ -263,14 +259,10 @@ export class ShipFlightController {
     );
 
     // Rotational inertia smooth lerp (heavy ships turn deliberately)
-    // An agile ship also stops at twice the rate, so that the nose stays where the player lets go
-    const agility = ship.shipClass.agility ?? 1;
-    const slowing = Math.abs(clampedTargetAngular) < Math.abs(flight.angularVelocity) || clampedTargetAngular * flight.angularVelocity < 0;
-    const angularAccel = 1.2 * (1500 / flight.mass) * agility * (agility > 1 && slowing ? 2 : 1);
     if (flight.angularVelocity < clampedTargetAngular) {
-      flight.angularVelocity = Math.min(clampedTargetAngular, flight.angularVelocity + angularAccel * delta);
+      flight.angularVelocity = Math.min(clampedTargetAngular, flight.angularVelocity + turnPush * delta);
     } else if (flight.angularVelocity > clampedTargetAngular) {
-      flight.angularVelocity = Math.max(clampedTargetAngular, flight.angularVelocity - angularAccel * delta);
+      flight.angularVelocity = Math.max(clampedTargetAngular, flight.angularVelocity - turnPush * delta);
     }
 
     // Apply Y-axis yaw rotation
@@ -288,7 +280,7 @@ export class ShipFlightController {
     // When Flight Assist / Drift Decoupling is active ([SHIFT]), linear thruster compensation is dampened
     // allowing the ship to maintain its linear momentum drift vector while rotating nose 360° independently.
     const isDecoupled = (ship as any).driftDecoupled;
-    const baseDriftRate = Math.min(1.0, (12 / (flight.mass / 100)) * ((1 + agility) / 2) * delta);
+    const baseDriftRate = Math.min(1.0, grip * delta);
     const driftLerpRate = isDecoupled ? baseDriftRate * 0.05 : baseDriftRate;
     if ((ship as any).isMinion && ship.targetSpeed === 0) {
       ship.speed = 0;

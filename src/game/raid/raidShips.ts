@@ -23,7 +23,8 @@ function build(id: string, name: string, team: 'alpha' | 'beta', parts: Partial<
 }
 
 export function buildCrewShip(id: string, name: string, kit: RaidShip, isPlayer: boolean): ShipEntity {
-  const ship = build(id, name, 'alpha', { modelType: kit.model, maxHull: kit.hull, maxSpeed: kit.speed, turnRate: kit.turn }, kit.shield);
+  const { maxSpeed, turnRate, acceleration, mass } = PLAYABLE_SHIP_ARCHETYPES[kit.flies];
+  const ship = build(id, name, 'alpha', { modelType: kit.model, maxHull: kit.hull, maxSpeed, turnRate, acceleration, mass }, kit.shield);
   ship.isPlayer = isPlayer;
   ship.raidRole = kit.role === 'healer' ? 'support' : kit.role;
   return ship;

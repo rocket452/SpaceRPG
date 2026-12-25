@@ -1,6 +1,7 @@
 /** Rules of the open hunting map: camps of common mobs, levels, loot, contracts and the captains who share it. */
 import { soundManager } from '../../audio/soundManager';
 import type { Asteroid, ShieldArcKey, ShipEntity } from '../../types';
+import { flightOf, stopping } from '../flight';
 import { runFlow, ShieldFlow, startFlow } from '../shieldFlow';
 import { AsteroidObject } from '../Asteroid';
 import { DirectionalShieldSystem } from '../DirectionalShieldSystem';
@@ -11,7 +12,7 @@ import {
   Area, AREAS, Camp, CAMPS, CAPTAINS, GEAR, GearSlot, MOBS, MobKind, RARITY, xpToNext, ZoneShip, zoneShipFor, ZONE_TUNING as T,
 } from './zoneData';
 import { contractDef, contractXp, GearPiece, refillContracts, ZoneProgress } from './zoneProgress';
-import { buildMob, buildPilotShip, damageAt, defenceAt, MobState, setMobLevel, strengthen } from './zoneShips';
+import { buildMob, classOf, buildPilotShip, damageAt, defenceAt, MobState, setMobLevel, strengthen } from './zoneShips';
 
 type Spot = { x: number; z: number };
 
@@ -229,7 +230,9 @@ export class HuntingZoneController {
     if (!this.course) return;
     const { ship } = this.me;
     const left = gap(this.course, ship.position);
-    this.steer(ship, this.course, ship.shipClass.maxSpeed * clamp(left / 30, 0.3, 1));
+    // Heavy ships slide on for a long way, so the engines stop in time
+    const { x, z } = ShipFlightController.getFlightState(ship).linearVelocity;
+    this.steer(ship, this.course, left > stopping(flightOf(ship.shipClass), Math.hypot(x, z)) * 0.9 + 5 ? ship.shipClass.maxSpeed : 2.5);
     if (left < 8) {
       this.takeHelm();
       ship.targetSpeed = 0;
@@ -285,13 +288,16 @@ export class HuntingZoneController {
     }
   }
 
-  /** Seconds until the skill on E is ready. */
-  skillWait(): number {
+  /** The ability or the weapons behind the skill on E. */
+  private skillParts(): { currentCooldown: number; cooldown: number }[] {
     const { ship, setup } = this.me;
-    if (setup.classId === 'vanguard_brawler') return ship.abilities.find((a) => a.id === 'distribute_shields')?.currentCooldown ?? 0;
-    const own = ship.weapons.filter((w) => w.isTorpedo || w.isHealHull || w.isHealShield);
-    return Math.max(0, ...own.map((w) => w.currentCooldown));
+    if (setup.classId === 'vanguard_brawler') return ship.abilities.filter((a) => a.id === 'distribute_shields');
+    return ship.weapons.filter((w) => w.isTorpedo || w.isHealHull || w.isHealShield);
   }
+
+  /** Seconds until the skill on E is ready, and how many there are in all. */
+  skillWait = (): number => Math.max(0, ...this.skillParts().map((w) => w.currentCooldown));
+  skillTotal = (): number => Math.max(0, ...this.skillParts().map((w) => w.cooldown));
 
   specialWait(): number {
     return this.me.ship.abilities.find((a) => a.id === this.me.setup.special.ability)?.currentCooldown ?? 0;
@@ -531,7 +537,7 @@ export class HuntingZoneController {
     const { gear, level } = this.progress;
     strengthen(this.me.ship, this.me.setup, level, gear, heal);
     this.me.damage = damageAt(level) * (1 + (gear.weapon?.bonus ?? 0));
-    this.me.speed = this.me.setup.speed * (1 + (gear.engine?.bonus ?? 0));
+    this.me.speed = classOf(this.me.setup).maxSpeed * (1 + (gear.engine?.bonus ?? 0));
   }
 
   private count(type: 'kill' | 'collect', mob: { kind: MobKind; camp?: Camp }) {
@@ -819,7 +825,15 @@ export class HuntingZoneController {
       }
     }
 
-    this.circle(ship, mob, prey.ship.position, distance);
+    // Heavy ships turn slowly: nothing stays behind one for long, where no gun reaches it
+    const { position, rotation } = prey.ship;
+    const behind = Math.abs(wrap(Math.atan2(ship.position.x - position.x, ship.position.z - position.z) - rotation.y)) > 2.1;
+    mob.behind = behind ? mob.behind + dt : Math.max(0, mob.behind - dt);
+    if (mob.behind > 2.5) {
+      mob.side = -mob.side as 1 | -1;
+      mob.behind = -5;
+    }
+    this.circle(ship, mob, position, distance);
     this.keepApart(dt, ship, mob);
     mob.castIn -= dt;
     mob.attackIn -= dt;
@@ -1135,7 +1149,7 @@ export class HuntingZoneController {
 
   private addPilot(ship: ShipEntity, setup: ZoneShip, level: number): Pilot {
     const pilot: Pilot = {
-      ship, setup, level, damage: damageAt(level), speed: setup.speed, attacking: false, lastHit: -99, calm: true, safe: false, gone: 0, flow: null,
+      ship, setup, level, damage: damageAt(level), speed: classOf(setup).maxSpeed, attacking: false, lastHit: -99, calm: true, safe: false, gone: 0, flow: null,
     };
     this.pilots.push(pilot);
     this.byId.set(ship.id, pilot);

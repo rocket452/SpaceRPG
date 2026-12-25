@@ -1,4 +1,5 @@
 import React from 'react';
+import type { Gun } from '../game/shipGuns';
 
 /** Look of all panels over the battle. */
 export const PANEL = 'rounded-xl bg-[#071621]/80 text-slate-100';
@@ -32,4 +33,19 @@ export const Slot: React.FC<{
       <span className="text-xs text-slate-300">{wait > 0.05 ? `${wait.toFixed(wait < 3 ? 1 : 0)} s` : hotkey}</span>
     </span>
   </button>
+);
+
+/** The cooldown of every gun: the bar fills up until it fires again. */
+export const Guns: React.FC<{ list: Gun[] }> = ({ list }) => (
+  <div className="flex gap-1.5">
+    {list.map(({ name, wait, total, hint }) => (
+      <div key={name} title={`${name}: every ${Number(total.toFixed(1))} s. ${hint ?? ''}`} className={`relative h-6 ${hint ? 'w-[172px]' : 'w-[112px]'} overflow-hidden rounded-md bg-[#071621]/85`}>
+        <span className="absolute inset-y-0 left-0" style={{ width: percent(total - wait, total), background: wait > 0 ? '#1d4a5f' : '#2b7a68' }} />
+        <span className="relative flex h-full items-center justify-between gap-1 whitespace-nowrap px-2 text-xs text-white">
+          <span>{name}</span>
+          <span className="tabular-nums text-slate-200">{wait > 0.05 ? wait.toFixed(1) : 'Ready'}</span>
+        </span>
+      </div>
+    ))}
+  </div>
 );

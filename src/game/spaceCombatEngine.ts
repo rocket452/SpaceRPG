@@ -160,7 +160,7 @@ export class SpaceCombatEngine {
     // Put Hardpoint 2 on cooldown
     const plasmaWeapon = ship.weapons.find((w) => w.id.includes('plasma') || w.isTorpedo);
     if (plasmaWeapon) {
-      plasmaWeapon.currentCooldown = plasmaWeapon.cooldown || 3.5;
+      plasmaWeapon.currentCooldown = plasmaWeapon.cooldown || 7;
     }
 
     soundManager.playTorpedoLaunch();

@@ -1,0 +1,35 @@
+/**
+ * How ships accelerate, slide and turn. Every map uses these numbers, and they come from the three
+ * ship classes of the Leviathan fight, so that a ship feels the same everywhere.
+ */
+import type { ShipClass } from '../types';
+
+export interface Flight {
+  /** Top speed in metres per second. */
+  top: number;
+  /** How fast the engines come up and go down, per second. */
+  push: number;
+  brake: number;
+  /** How quickly the ship follows its engines instead of sliding on, per second. Low for heavy ships. */
+  grip: number;
+  /** Turning, in radians per second, and how fast it gets there. */
+  turn: number;
+  turnPush: number;
+}
+
+type Hull = Pick<ShipClass, 'maxSpeed' | 'acceleration' | 'turnRate'> & { mass?: number };
+
+/** Engine power raises acceleration and turning. These are the shares at balanced power. */
+export const BALANCED = { accel: 1 + 0.5 / 3, turn: 1 + 0.4 / 3, top: 1 + 0.4 / 3 };
+
+export function flightOf({ maxSpeed, acceleration, turnRate, mass = 1500 }: Hull, power: { accel: number; turn: number } = BALANCED): Flight {
+  const push = ((acceleration * 1000) / mass) * 10 * power.accel;
+  return { top: maxSpeed, push, brake: push * 0.7, grip: 1200 / mass, turn: ((turnRate * Math.PI) / 180) * power.turn, turnPush: 1800 / mass };
+}
+
+/** Turning is best at about a third of the top speed and widens above it. */
+export const turnShare = (speed: number): number =>
+  speed <= 0.35 ? 1 + (Math.max(0, speed) / 0.35) * 0.45 : 1.45 - ((Math.min(1, speed) - 0.35) / 0.65) * 0.65;
+
+/** How far a ship still goes once the engines are told to stop. */
+export const stopping = (f: Flight, speed: number): number => speed / f.grip + (speed * speed) / (2 * f.brake);

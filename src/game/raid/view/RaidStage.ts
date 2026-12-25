@@ -148,8 +148,8 @@ export abstract class RaidStage<R extends RaidBattle<any, any> = RaidBattle<any,
     // Leans into turns and slides
     const side = c.velocity.x * Math.cos(y) - c.velocity.z * Math.sin(y);
     const ahead = c.velocity.x * Math.sin(y) + c.velocity.z * Math.cos(y);
-    model.rotation.z += (clamp(-c.yawRate * 0.16 - (side / c.kit.speed) * 0.34, -0.62, 0.62) - model.rotation.z) * ease(9, dt);
-    model.rotation.x += (clamp((ahead / c.kit.speed) * 0.09, -0.09, 0.09) - model.rotation.x) * ease(7, dt);
+    model.rotation.z += (clamp(-c.yawRate * 0.4 - (side / c.flight.top) * 0.34, -0.62, 0.62) - model.rotation.z) * ease(9, dt);
+    model.rotation.x += (clamp((ahead / c.flight.top) * 0.09, -0.09, 0.09) - model.rotation.x) * ease(7, dt);
     const stretch = c.dash.left > 0 ? 1.25 : 1;
     const size = model.scale.x + (1.12 - model.scale.x) * ease(6, dt);
     model.scale.set(size, size, model.scale.z + (1.12 * stretch - model.scale.z) * ease(16, dt));

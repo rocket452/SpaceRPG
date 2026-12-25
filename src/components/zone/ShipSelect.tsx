@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { PLAYABLE_SHIP_ARCHETYPES } from '../../game/ShipArchetypeDefinitions';
 import { ZONE_SHIPS } from '../../game/zone/zoneData';
 import type { ZoneProgress } from '../../game/zone/zoneProgress';
+import { classOf } from '../../game/zone/zoneShips';
 import { FullscreenButton } from '../FullscreenButton';
 import { useShipStages } from '../shipStages';
 
@@ -38,7 +39,7 @@ export const ShipSelect: React.FC<ShipSelectProps> = ({ progress, onClose, onLau
   );
   const isNew = !progress || (progress.level === 1 && progress.kills === 0);
   const best = Math.max(...ZONE_SHIPS.map((s) => s.hull + 4 * s.shield));
-  const fastest = Math.max(...ZONE_SHIPS.map((s) => s.speed));
+  const fastest = Math.max(...ZONE_SHIPS.map((s) => classOf(s).maxSpeed));
   const strength: Record<string, number> = { vanguard_brawler: 0.75, vector_dragoon: 1, sanctuary_support: 0.6 };
 
   return (
@@ -65,7 +66,7 @@ export const ShipSelect: React.FC<ShipSelectProps> = ({ progress, onClose, onLau
           {ZONE_SHIPS.map((ship, i) => {
             const on = ship.classId === chosen;
             const stats: [string, number][] = [
-              ['Toughness', (ship.hull + 4 * ship.shield) / best], ['Speed', ship.speed / fastest], ['Damage', strength[ship.classId]],
+              ['Toughness', (ship.hull + 4 * ship.shield) / best], ['Speed', classOf(ship).maxSpeed / fastest], ['Damage', strength[ship.classId]],
             ];
             return (
               <button

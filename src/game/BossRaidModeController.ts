@@ -18,14 +18,14 @@ export const RAID_TUNING = {
     /** The tank blocks when it is this close to the line from the boss to its target. */
     coverWidth: 15,
     /** Seconds without a broken generator before the beam starts to gain power, and the gain per second. */
-    powerGrace: 40,
+    powerGrace: 50,
     powerGrowth: 0.02,
     /** Every beam that gets through makes the next ones stronger, every block takes some of that away. */
     powerPerHit: 0.35,
     powerPerBlock: 0.15,
   },
   generator: {
-    hull: 1000,
+    hull: 800,
     /** Distance from the centre of the boss. */
     distance: 22,
     openTime: 20,

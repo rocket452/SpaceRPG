@@ -4,7 +4,8 @@ import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { HuntingZoneController, threatColor } from '../../game/zone/HuntingZoneController';
 import { AREAS, GEAR, GearSlot, MOBS, RARITY, xpToNext, ZONE_TUNING } from '../../game/zone/zoneData';
 import { contractDef, contractXp } from '../../game/zone/zoneProgress';
-import { Bar, PANEL, percent, Slot } from '../hudParts';
+import { Bar, Guns, PANEL, percent, Slot } from '../hudParts';
+import { gunsOf } from '../../game/shipGuns';
 import { ShieldArcs, shieldColor } from '../ShieldArcs';
 import { Throttle } from './Throttle';
 import { ZoneMap } from './ZoneMap';
@@ -35,7 +36,6 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
   const facing = target && SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, ship.position);
   const range = target && Math.hypot(target.position.x - ship.position.x, target.position.z - ship.position.z);
   const special = ship.abilities.find((a) => a.id === setup.special.ability);
-  const skillTotal = setup.classId === 'vanguard_brawler' ? 10 : setup.classId === 'vector_dragoon' ? 3 : 5;
   const charge = ship.plasmaCharge?.isCharging ? ship.plasmaCharge.chargeTime / ship.plasmaCharge.maxChargeTime : 0;
   const atTop = p.level >= ZONE_TUNING.maxLevel;
   const place = safe ? 'Haven Outpost' : zone.area?.name ?? 'Open Reach';
@@ -160,9 +160,10 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
           </div>
         )}
         {zone.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{zone.aim}</div>}
+        <Guns list={gunsOf(ship)} />
         <div className="pointer-events-auto flex gap-2">
           <Slot hotkey="Space" name={attacking ? 'Attacking' : 'Attack'} hint="Attack the target, or the nearest one" wait={0} total={1} active={attacking} onDown={props.onAttack} />
-          <Slot hotkey={setup.classId === 'vector_dragoon' ? 'Hold E' : 'E'} name={setup.skill.name} hint={setup.skill.hint} wait={zone.skillWait()} total={skillTotal}
+          <Slot hotkey={setup.classId === 'vector_dragoon' ? 'Hold E' : 'E'} name={setup.skill.name} hint={setup.skill.hint} wait={zone.skillWait()} total={zone.skillTotal()}
             charge={charge} active={charge > 0} onDown={props.onSkillDown} onUp={props.onSkillUp} />
           <Slot hotkey="Q" name={setup.special.name} hint={setup.special.hint} wait={special?.currentCooldown ?? 0} total={setup.special.cooldown} onDown={props.onSpecial} />
         </div>

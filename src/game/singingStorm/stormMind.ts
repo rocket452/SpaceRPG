@@ -137,7 +137,7 @@ function aim(raid: SingingStormRaid, c: Crew) {
     show = cost(b) < cost(a) ? b : a;
   };
 
-  const next = raid.coming(c, 2.4 - mind.react * 0.6).find((n) => luckOf(c, n.id) > mind.slip);
+  const next = raid.coming(c, raid.lead(c) - mind.react * 0.6).find((n) => luckOf(c, n.id) > mind.slip);
   const beacon = raid.deep && ownBeacon(raid, c);
   if (next) turnTo(next.tone, next.from);
   else if (beacon) turnTo(beacon.tone, raid.beaconAt(beacon));

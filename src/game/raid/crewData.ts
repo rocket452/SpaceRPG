@@ -51,9 +51,8 @@ export interface RaidShip {
   model: ModelType;
   pitch: string;
   duties: string[];
-  speed: number;
-  /** Degrees per second. */
-  turn: number;
+  /** The ship class whose flight values it has, see flight.ts. */
+  flies: 'vanguard_brawler' | 'vector_dragoon' | 'sanctuary_support';
   hull: number;
   shield: number;
   guns: { damage: number; every: number; color: string };
@@ -66,38 +65,38 @@ export const SHIPS: Record<Role, RaidShip> = {
     role: 'tank', roleName: 'Tank', name: 'Bulwark', model: 'raid_bulwark',
     pitch: 'The boss always turns to you. Take a hit on one side, then turn the next one to it.',
     duties: ['Turn a fresh side to each big hit', 'Brace just before a hit to throw it back', 'Where you stand decides which sides the others can reach'],
-    speed: 21, turn: 150, hull: 3300, shield: 1350,
-    guns: { damage: 38, every: 0.5, color: '#ffd27a' },
+    flies: 'vanguard_brawler', hull: 3300, shield: 1350,
+    guns: { damage: 152, every: 2, color: '#ffd27a' },
     abilities: [
       { key: '1', name: 'Brace', hint: 'The side facing the boss takes a third of the damage for 2.6 s. Timed right before a hit, it throws it back', cooldown: 8 },
       { key: '2', name: 'Reroute', hint: 'Moves strength from your other sides to the one facing the boss and cools its scorch', cooldown: 12 },
       { key: '3', name: 'Challenge', hint: 'The boss and every small enemy near you come for you for 7 s', cooldown: 15 },
       { key: '4', name: 'Rampart', hint: 'A wall in front of you. Every ship behind it takes far less damage for 8 s', cooldown: 45 },
     ],
-    stats: { toughness: 1, speed: 0.55, damage: 0.35, support: 0.6 },
+    stats: { toughness: 1, speed: 0.51, damage: 0.35, support: 0.6 },
   },
   healer: {
     role: 'healer', roleName: 'Healer', name: 'Vesper', model: 'raid_vesper',
-    pitch: 'Its beam keeps refilling the weakest side of one ship. Choose who needs it, and be ready for the big hits.',
+    pitch: 'Every two seconds its beam refills the weakest side of one ship. Choose who needs it, and be ready for the big hits.',
     duties: ['Click a crew member, or press Tab, to choose who is healed', 'Mend worn sides before the next hit', 'Bring lost ships back with Rekindle'],
-    speed: 25, turn: 150, hull: 2000, shield: 720,
-    guns: { damage: 24, every: 0.6, color: '#8ff5c8' },
+    flies: 'sanctuary_support', hull: 2000, shield: 720,
+    guns: { damage: 96, every: 2.4, color: '#8ff5c8' },
     abilities: [
       { key: '1', name: 'Mend', hint: 'Refills the weakest side of your chosen ship and cools its scorch', cooldown: 3.5 },
       { key: '2', name: 'Tide', hint: 'Heals every side and the hull of all ships near you', cooldown: 13 },
       { key: '3', name: 'Sanctuary', hint: 'A dome where you are. Ships inside take half the damage and recover for 8 s', cooldown: 32 },
       { key: '4', name: 'Rekindle', hint: 'Brings a lost ship back at once. With nobody lost, your chosen ship does 35% more damage for 10 s', cooldown: 35 },
     ],
-    stats: { toughness: 0.55, speed: 0.75, damage: 0.2, support: 1 },
+    stats: { toughness: 0.55, speed: 0.74, damage: 0.2, support: 1 },
   },
   dps: {
     role: 'dps', roleName: 'Damage', name: 'Javelin', model: 'raid_javelin',
     pitch: 'Its guns fire by themselves and build charge. Point the nose at an open side and spend it all with the Spear.',
     duties: ['Break the side that is called', 'Save charge for the open side behind it', 'Shoot small enemies as soon as they appear'],
-    speed: 28, turn: 175, hull: 1750, shield: 640,
-    guns: { damage: 24, every: 0.4, color: '#7fe9ff' },
+    flies: 'vector_dragoon', hull: 1750, shield: 640,
+    guns: { damage: 96, every: 1.6, color: '#7fe9ff' },
     abilities: [
-      { key: '1', name: 'Spear', hint: 'Spends all charge in one beam along your nose. Aim before you fire', cooldown: 0.8 },
+      { key: '1', name: 'Spear', hint: 'Spends all charge in one beam along your nose. Aim before you fire', cooldown: 3 },
       { key: '2', name: 'Breaker', hint: 'A torpedo that does triple damage to a side that still stands', cooldown: 11 },
       { key: '3', name: 'Storm', hint: 'Lightning that jumps between all small enemies near you and slows them', cooldown: 14 },
       { key: '4', name: 'Overdrive', hint: 'Guns fire twice as fast for 9 s. Best against an open side', cooldown: 40 },
@@ -112,13 +111,13 @@ export const SKILL = {
   reroute: { drawn: 0.5 },
   challenge: { time: 7, reach: 75 },
   rampart: { time: 8, half: 0.5, share: 0.4, ahead: 9 },
-  tether: { perSecond: 120, reach: 85 },
+  tether: { amount: 240, every: 2, shown: 0.9, reach: 85 },   // the healer's beam, in pulses
   mend: { shield: 460, hull: 200 },
   tide: { reach: 48, shield: 190, hull: 220 },
   sanctuary: { time: 8, radius: 16, share: 0.55, perSecond: 60 },
   rekindle: { share: 0.7, bonus: 1.35, time: 10 },
   spear: { perCharge: 9, least: 20, half: 0.13, reach: 95 },
-  charge: { hit: 6, open: 9 },
+  charge: { hit: 24, open: 36 },
   breaker: { damage: 430, faces: 3, speed: 62 },
   storm: { damage: 480, reach: 65, slow: 4 },
   overdrive: { time: 9, speed: 1.2 },

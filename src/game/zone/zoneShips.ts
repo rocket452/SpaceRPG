@@ -35,6 +35,8 @@ export interface MobState {
   /** Ship it is after. */
   prey: string | null;
   side: 1 | -1;
+  /** Seconds that it has been where the prey cannot shoot. */
+  behind: number;
   attackIn: number;
   castIn: number;
   stagger: number;
@@ -53,18 +55,16 @@ const arcs = (max: number) => ({
 export const defenceAt = (level: number) => 1 + ZONE_TUNING.player.defence * (level - 1);
 export const damageAt = (level: number) => 1 + ZONE_TUNING.player.damage * (level - 1);
 
+/** The ship class of a pilot, with the flight values that it has in every map. */
+export const classOf = (setup: ZoneShip): ShipClass => PLAYABLE_SHIP_ARCHETYPES[setup.classId as keyof typeof PLAYABLE_SHIP_ARCHETYPES] as ShipClass;
+
 export function buildPilotShip(id: string, name: string, setup: ZoneShip, isPlayer: boolean): ShipEntity {
-  const base = PLAYABLE_SHIP_ARCHETYPES[setup.classId as keyof typeof PLAYABLE_SHIP_ARCHETYPES] as ShipClass;
+  const base = classOf(setup);
   const shipClass: ShipClass = {
     ...base,
     name: setup.title,
     maxHull: setup.hull,
     maxShieldPerArc: setup.shield,
-    maxSpeed: setup.speed,
-    turnRate: setup.turn,
-    agility: 3,
-    acceleration: setup.acceleration,
-    mass: setup.mass,
     weaponSlots: base.weaponSlots.map((w) => ({ ...w, range: setup.ranges, ...setup.weapons[w.id] })),
   };
   const abilities = getShipAbilities(base);
@@ -88,6 +88,7 @@ export function buildPilotShip(id: string, name: string, setup: ZoneShip, isPlay
     subsystems: { weapons: 100, shields: 100, engines: 100, auxiliary: 100 },
     power: { ...EVEN_POWER },
     powerPreset: 'balanced',
+    evenPower: true,
     weapons: shipClass.weaponSlots.map((w) => ({ ...w, currentCooldown: 0 })),
     abilities: own,
     targetId: null,
@@ -118,7 +119,7 @@ export function buildMob(id: string, kind: MobKind, camp: Camp, home: { x: numbe
   const def = MOBS[kind];
   const mob: MobState = {
     kind, def, camp, level: 1, home, mode: 'idle', timer: Math.random() * 6, goal: { ...home }, threat: new Map(), prey: null,
-    side: Math.random() < 0.5 ? 1 : -1, attackIn: 1, castIn: 2, stagger: 0, hasFled: false, age: 99, cast: null,
+    side: Math.random() < 0.5 ? 1 : -1, behind: 0, attackIn: 1, castIn: 2, stagger: 0, hasFled: false, age: 99, cast: null,
   };
   const ship: ShipEntity = {
     id,

@@ -144,7 +144,7 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
         name: 'Charged Bow Plasma Ball',
         weaponType: 'photon_torpedo',
         baseDamage: 100, // 100 min to 600 max (3.0x bare hull / 0.5x active shields)
-        cooldown: 3.5,
+        cooldown: 7,
         currentCooldown: 0,
         energyCost: 20,
         range: 150,
@@ -190,8 +190,8 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
         id: 'carrier_twin_pdc',
         name: 'Twin Point-Defense Cannons',
         weaponType: 'phaser_beam',
-        baseDamage: 10,
-        cooldown: 0.1, // continuous light ballistic rounds (~100 DPS)
+        baseDamage: 150, // one salvo, ~100 damage per second
+        cooldown: 1.5,
         currentCooldown: 0,
         energyCost: 0,
         range: 150,

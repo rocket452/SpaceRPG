@@ -145,7 +145,6 @@ export interface ShipClass {
   maxShieldPerArc: number;
   turnRate: number; // deg/sec
   /** How quickly it starts and stops turning, and how little it slides. 1 is a heavy warship. */
-  agility?: number;
   maxSpeed: number; // units/sec
   acceleration: number;
   mass?: number;
@@ -169,6 +168,8 @@ export interface Ability {
 }
 
 export interface ShipEntity {
+  /** Flies as with balanced power although it has no power controller. */
+  evenPower?: boolean;
   id: string;
   name: string;
   isPlayer: boolean;

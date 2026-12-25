@@ -16,6 +16,8 @@ import { think } from './stormMind';
 export interface StormCast extends Cast<Power> {
   /** Colours of a song or of the bites. */
   tones: Tone[];
+  /** When each of them comes, in seconds after the warning. */
+  beats: number[];
   /** Where Ondrith comes up. */
   spot: Spot;
   /** Seconds that the live wire has run through Ondrith. */
@@ -146,6 +148,9 @@ export class SingingStormRaid extends RaidBattle<Power, StormCast> {
     return gap(at, position) < STORM.bite.reach && Math.abs(wrap(bearing(position, at) - rotation.y)) < STORM.bite.half;
   }
 
+  /** How many seconds before a wave a ship has to start turning. A heavy ship needs longer to show another side. */
+  lead = (c: Crew) => 1.05 / ((c.ship.shipClass.turnRate * Math.PI) / 180) + 1.3;
+
   /** Everything with a colour that will reach a ship within some seconds, soonest first. */
   coming(c: Crew, within: number): Incoming[] {
     const me = c.ship.position;
@@ -163,7 +168,7 @@ export class SingingStormRaid extends RaidBattle<Power, StormCast> {
     });
     const bite = this.casts.find((k) => k.power === 'bite');
     if (bite && (c === this.focus || this.inJaws(me))) {
-      for (let i = bite.hits; i < bite.tones.length; i++) list.push({ id: bite.id * 100 + i, in: bite.total + i * STORM.bite.gap - bite.age, tone: bite.tones[i], from: this.boss.position, bite: true });
+      for (let i = bite.hits; i < bite.tones.length; i++) list.push({ id: bite.id * 100 + i, in: bite.total + bite.beats[i] - bite.age, tone: bite.tones[i], from: this.boss.position, bite: true });
     }
     return list.filter((n) => n.in <= within).sort((a, b) => a.in - b.in);
   }
@@ -306,7 +311,7 @@ export class SingingStormRaid extends RaidBattle<Power, StormCast> {
       if (gap(position, at) > radius) return;
       const way = gap(position, at) > 0.5 ? bearing(at, position) : roll(0, 6.28);
       if (c.safe <= 0) {
-        c.velocity = { x: Math.sin(way) * 70, z: Math.cos(way) * 70 };
+        c.velocity = { x: Math.sin(way) * 28 * c.flight.grip, z: Math.cos(way) * 28 * c.flight.grip }; // slides about 28 m
         this.counts.breached++;
       }
       this.hurt(c, damage, at, { heavy: true, avoidable: true });
@@ -432,6 +437,14 @@ export class SingingStormRaid extends RaidBattle<Power, StormCast> {
     return tones;
   }
 
+  private beatsOf(tones: Tone[], gap: number, turn: number): number[] {
+    let at = 0;
+    return tones.map((tone, i) => (at += i === 0 ? 0 : tone === tones[i - 1] ? gap : turn));
+  }
+
+  /** Seconds until the next bite. */
+  snapIn = (bite: StormCast) => bite.total + (bite.beats[bite.hits] ?? 99) - bite.age;
+
   private sing(dt: number) {
     const now: Note[] = [];
     this.notes = this.notes.filter((n) => {
@@ -508,14 +521,16 @@ export class SingingStormRaid extends RaidBattle<Power, StormCast> {
   protected begin(power: Power) {
     if (this.grounded > 0) return;
     const def = POWERS[power];
-    const cast: StormCast = { id: ++this.serial, power, total: def.time, age: 0, acting: false, done: false, marks: [], hits: 0, tones: [], spot: { x: 0, z: 0 }, held: 0 };
+    const cast: StormCast = { id: ++this.serial, power, total: def.time, age: 0, acting: false, done: false, marks: [], hits: 0, tones: [], beats: [], spot: { x: 0, z: 0 }, held: 0 };
     if (power === 'song') {
-      const { notes, gap: beat } = STORM.song;
+      const { notes, gap: same, turn } = STORM.song;
       cast.tones = this.sung++ ? this.compose(notes[this.phase]) : ['gold', 'violet', 'gold'];
-      cast.tones.forEach((tone, i) => this.notes.push({ id: ++this.serial, in: def.time + i * beat[this.phase], tone, echo: null, cast: cast.id }));
+      cast.beats = this.beatsOf(cast.tones, same[this.phase], turn[this.phase]);
+      cast.tones.forEach((tone, i) => this.notes.push({ id: ++this.serial, in: def.time + cast.beats[i], tone, echo: null, cast: cast.id }));
     } else if (power === 'bite') {
       cast.tones = this.compose(STORM.bite.hits);
       if (new Set(cast.tones).size < 2) cast.tones[1] = other(cast.tones[1]);
+      cast.beats = this.beatsOf(cast.tones, STORM.bite.gap, STORM.bite.turn);
     } else if (power === 'wire') {
       cast.marks = this.pick(2);
       if (cast.marks.length < 2) return;
@@ -543,10 +558,10 @@ export class SingingStormRaid extends RaidBattle<Power, StormCast> {
     const now = cast.age - cast.total;
     cast.acting = now >= 0;
     if (cast.power === 'song') {
-      cast.hits = clamp(Math.floor(now / STORM.song.gap[this.phase]) + 1, 0, cast.tones.length);
-      cast.done = now > (cast.tones.length - 1) * STORM.song.gap[this.phase] + 0.6;
+      cast.hits = cast.beats.filter((at) => at <= now).length;
+      cast.done = now > cast.beats[cast.beats.length - 1] + 0.6;
     } else if (cast.power === 'bite') {
-      if (now >= cast.hits * STORM.bite.gap) this.snap(cast);
+      if (this.snapIn(cast) <= 0) this.snap(cast);
     } else if (cast.power === 'wire') this.runWire(cast, dt);
     else if (cast.power === 'breach') this.runBreach(cast, dt);
     else if (now >= 0) {
@@ -626,7 +641,7 @@ export class SingingStormRaid extends RaidBattle<Power, StormCast> {
     if (cast.age > dive * 0.6) {
       const far = gap(position, cast.spot);
       const way = bearing(position, cast.spot);
-      if (far > 4) rotation.y = wrap(rotation.y + clamp(wrap(way - rotation.y), -3.5 * dt, 3.5 * dt));
+      if (far > 4) rotation.y = wrap(rotation.y + clamp(wrap(way - rotation.y), -1.75 * dt, 1.75 * dt));
       const by = Math.min(far, (far / Math.max(0.2, left)) * 1.4 * dt);
       position.x += Math.sin(way) * by;
       position.z += Math.cos(way) * by;
@@ -764,7 +779,7 @@ export class SingingStormRaid extends RaidBattle<Power, StormCast> {
     const goal = deep.hole?.at ?? polar(this.time * 0.35, 40);
     const far = gap(position, goal);
     const way = bearing(position, goal);
-    if (far > 3) rotation.y = wrap(rotation.y + clamp(wrap(way - rotation.y), -3 * dt, 3 * dt));
+    if (far > 3) rotation.y = wrap(rotation.y + clamp(wrap(way - rotation.y), -1.5 * dt, 1.5 * dt));
     const by = Math.min(far, 38 * dt);
     position.x += Math.sin(way) * by;
     position.z += Math.cos(way) * by;

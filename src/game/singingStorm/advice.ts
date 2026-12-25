@@ -37,8 +37,8 @@ export function advise(raid: SingingStormRaid): Advice | null {
 
   const wire = cast('wire');
   const partner = wire?.marks.includes(player) ? wire.marks.find((c) => c !== player)! : null;
-  const next = raid.coming(player, 2.6)[0];
-  if (next && !(partner && next.in > 1.2)) {
+  const next = raid.coming(player, raid.lead(player))[0];
+  if (next && !(partner && next.in > raid.lead(player) * 0.5)) {
     const fits = TONE_OF[sideToward(ship, next.from)] === next.tone;
     const color = TONE_COLOR[next.tone];
     if (next.bite && kit.role === 'tank' && fits && next.in < SKILL.brace.perfect && player.wait[1] <= 0) return { text: 'Brace now', color: '#fff0b8', left: next.in, urgent: true };

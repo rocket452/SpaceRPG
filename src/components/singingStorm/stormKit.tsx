@@ -92,12 +92,12 @@ const Panel: React.FC<{ raid: SingingStormRaid }> = ({ raid }) => {
 };
 
 const LANE = 360;
-const AHEAD = 4.4;
 /** What comes next for the own ship, running towards the line at the left, and how many it has caught in a row. */
 const Own: React.FC<{ raid: SingingStormRaid }> = ({ raid }) => {
   if (!raid.fighting || raid.player.down !== null) return null;
   const { streak } = raid.tuneOf(raid.player);
-  const list = raid.coming(raid.player, AHEAD);
+  const ahead = Math.max(4.4, raid.lead(raid.player) + 1.4);
+  const list = raid.coming(raid.player, ahead);
   const full = streak >= STORM.catch.most;
   return (
     <div className="flex w-full flex-col items-center gap-1.5">
@@ -107,9 +107,9 @@ const Own: React.FC<{ raid: SingingStormRaid }> = ({ raid }) => {
           {list.map((note, i) => {
             const fits = TONE_OF[sideToward(raid.player.ship, note.from)] === note.tone;
             return (
-              <span key={note.id} className="absolute top-1/2" style={{ left: 24 + (note.in / AHEAD) * (LANE - 48), transform: `translate(-50%, -50%) scale(${i ? 0.82 : 1})`, zIndex: 9 - i }}>
+              <span key={note.id} className="absolute top-1/2" style={{ left: 24 + (note.in / ahead) * (LANE - 48), transform: `translate(-50%, -50%) scale(${i ? 0.82 : 1})`, zIndex: 9 - i }}>
                 <ToneIcon tone={note.tone} size={40} dim={i > 0} />
-                {i === 0 && note.in < 2.4 && <b className={`absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full border-2 border-[#071621] ${fits ? 'bg-emerald-300' : 'bg-red-500'}`} />}
+                {i === 0 && note.in < raid.lead(raid.player) && <b className={`absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full border-2 border-[#071621] ${fits ? 'bg-emerald-300' : 'bg-red-500'}`} />}
               </span>
             );
           })}

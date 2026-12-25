@@ -9,6 +9,13 @@ Starship combat game in React, TypeScript and Three.js, built with Vite. Fetch `
 
 There is no automated test suite. Run lint and build, then check the change in the running game.
 
+
+## Flight, shields and weapons in every map
+
+- `src/game/flight.ts` holds acceleration, sliding, turning and top speed for every map. The numbers come from the three ship classes of the Leviathan fight in `ShipArchetypeDefinitions.ts`: raid ships name their class in `flies` (`raid/crewData.ts`), Haven Reach ships in `classId`. Never give a map its own speeds. The tank needs about 5 seconds for a quarter turn and 8 to reach full speed, so attacks and advice have to come early enough (`lead` in `SingingStormRaid.ts`, `stopping` for autopilots).
+- Letter keys steer. The arrow keys move shield strength to that side (`src/game/shieldFlow.ts`).
+- Every weapon has a cooldown, and the player sees it (`shipGuns.ts`, `Guns` in `hudParts.tsx`).
+
 ## Published page
 
 The game is also published as a private claude.ai page called SpaceRPG. The owner wants every finished and tested change on `main` and on this page without being asked again (25 December 2026). Build it with the script below, which uses relative paths, starts on the role select of The Singing Storm and copies only the models the game loads, then republish the folder in full:
@@ -68,7 +75,7 @@ Expect 3 to 12 seconds per kill, level 3 to 6 after 5 minutes and at most one lo
 
 Grazing Shoals and Ember Drift are kept open on purpose: few muted rocks, crystals only in the beds listed under `OPEN` and never in the colours of the mobs, one name per pack.
 
-The player's ship turns only when the player steers (A and D, holding the right mouse button, or a gamepad) or has clicked a spot to fly to. It must stop turning within a fifth of a second after that (`agility` in `zoneShips.ts`). Attacking never turns or moves it: `aim` tells the player why no gun reaches the target.
+The player's ship turns only when the player steers (A and D, holding the right mouse button, or a gamepad) or has clicked a spot to fly to. It never keeps turning by itself after that, apart from the short run-out of a heavy ship. Attacking never turns or moves it: `aim` tells the player why no gun reaches the target.
 
 ## Combat effects
 

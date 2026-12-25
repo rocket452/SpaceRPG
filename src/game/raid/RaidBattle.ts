@@ -4,6 +4,8 @@
  *
  * It flies, shoots and scores by itself. The combat engine only shows what happens: beams, shots, sparks and blasts.
  */
+import type { Gun } from '../shipGuns';
+import { BALANCED, Flight, flightOf, turnShare } from '../flight';
 import { runFlow, ShieldFlow, startFlow } from '../shieldFlow';
 import { soundManager } from '../../audio/soundManager';
 import type { BeamEffect, Projectile, ShipEntity } from '../../types';
@@ -30,6 +32,9 @@ export interface Crew {
   /** Turning, from -1 to 1. */
   spin: number;
   velocity: Spot;
+  /** What the engines push for. The velocity follows it. */
+  thrust: Spot;
+  flight: Flight;
   yawRate: number;
   dash: { x: number; z: number; left: number };
   /** Seconds in which nothing can hit it. */
@@ -46,7 +51,9 @@ export interface Crew {
   unhurt: Record<Side, number>;
   /** Shield strength that is being moved to one side. */
   flow: ShieldFlow | null;
+  /** Seconds until its guns and, for a healer, its beam are ready. */
   gunIn: number;
+  beamIn: number;
   /** Seconds since it was lost, or null while it flies. */
   down: number | null;
   tally: { dealt: number; healed: number; taken: number; lost: number; perfect: number; breaks: number; avoidable: number };
@@ -221,17 +228,18 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
 
   protected equip(c: Crew, gear: GearBonus) {
     const { ship } = c;
-    c.kit = { ...c.kit, speed: c.kit.speed * (1 + gear.engine) };
+    c.flight.top *= 1 + gear.engine;
     c.might = 1 + gear.weapon;
     ship.hull = ship.maxHull = Math.round(ship.maxHull * (1 + gear.hull));
     SIDES.forEach((side) => (ship.shields[side].current = ship.shields[side].max = Math.round(ship.shields[side].max * (1 + gear.shield))));
   }
 
   protected enlist(id: string, name: string, color: string, kit: RaidShip, human: boolean): Crew {
+    const ship = buildCrewShip(id, name, kit, human);
     return {
-      ship: buildCrewShip(id, name, kit, human), kit, might: 1, color, human, mind: newMind(), move: { x: 0, z: 0 }, spin: 0, velocity: { x: 0, z: 0 }, yawRate: 0,
+      ship, flight: flightOf(ship.shipClass), thrust: { x: 0, z: 0 }, kit, might: 1, color, human, mind: newMind(), move: { x: 0, z: 0 }, spin: 0, velocity: { x: 0, z: 0 }, yawRate: 0,
       dash: { x: 0, z: 0, left: 0 }, safe: 0, wait: [0, 0, 0, 0, 0], charge: 0, friend: null, brace: null, overdrive: 0, blessed: 0,
-      scorch: perSide(() => ({ stacks: 0, left: 0 })), unhurt: perSide(() => 9), flow: null, gunIn: roll(0, 0.5), down: null,
+      scorch: perSide(() => ({ stacks: 0, left: 0 })), unhurt: perSide(() => 9), flow: null, gunIn: roll(0, 1), beamIn: 0, down: null,
       tally: { dealt: 0, healed: 0, taken: 0, lost: 0, perfect: 0, breaks: 0, avoidable: 0 },
     };
   }
@@ -240,6 +248,7 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     Object.assign(c.ship.position, { x: at.x, y: 0, z: at.z });
     c.ship.rotation.y = heading;
     c.velocity = { x: 0, z: 0 };
+    c.thrust = { x: 0, z: 0 };
   }
 
   // ---------------------------------------------------------------- Questions about the battle
@@ -590,28 +599,31 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
       const z = cos * helm.ahead - sin * helm.side;
       const length = Math.max(1, Math.hypot(x, z));
       c.move = { x: x / length, z: z / length };
-      turn = helm.turn || (helm.face === null ? 0 : clamp(wrap(helm.face - ship.rotation.y) * 7 - c.yawRate * 0.35, -1.6, 1.6));
+      turn = helm.turn || (helm.face === null ? 0 : clamp(wrap(helm.face - ship.rotation.y) * 7, -1, 1));
       this.useWaiting(dt);
     } else {
       this.think(c, dt);
       turn = c.spin;
     }
 
-    const topTurn = (kit.turn * Math.PI) / 180;
-    const change = topTurn * 7 * dt; // a seventh of a second to full turn
-    c.yawRate += clamp(turn * topTurn - c.yawRate, -change, change);
+    // Like ShipFlightController, only that the engines push in every direction
+    const { flight, velocity, thrust } = c;
+    const most = (ship.shipClass.turnRate * Math.PI) / 180;
+    const rate = Math.min(most, flight.turn * turnShare(Math.hypot(velocity.x, velocity.z) / (flight.top * BALANCED.top)));
+    c.yawRate += clamp(turn * rate - c.yawRate, -flight.turnPush * dt, flight.turnPush * dt);
     ship.rotation.y = wrap(ship.rotation.y + c.yawRate * dt);
 
     // Slower sideways and backwards than along the nose
     const nose = { x: Math.sin(ship.rotation.y), z: Math.cos(ship.rotation.y) };
     const ahead = Math.max(0, c.move.x * nose.x + c.move.z * nose.z);
-    const top = kit.speed * (0.78 + 0.22 * ahead) * (c.overdrive > 0 ? SKILL.overdrive.speed : 1);
-    const push = kit.speed * 4.2 * dt;
-    const dv = { x: c.move.x * top - c.velocity.x, z: c.move.z * top - c.velocity.z };
-    const size = Math.hypot(dv.x, dv.z);
-    const part = size > push ? push / size : 1;
-    c.velocity.x += dv.x * part;
-    c.velocity.z += dv.z * part;
+    const top = flight.top * (0.78 + 0.22 * ahead) * (c.overdrive > 0 ? SKILL.overdrive.speed : 1);
+    const want = { x: c.move.x * top, z: c.move.z * top };
+    const change = gap(want, thrust);
+    const by = Math.min(1, ((Math.hypot(want.x, want.z) > Math.hypot(thrust.x, thrust.z) ? flight.push : flight.brake) * dt) / (change || 1));
+    c.thrust = { x: thrust.x + (want.x - thrust.x) * by, z: thrust.z + (want.z - thrust.z) * by };
+    const grip = Math.min(1, flight.grip * dt);
+    velocity.x += (c.thrust.x - velocity.x) * grip;
+    velocity.z += (c.thrust.z - velocity.z) * grip;
     let { x, z } = c.velocity;
     if (c.dash.left > 0) {
       c.dash.left -= dt;
@@ -620,7 +632,7 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     }
     ship.position.x += x * dt;
     ship.position.z += z * dt;
-    ship.speed = Math.max(c.dash.left > 0 ? kit.speed * 1.6 : 0, x * nose.x + z * nose.z, Math.hypot(x, z) * 0.45);
+    ship.speed = Math.max(c.dash.left > 0 ? flight.top * 1.6 : 0, x * nose.x + z * nose.z, Math.hypot(x, z) * 0.45);
     ship.targetSpeed = ship.speed;
 
     this.keepClear(c);
@@ -736,6 +748,15 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     return null;
   }
 
+  /** Guns and beam of a ship, for the display. */
+  weapons(c: Crew): Gun[] {
+    const guns = { name: 'Guns', wait: Math.max(0, c.gunIn), total: c.kit.guns.every };
+    if (c.kit.role !== 'healer') return [guns];
+    const who = this.patient(c);
+    const name = who ? `Heals ${who === c ? 'yourself' : who.ship.name.split(' ')[0]}` : 'Nobody to heal';
+    return [guns, { name, wait: c.beamIn, total: SKILL.tether.every, hint: c.friend ? 'You chose this ship with Tab.' : 'It goes to whoever needs it most. Tab chooses a ship.' }];
+  }
+
   share = (c: Crew, side: Side) => c.ship.shields[side].current / c.ship.shields[side].max;
   weakest = (c: Crew): Side => SIDES.reduce((a, b) => (this.share(c, b) < this.share(c, a) ? b : a));
   /** How well a ship is doing, from 0 to 1. The side towards the boss counts most. */
@@ -756,12 +777,12 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
   protected tether(c: Crew, dt: number) {
     const friend = this.patient(c);
     const key = `tether_${c.ship.id}`;
-    if (!friend || friend === c || gap(friend.ship.position, c.ship.position) > SKILL.tether.reach || !this.fighting) {
-      this.dropBeam(key);
-      if (friend === c && this.fighting) this.heal(c, c, SKILL.tether.perSecond * 0.6 * dt, this.weakest(c));
-      return;
-    }
-    const amount = SKILL.tether.perSecond * dt;
+    const { amount, every, shown, reach } = SKILL.tether;
+    c.beamIn = Math.max(0, c.beamIn - dt);
+    if (c.beamIn < every - shown || !this.fighting) this.dropBeam(key);
+    if (c.beamIn > 0 || !this.fighting || !friend || gap(friend.ship.position, c.ship.position) > reach) return;
+    c.beamIn = every;
+    if (friend === c) return this.heal(c, c, amount * 0.6, this.weakest(c));
     const side = this.weakest(friend);
     const forShield = this.share(friend, side) < 0.98 ? 0.6 : 0;
     this.heal(c, friend, amount * forShield, side);
@@ -831,6 +852,7 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     c.charge = 0;
     c.tally.lost++;
     c.velocity = { x: 0, z: 0 };
+    c.thrust = { x: 0, z: 0 };
     SIDES.forEach((side) => (c.ship.shields[side].current = 0));
     this.engine.emitEffect({ kind: 'explosion', position: { ...c.ship.position }, size: 6.5, shipId: c.ship.id });
     soundManager.playExplosion();
@@ -865,7 +887,7 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     const model = {
       id: `raid_shot_${++this.serial}`, ownerId: crew?.ship.id ?? this.boss.id, targetId: target.id, weaponType: 'photon_torpedo', position: { ...start, y: 0.2 },
       velocity: { x: Math.sin(way) * speed, y: 0, z: Math.cos(way) * speed }, damage, isTorpedo: kind === 'breaker', isPulse: kind !== 'breaker', hasLaunched: true,
-      color, lifetime: 4, scale: kind === 'breaker' ? 1.35 : 1,
+      color, lifetime: 4, scale: kind === 'breaker' ? 1.35 : kind === 'gun' ? 1.3 : 1,
     } as Projectile;
     this.engine.projectiles.push(model);
     this.shots.push({ model, crew, target, kind, damage });

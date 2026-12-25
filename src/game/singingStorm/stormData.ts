@@ -25,11 +25,11 @@ export const POWERS: Record<Power, PowerDef> = {
     about: 'Three bites at the tank, each in one colour. The side that matches takes far less. Everybody else stays away from the head.',
   },
   wire: {
-    name: 'Live Wire', color: '#7de3ff', time: 9,
+    name: 'Live Wire', color: '#7de3ff', time: 11,
     about: 'Lightning ties two ships together. Get Ondrith between them and the wire shocks it. Otherwise it shocks the two ships.',
   },
   breach: {
-    name: 'Breach', color: '#4fb8ff', time: 5.6,
+    name: 'Breach', color: '#4fb8ff', time: 7.2,
     about: 'Ondrith dives and comes up under a ship. Leave the circle when it stops moving. After the jump its armour is weak for a moment.',
   },
   echoes: {
@@ -38,6 +38,7 @@ export const POWERS: Record<Power, PowerDef> = {
   },
 };
 
+/** `turn` instead of `gap` after a change of colour: heavy ships need that long to show another side. */
 export const STORM = {
   arena: 118,
   hull: 350000,
@@ -45,56 +46,56 @@ export const STORM = {
   side: [12000, 14500, 17000],
   tougher: 1.45,
   /** Seconds that a broken side stays open. Break the opposite one in this time. */
-  open: 17,
+  open: 20,
   /** Both sides of a pair are broken: it cannot move and takes this much more damage, everywhere. */
   grounded: { time: 11, damage: 2.3 },
   gates: [0.68, 0.34],
   body: { half: 25, radius: 12, narrow: 0.6 },   // a capsule. `narrow`: how much the four sides follow its shape
-  swim: { speed: 9.5, turn: 26, near: 50 },      // turn in degrees per second, near: how far from the tank it stops
-  bolt: { damage: [560, 650, 740], every: [1.6, 1.5, 1.4] },
+  swim: { speed: 9.5, turn: 13, near: 50 },      // turn in degrees per second, near: how far from the tank it stops
+  bolt: { damage: [530, 590, 625], every: [1.6, 1.5, 1.4] },
   volley: { damage: [430, 500, 560], every: [5.5, 4.6, 4], ships: [2, 3, 3] },
-  song: { notes: [3, 4, 5], gap: [2.5, 2.1, 1.75], speed: 36, start: 12, damage: [860, 1000, 1150] },
+  song: { notes: [3, 4, 5], gap: [2.3, 2, 1.8], turn: [3.8, 3.5, 3.2], speed: 36, start: 12, damage: [860, 1000, 1150] },
   catch: { heal: 0.24, most: 5, boost: 0.05, back: 900 },   // boost for each catch in a row, back: thrown back from the fifth on
-  bite: { hits: 3, gap: 1.55, half: 0.42, reach: 72, caught: 850, damage: 2600 },
+  bite: { hits: 3, gap: 1.7, turn: 3.4, half: 0.42, reach: 72, caught: 850, damage: 2600 },
   wire: { hold: 1.3, shock: 5000, damage: 1700 },
-  breach: { dive: 1.3, lock: 1.6, radius: 21, damage: 2100, winded: 4.5, weak: 1.6 },
+  breach: { dive: 1.3, lock: 3.2, radius: 18, damage: 2100, winded: 4.5, weak: 1.6 },
   echoes: { count: [2, 2, 3], most: 3, hull: 1500, reach: 54, answer: 1.1, orbit: 60, blast: 420, speed: 15 },
   /** Between the phases Ondrith is out of reach. Four beacons drag it back up. */
-  deep: { orbit: 68, near: 15, time: 6.4, more: 0.5, breach: 6.6, warning: 3.1, radius: 18, damage: 1500, patience: 15, press: 80, wait: 9, strike: 1.6 },
-  current: 5,                                    // last phase: everything drifts around the eye
+  deep: { orbit: 68, near: 15, time: 6.4, more: 0.5, breach: 6.6, warning: 4, radius: 16, damage: 1500, patience: 20, press: 80, wait: 9, strike: 1.6 },
+  current: 3,                                    // last phase: everything drifts around the eye
   finale: { patience: 112, pulse: 760 },
 };
 
 export const SCRIPT: Verse<Power>[] = [
   {
-    loop: 56,
+    loop: 67,
+    events: [
+      { at: 6, powers: ['song'] },
+      { at: 20, powers: ['bite'] },
+      { at: 32, powers: ['wire'] },
+      { at: 47, powers: ['song'] },
+      { at: 60, powers: ['bite'] },
+    ],
+  },
+  {
+    loop: 86,
+    events: [
+      { at: 5, powers: ['echoes'] },
+      { at: 12, powers: ['song'] },
+      { at: 29, powers: ['breach'] },
+      { at: 42, powers: ['bite'] },
+      { at: 53, powers: ['song'] },
+      { at: 70, powers: ['wire'] },
+    ],
+  },
+  {
+    loop: 74,
     events: [
       { at: 5, powers: ['song'] },
-      { at: 17, powers: ['bite'] },
-      { at: 27, powers: ['wire'] },
-      { at: 39, powers: ['song'] },
-      { at: 50, powers: ['bite'] },
-    ],
-  },
-  {
-    loop: 72,
-    events: [
-      { at: 4, powers: ['echoes'] },
-      { at: 10, powers: ['song'] },
-      { at: 24, powers: ['breach'] },
-      { at: 35, powers: ['bite'] },
-      { at: 44, powers: ['song'] },
-      { at: 58, powers: ['wire'] },
-    ],
-  },
-  {
-    loop: 62,
-    events: [
-      { at: 4, powers: ['song'] },
-      { at: 17, powers: ['wire', 'echoes'] },
-      { at: 29, powers: ['song'] },
-      { at: 42, powers: ['breach'] },
-      { at: 52, powers: ['bite'] },
+      { at: 20, powers: ['wire', 'echoes'] },
+      { at: 35, powers: ['song'] },
+      { at: 50, powers: ['breach'] },
+      { at: 62, powers: ['bite'] },
     ],
   },
 ];
