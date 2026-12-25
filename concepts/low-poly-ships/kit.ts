@@ -14,7 +14,9 @@ export interface ShipConcept {
   id: string;
   name: string;
   role: Role;
-  series: 'starship' | 'arcade';
+  series: 'fleet' | 'starship' | 'arcade';
+  /** Matching trio this ship belongs to, for the fleet series. */
+  fleet?: string;
   /** Model type whose shield and hull radius this concept is sized for. */
   modelType: 'interceptor' | 'dreadnought' | 'support';
   pitch: string;
@@ -156,6 +158,84 @@ export class Kit {
     const bar = (z: number): V[] => [[x - r * 0.26, y + r * 0.8, z], [x + r * 0.26, y + r * 0.8, z], [x + r * 0.2, y + r * 0.98, z], [x - r * 0.2, y + r * 0.98, z]];
     this.loft([bar(z0 - r * 1.1), bar(z1 + r * 1.3)], () => strip, this.glow);
     this.loft([ngon(z1 - 0.01, r * 0.45, 6, x, y), ngon(z1 - r * 1.2, 0.01, 6, x, y)], (_, i) => (i % 2 ? strip : 0xffffff), this.glow);
+  }
+
+  /**
+   * Curved wing, root to tip. A station is [leading edge, trailing edge, half thickness].
+   * Paint sides: 0 front top, 1 rear top, 2 rear underside, 3 front underside.
+   */
+  wing(stations: [V, V, number][], paint: (segment: number, side: number) => number) {
+    let up: V = [0, 1, 0];
+    this.loft(stations.map(([lead, trail, t], i) => {
+      const a = stations[Math.max(0, i - 1)], b = stations[Math.min(stations.length - 1, i + 1)];
+      let n = unit(cross(sub(trail, lead), sub(b[0], a[0])));
+      if (dot(n, up) < 0) n = [-n[0], -n[1], -n[2]];
+      up = n;
+      const m = mix(lead, trail, 0.38);
+      return [lead, add(m, n, t), trail, add(m, n, -t)];
+    }), paint);
+  }
+
+  /** Tapering tube along a path of [point, radius]. `flat` squashes it. */
+  tube(path: [V, number][], n: number, paint: (segment: number, side: number) => number, { flat = 1, side = undefined as V | undefined, target = this.hull } = {}) {
+    this.loft(path.map(([p, radius], i) => {
+      const d = unit(sub(path[Math.min(i + 1, path.length - 1)][0], path[Math.max(i - 1, 0)][0]));
+      const u = side ?? unit(cross(Math.abs(d[1]) > 0.95 ? [0, 0, 1] : [0, 1, 0], d));
+      const w = cross(d, u);
+      return Array.from({ length: n }, (_, j) => {
+        const a = ((j + 0.5) / n) * Math.PI * 2;
+        return add(add(p, u, Math.cos(a) * radius), w, Math.sin(a) * radius * flat);
+      });
+    }), paint, target);
+  }
+
+  /** Joins cross-sections into a band, closed into a loop by default. */
+  band(count: number, cut: (i: number) => V[], paint: (segment: number, side: number) => number, target = this.hull) {
+    for (let i = 0; i < count; i++) {
+      const [a, b] = [cut(i), cut((i + 1) % count)];
+      const inside = mean([...a, ...b]);
+      a.forEach((_, s) => { const t = (s + 1) % a.length; this.face([a[s], a[t], b[t], b[s]], paint(i, s), inside, target); });
+    }
+  }
+
+  /** Faceted ball. Ring 0 is at the nose. */
+  ball(c: V, r: number, paint: (ring: number, side: number) => number, target = this.hull, n = 8, rings = 6) {
+    this.loft(Array.from({ length: rings + 1 }, (_, i) => {
+      const a = (i / rings) * Math.PI;
+      return ngon(c[2] + Math.cos(a) * r, Math.max(0.01, Math.sin(a) * r), n, c[0], c[1], Math.PI / n);
+    }), paint, target);
+  }
+
+  /** Double-ended crystal. Widest between fractions `a` and `b` of its length. */
+  shard(from: V, to: V, r: number, colours: number[], a = 0.3, b = 0.6, n = 6, target = this.hull) {
+    this.tube([[from, 0.01], [mix(from, to, a), r], [mix(from, to, b), r * 0.86], [to, 0.01]], n, (s, i) => colours[(i + s) % colours.length], { target });
+  }
+
+  /** Six-sided armour block between two depths, centred on x. */
+  block(x: number, z0: number, z1: number, w: number, top: number, bottom: number, colours: number[], bevel = 0.25) {
+    this.body([slice(z0 + bevel, w * 0.7, top * 0.8, bottom * 0.8, 0.7, 0.7, (top + bottom) / 2, x), slice(z0, w, top, bottom, 0.7, 0.7, (top + bottom) / 2, x),
+      slice(z1, w, top, bottom, 0.7, 0.7, (top + bottom) / 2, x), slice(z1 - bevel, w * 0.7, top * 0.8, bottom * 0.8, 0.7, 0.7, (top + bottom) / 2, x)], colours);
+  }
+
+  /** Open girder along Z: four rails with cross-bracing. */
+  truss(x: number, y: number, z0: number, z1: number, w: number, h: number, cells: number, colour: number, brace: number) {
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) this.bar([x + sx * w, y + sy * h, z0], [x + sx * w, y + sy * h, z1], 0.09, 0.09, colour);
+    for (let c = 0; c < cells; c++) {
+      const a = z0 + ((z1 - z0) * c) / cells, b = z0 + ((z1 - z0) * (c + 1)) / cells, f = c % 2 ? 1 : -1;
+      this.bar([x - f * w, y + h, a], [x + f * w, y + h, b], 0.055, 0.055, brace);
+      for (const sx of [-1, 1]) this.bar([x + sx * w, y - f * h, a], [x + sx * w, y + f * h, b], 0.055, 0.055, brace);
+    }
+  }
+
+  /** Low six-sided gun turret with twin barrels pointing forward. */
+  turret(x: number, y: number, z: number, s: number, light: number, dark: number, gun: number) {
+    this.disc([x, y, z], ngon(0, 1, 6).map(([a, b]) => [a * 0.32 * s, b * 0.38 * s] as [number, number]), [[0.26 * s, 0.6], [0, 1]], (_, i) => (i % 2 ? light : dark));
+    for (const dx of [-0.1 * s, 0.1 * s]) this.bar([x + dx, y + 0.16 * s, z + 0.2 * s], [x + dx, y + 0.2 * s, z + s], 0.06 * s, 0.045 * s, gun);
+  }
+
+  /** Small flat lights facing up, for markings and running lights. */
+  lamps(points: V[], size: number, colour: number) {
+    for (const [x, y, z] of points) this.face([[x - size, y, z], [x, y, z + size], [x + size, y, z], [x, y, z - size]], colour, [x, y - 1, z], this.glow);
   }
 
   /** Runs `make` with mirroring on. */

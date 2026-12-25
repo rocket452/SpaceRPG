@@ -11,7 +11,7 @@ Run at the repo root after `bun install`. The script needs Playwright and Chromi
 
     tool=.agents/skills/spacerpg-ship-review/scripts/ships.cjs
     node "$tool" --out /tmp/ships-before dreadnought interceptor support carrier:stealth
-    node "$tool" --out /tmp/concepts --module concepts/low-poly-ships/ships.ts kestrel ramhorn
+    node "$tool" --out /tmp/concepts --module concepts/low-poly-ships/ships.ts harrow ramhorn
 
 The first form builds ships through `ShipModelBuilder.createShipMesh`. A name is a model type, or `carrier:` plus a design id. The second form reads any module that exports `SHIPS` as `{id, modelType, build()}`.
 

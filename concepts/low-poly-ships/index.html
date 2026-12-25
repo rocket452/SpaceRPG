@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Low-poly ship options</title>
-<meta name="claude:search" content="A 3D viewer for eighteen original low-poly spaceship designs for a space combat game, in flat-shaded polygon style. Each role (strike, heavy, support) has three starship designs with saucers and engine pods and three arcade designs. Turn a ship by dragging, switch between a daylight showroom and the game's own camera and lights, pick one per role and copy the picks. Also: ship gallery, spaceship model picker.">
+<meta name="claude:search" content="A 3D viewer for thirty-six original low-poly spaceship designs for a space combat game, in flat-shaded polygon style. Six matching fleets (Aurora, Longblade, Foundry, Sunring, Frontier, Prism) each hold a strike, a heavy and a support ship, followed by eighteen earlier designs sorted by role. Turn a ship by dragging, switch between a daylight showroom and the game's own camera and lights, pick single ships or a whole fleet and copy the picks. Also: ship gallery, spaceship model picker.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@400;500;600&family=Saira+Semi+Condensed:wght@700;800&display=swap">
 <style>
@@ -32,6 +32,13 @@ h1{font-size:clamp(26px,3.4vw,38px);font-weight:800}
 .row h2{font-size:26px;font-weight:800}
 .row p{margin:4px 0 16px}
 .strike{background:#ffd8c7}.heavy{background:#cddfff}.support{background:#c9f2df}
+.fleet:nth-child(6n+1){background:#d3efe9}.fleet:nth-child(6n+2){background:#e6f3bd}.fleet:nth-child(6n+3){background:#ffdcc4}.fleet:nth-child(6n+4){background:#ffe9b0}.fleet:nth-child(6n+5){background:#ffd3cb}.fleet:nth-child(6n+6){background:#d9e2ff}
+.bar{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;justify-content:space-between;margin-bottom:16px}
+.bar p{margin:4px 0 0}
+.whole{background:var(--ink);color:#fff;padding:0 20px;border-radius:6px}
+.whole[aria-pressed=true]{background:var(--hot)}
+.ship .role{display:block;font:600 14px/1 Saira,system-ui,sans-serif;color:#4a6076;padding:0 14px 6px}
+.earlier{padding-bottom:0}
 .set{font-size:19px;font-weight:700;margin:22px 0 10px}
 .ships{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 .ship{background:#fff;border-radius:8px;overflow:hidden;display:flex;flex-direction:column}
@@ -44,7 +51,7 @@ h1{font-size:clamp(26px,3.4vw,38px);font-weight:800}
 footer{background:var(--ink);color:#fff;padding:24px max(4vw,16px)}
 footer>div{max-width:1240px;margin:auto;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
 footer button{background:#fff;color:var(--ink);padding:0 20px;border-radius:6px}
-@media(max-width:560px){.ships{gap:8px}.ship h3{font-size:17px;padding:0 8px 8px}.pick{margin:auto 6px 6px;font-size:14px}.card{padding:12px 14px}.card h2{font-size:26px}}
+@media(max-width:560px){.ships{gap:8px}.ship h3{font-size:17px;padding:0 8px 8px}.ship .role{padding:0 8px 5px}.pick{margin:auto 6px 6px;font-size:14px}.card{padding:12px 14px}.card h2{font-size:26px}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js"}}</script>
 </head>
@@ -58,10 +65,12 @@ footer button{background:#fff;color:var(--ink);padding:0 20px;border-radius:6px}
   </div>
   <div class="card" aria-live="polite"><h2 id="name">Loading ships…</h2><p id="pitch">Drag to turn the ship.</p><p id="stats"></p></div>
 </section>
+<div id="fleets"></div>
+<section class="row earlier"><div><h2>Earlier designs</h2><p>The first eighteen ships, sorted by role. Mix them with the fleets if you like.</p></div></section>
 <section class="row strike"><div><h2>Strike ships</h2><p>Fast damage dealers, sized to replace the Vector Dragoon.</p><div id="dps"></div></div></section>
 <section class="row heavy"><div><h2>Heavy ships</h2><p>Tanks, sized to replace the Vanguard Brawler.</p><div id="tank"></div></div></section>
 <section class="row support"><div><h2>Support ships</h2><p>Healers, sized to replace the Sanctuary Support.</p><div id="support"></div></div></section>
-<footer><div><span id="picks">Pick one ship per role, then copy your picks into the chat.</span><button id="copy">Copy picks</button></div></footer>
+<footer><div><span id="picks">Pick a whole fleet or one ship per role, then copy your picks into the chat.</span><button id="copy">Copy picks</button></div></footer>
 
 <script type="module">
 import * as T from 'three';
@@ -111,10 +120,24 @@ const thumbs = {};
 }
 
 let picks = {}; try { picks = JSON.parse(localStorage.getItem('ship-picks')) || {}; } catch {}
+// five ships changed name after the first version of this page
+const renamed = { kestrel: 'harrow', pelican: 'puffin', shrike: 'barb', halcyon: 'serenade', gemini: 'tandem' };
+for (const role in picks) picks[role] = renamed[picks[role]] || picks[role];
+const ROLES = [['dps', 'Strike'], ['tank', 'Heavy'], ['support', 'Support']];
+const FLEETS = [
+  ['Aurora', 'Flowing explorers in pearl, teal and gold, with long engine pods on swept arms.'],
+  ['Longblade', 'A split-hull navy. Tall white and sea-blue blades, uneven on purpose, lit lime between the plates.'],
+  ['Foundry', 'Lopsided working ships in bare steel and rust, with big mismatched engines.'],
+  ['Sunring', 'Broken rings, crescents and golden sails built around a small sun.'],
+  ['Frontier', 'Early space age. Ivory globes and tubes, tomato stripes and fat engine pods.'],
+  ['Prism', 'Living crystal in ice blue with a hot pink core.'],
+];
+const card = (s, label) => `<article class="ship" id="ship-${s.id}"><button class="see" data-see="${s.id}"><img alt="${s.name}, seen from the front and above" src="${thumbs[s.id]}">${label ? `<span class="role">${label}</span>` : ''}<h3>${s.name}</h3></button><button class="pick" data-pick="${s.id}">Pick</button></article>`;
+const crew = fleet => ROLES.map(([role]) => SHIPS.find(s => s.fleet === fleet && s.role === role));
+$('fleets').innerHTML = FLEETS.map(([name, note]) => `<section class="row fleet"><div><div class="bar"><div><h2>${name} fleet</h2><p>${note}</p></div><button class="whole" data-fleet="${name}">Pick this fleet</button></div><div class="ships">${crew(name).map((s, i) => card(s, ROLES[i][1])).join('')}</div></div></section>`).join('');
 let current, view = 'day', yaw = .62, pitch = .2, drag = null, touched = 0;
 for (const role of ['dps', 'tank', 'support']) {
-  $(role).innerHTML = [['starship', 'Starship style'], ['arcade', 'Arcade style']].map(([series, title]) => `<h3 class="set">${title}</h3><div class="ships">` + SHIPS.filter(s => s.role === role && s.series === series).map(s =>
-    `<article class="ship" id="ship-${s.id}"><button class="see" data-see="${s.id}"><img alt="${s.name}, seen from the front and above" src="${thumbs[s.id]}"><h3>${s.name}</h3></button><button class="pick" data-pick="${s.id}">Pick</button></article>`).join('') + '</div>').join('');
+  $(role).innerHTML = [['starship', 'Starship style'], ['arcade', 'Arcade style']].map(([series, title]) => `<h3 class="set">${title}</h3><div class="ships">` + SHIPS.filter(s => s.role === role && s.series === series).map(s => card(s)).join('') + '</div>').join('');
 }
 const shipName = id => SHIPS.find(s => s.id === id)?.name;
 function showPicks() {
@@ -122,8 +145,12 @@ function showPicks() {
     const s = SHIPS.find(x => x.id === b.dataset.pick), on = picks[s.role] === s.id;
     b.setAttribute('aria-pressed', on); b.textContent = on ? 'Picked' : 'Pick'; b.setAttribute('aria-label', `${on ? 'Unpick' : 'Pick'} ${s.name}`);
   }
-  const list = [['dps', 'Strike'], ['tank', 'Heavy'], ['support', 'Support']].filter(([r]) => shipName(picks[r])).map(([r, l]) => `${l}: ${shipName(picks[r])}`);
-  $('picks').textContent = list.length ? list.join(', ') : 'Pick one ship per role, then copy your picks into the chat.';
+  for (const b of document.querySelectorAll('[data-fleet]')) {
+    const on = crew(b.dataset.fleet).every(s => picks[s.role] === s.id);
+    b.setAttribute('aria-pressed', on); b.textContent = on ? 'Fleet picked' : 'Pick this fleet'; b.setAttribute('aria-label', `${on ? 'Unpick' : 'Pick'} the ${b.dataset.fleet} fleet`);
+  }
+  const list = ROLES.filter(([r]) => shipName(picks[r])).map(([r, l]) => `${l}: ${shipName(picks[r])}`);
+  $('picks').textContent = list.length ? list.join(', ') : 'Pick a whole fleet or one ship per role, then copy your picks into the chat.';
   return list.join(', ');
 }
 function show(id) {
@@ -142,10 +169,11 @@ function setView(v) {
   show(current.ship.id);
 }
 document.addEventListener('click', e => {
-  const see = e.target.closest('[data-see]'), pick = e.target.closest('[data-pick]');
+  const see = e.target.closest('[data-see]'), pick = e.target.closest('[data-pick]'), whole = e.target.closest('[data-fleet]');
+  const save = () => { try { localStorage.setItem('ship-picks', JSON.stringify(picks)); } catch {} showPicks(); };
   if (see) { show(see.dataset.see); stage.scrollIntoView({ behavior: still ? 'auto' : 'smooth' }); }
-  if (pick) { const s = SHIPS.find(x => x.id === pick.dataset.pick); if (picks[s.role] === s.id) delete picks[s.role]; else picks[s.role] = s.id;
-    try { localStorage.setItem('ship-picks', JSON.stringify(picks)); } catch {} showPicks(); }
+  if (pick) { const s = SHIPS.find(x => x.id === pick.dataset.pick); if (picks[s.role] === s.id) delete picks[s.role]; else picks[s.role] = s.id; save(); }
+  if (whole) { const ships = crew(whole.dataset.fleet), on = ships.every(s => picks[s.role] === s.id); for (const s of ships) if (on) delete picks[s.role]; else picks[s.role] = s.id; save(); }
 });
 $('day').onclick = () => setView('day'); $('game').onclick = () => setView('game');
 $('copy').onclick = async () => {
@@ -175,7 +203,7 @@ renderer.setAnimationLoop(now => {
   camera.position.y = Math.max(camera.position.y, -11); camera.lookAt(0, .3, 0);
   renderer.render(view === 'day' ? day : night, camera);
 });
-show('paragon'); showPicks();
+show('meridian'); showPicks();
 }
 </script>
 </body>
