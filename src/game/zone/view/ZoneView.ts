@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import type { SpaceCombatEngine } from '../../spaceCombatEngine';
+import { SpaceCombatEngine } from '../../spaceCombatEngine';
 import { ShipModelBuilder } from '../../shipModelBuilder';
 import type { ShipEntity } from '../../../types';
 import type { MapView } from '../../mapView';
 import { createLane, createSector, lightZone } from '../../../fx/zones';
 import { HuntingZoneController, threatColor } from '../HuntingZoneController';
-import type { MobCast } from '../zoneShips';
+import type { MobCast, MobState } from '../zoneShips';
 import { ZoneLabels } from './ZoneLabels';
 import { ZoneScenery } from './ZoneScenery';
 import { zoneFog, ZoneSky } from './ZoneSky';
@@ -21,6 +21,8 @@ export class ZoneView implements MapView {
   private readonly marks = new Map<string, { mesh: THREE.Mesh; cast: MobCast }>();
   private readonly pods: THREE.InstancedMesh;
   private readonly ring: THREE.Mesh;
+  /** The open side behind a siege ship. */
+  private readonly behind: THREE.Mesh;
   private readonly lamp = new THREE.HemisphereLight(0x9fd6e6, 0x31506a, 1.5);
   private readonly before: { fog: THREE.Scene['fog'] };
   private readonly matrix = new THREE.Matrix4();
@@ -40,7 +42,9 @@ export class ZoneView implements MapView {
     this.pods.setColorAt(0, new THREE.Color());
     this.ring = createSector(4, 4.7, 0, Math.PI * 2, 0xffffff);
     this.ring.rotation.x = -Math.PI / 2;
-    this.group.add(this.sky.group, this.scenery.group, this.pods, this.ring, this.lamp);
+    this.behind = createSector(6, 27, Math.PI / 4, Math.PI / 2, 0xffffff);
+    this.behind.rotation.order = 'YXZ';
+    this.group.add(this.sky.group, this.scenery.group, this.pods, this.ring, this.behind, this.lamp);
     scene.add(this.group);
     this.before = { fog: scene.fog };
     scene.fog = zoneFog();
@@ -80,10 +84,37 @@ export class ZoneView implements MapView {
     model.rotation.y = ship.rotation.y;
     const turning = ((ship as { flightState?: { angularVelocity: number } }).flightState?.angularVelocity ?? 0);
     model.rotation.z = THREE.MathUtils.lerp(model.rotation.z, -turning * (ship.mob.kind === 'hauler' ? 0.12 : 0.3), 0.1);
-    model.scale.setScalar(Math.min(1, 0.05 + ship.mob.age * 1.6));
+    model.scale.setScalar(Math.min(1, 0.05 + ship.mob.age * 1.6) * (ship.mob.loaded ? 1.18 : 1));
+    if (ship.mob.def.siege) this.recoil(ship, ship.mob, model);
     const sway = model.userData.sway as { value: number } | undefined;
     if (sway) sway.value = time * (ship.mob.mode === 'fight' ? 1.7 : 1) + phase;
     return true;
+  }
+
+  /** The gun throws the ship back when it goes off, and shakes it just before. */
+  private recoil(ship: ShipEntity, mob: MobState, model: THREE.Group) {
+    const { cast, def, vent } = mob;
+    const since = cast?.again ? cast.total - cast.left : vent > 0 ? def.siege!.vent - vent : 9;
+    const kick = Math.max(0, 1 - since / 0.7) ** 2;
+    const strain = cast && cast.left < 1 ? (1 - cast.left) * 0.07 : 0;
+    const back = kick * 2.2 + Math.sin(this.zone.time * 70) * strain;
+    model.position.x -= Math.sin(ship.rotation.y) * back;
+    model.position.z -= Math.cos(ship.rotation.y) * back;
+    model.rotation.x = -kick * 0.16;
+  }
+
+  /** Shows where to be: the ground behind the siege ship that the player fights. Brighter while it cannot turn. */
+  private drawBehind(target: ShipEntity | undefined) {
+    const mob = target?.mob;
+    const me = this.zone.player.ship;
+    this.behind.visible = !!mob?.def.siege && !target!.isDestroyed && !me.isDestroyed && mob.mode === 'fight' && mob.prey === me.id;
+    if (!this.behind.visible) return;
+    this.behind.position.set(target!.position.x, -0.45, target!.position.z);
+    this.behind.rotation.set(-Math.PI / 2, target!.rotation.y, 0);
+    const there = SpaceCombatEngine.calculateShieldArcHit(target!.position, target!.rotation.y, me.position) === 'back';
+    const stuck = !!mob!.cast || mob!.vent > 0;
+    // It is a signpost: once the ship is there, only its outline stays
+    lightZone(this.behind, there ? 0x5ff0a8 : 0x4fc3d9, there ? 0.07 : stuck ? 0.32 : 0.14, there ? 0.22 : stuck ? 0.42 : 0.18, false);
   }
 
   update(dt: number, camera: THREE.PerspectiveCamera) {
@@ -95,6 +126,7 @@ export class ZoneView implements MapView {
     this.drawPods();
 
     const target = zone.mobById(me.targetId) ?? zone.pilotById(me.targetId)?.ship;
+    this.drawBehind(target);
     this.ring.visible = !!target && !target.isDestroyed;
     if (target) {
       const size = (ShipModelBuilder.getShieldRadius(target.shipClass.modelType) + 1.4) / 4.35;

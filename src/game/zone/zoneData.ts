@@ -1,5 +1,5 @@
 /** Haven Reach: the open hunting map. Numbers, places and names only, the rules are in HuntingZoneController.ts. */
-import type { ModelType } from '../../types';
+import type { ModelType, ShieldArcKey } from '../../types';
 
 export type MobKind = 'ray' | 'skiff' | 'hauler' | 'mender' | 'jelly';
 export type AreaId = 'shoals' | 'yard' | 'ember' | 'works';
@@ -12,17 +12,19 @@ export const ZONE_TUNING = {
   calmAfter: 4,               // seconds without a hit before repairs start and the jump drive works
   /** A course longer than `least` is jumped after `wind` seconds. The jump ends `short` of the goal, or `wary` metres from a hostile mob. */
   jump: { wind: 2.5, speed: 90, least: 90, short: 42, wary: 58 },
-  calmRepair: 0.07,           // share of hull and shields per second
+  calmRepair: 0.03,           // share of hull and shields per second. Slow, so that the damage of one fight is still felt in the next
   safeRepair: 0.22,
   respawn: 4,                 // seconds until a lost ship is back at the outpost
   leash: 142.5,               // a mob gives up this far from its camp
   sight: 180,                 // or when the ship that it follows is this far away
   help: 26,                   // camp mates within this distance join in
-  chainTime: 14,              // seconds to the next kill that keeps a chain going
+  chainTime: 14,              // seconds to the next kill that keeps a chain going, unless the mob gives more
   chainStep: 0.08,            // extra experience per kill in the chain
   chainMax: 5,
   lootReach: 34,
   gearChance: 0.1,
+  /** One in so many siege ships is a loaded one: it fires twice, and carries gear for sure. */
+  loaded: { chance: 0.12, hull: 1.2, xp: 1.8, credits: 2.5, again: 3.2, swing: 0.9 },
   /** Growth per level above the first. */
   mob: { hull: 0.17, damage: 0.13, xp: 0.12 },
   player: { damage: 0.12, defence: 0.11 },
@@ -30,6 +32,23 @@ export const ZONE_TUNING = {
 
 /** Experience needed to leave a level. */
 export const xpToNext = (level: number) => Math.round((150 * level ** 1.3) / 10) * 10;
+
+/** How a siege ship can be beaten: from behind, while it cannot turn. */
+export interface Siege {
+  /** It charges once its prey is this close to the line of its bow, in radians. */
+  aim: number;
+  /** Seconds that it tries to line up before it charges anyway. */
+  patience: number;
+  /** Seconds that it cools down after a shot. It cannot turn. */
+  vent: number;
+  /** Damage to the bare hull from behind is multiplied by this. */
+  weak: number;
+  /** Losing this share of its hull while it charges makes the shot blow up inside, which costs it another share. */
+  breaks: number;
+  backfire: number;
+  /** Its small gun reaches this far round from the bow, in radians. */
+  gun: number;
+}
 
 export interface MobDef {
   name: string;
@@ -49,6 +68,15 @@ export interface MobDef {
   /** Slow attack that is announced on the ground first. */
   cast?: { name: string; shape: 'lane' | 'circle'; damage: number; time: number; cooldown: number; length: number; width: number; within: number; color: string };
   mend?: { amount: number; cooldown: number; range: number };
+  /** Four shield sides of their own, instead of one shield all around. */
+  sides?: Record<ShieldArcKey, number>;
+  /** Fights with its bow: it brings its nose round, holds still to charge, and has to cool down after the shot. */
+  siege?: Siege;
+  mass?: number;
+  /** Loot pods that it leaves, one if nothing is said. */
+  pods?: number;
+  /** Seconds that a chain lasts after it is destroyed. */
+  chain?: number;
   flees?: boolean;
   drop: string;
   tip: string;
@@ -69,10 +97,13 @@ export const MOBS: Record<MobKind, MobDef> = {
   },
   hauler: {
     name: 'Slag Hauler', model: 'mob_hauler', hostile: true, creature: false,
-    hull: 338, shield: 0, xp: 52, speed: 8, turn: 22.5, aggro: 34, distance: 34,
-    attack: { damage: 26, cooldown: 3.1, range: 48, color: '#ff6b4a' },
-    cast: { name: 'Slag Shot', shape: 'lane', damage: 130, time: 3.4, cooldown: 9, length: 64, width: 11, within: 52, color: '#ff7a2e' },
-    drop: 'Slag Core', tip: 'Slow and tough. Leave the marked lane or hit it hard to stop the shot.',
+    hull: 320, shield: 0, xp: 90, speed: 6, turn: 22, mass: 2600, aggro: 40, distance: 30,
+    sides: { front: 215, port: 70, starboard: 70, back: 0 },
+    siege: { aim: 0.4, patience: 2.5, vent: 6, weak: 1.5, breaks: 0.22, backfire: 0.2, gun: 2.3 },
+    attack: { damage: 20, cooldown: 3.4, range: 48, color: '#ff6b4a' },
+    cast: { name: 'Slag Shot', shape: 'lane', damage: 110, time: 5.5, cooldown: 4, length: 64, width: 11, within: 50, color: '#ff7a2e' },
+    pods: 3, chain: 45,
+    drop: 'Slag Core', tip: 'Strong in front, open at the back. It cannot turn while it charges, so fly around behind it.',
   },
   mender: {
     name: 'Mender Drone', model: 'mob_mender', hostile: true, creature: false,
@@ -120,26 +151,33 @@ export interface Camp {
 const camp = (id: string, area: AreaId, x: number, z: number, levels: [number, number], mobs: MobKind[], spread = 17, respawn = 32): Camp =>
   ({ id, area, x, z, levels, mobs, spread, respawn });
 
+/** Slag Haulers are always alone: their fight is one ship against one. */
 export const CAMPS: Camp[] = [
   camp('shoals1', 'shoals', 28, 112, [1, 1], ['ray', 'ray', 'ray', 'ray'], 24, 24),
   camp('shoals2', 'shoals', 118, 128, [1, 2], ['ray', 'ray', 'ray', 'ray'], 24, 24),
   camp('shoals3', 'shoals', 18, 205, [2, 2], ['skiff', 'skiff'], 13, 28),
   camp('shoals4', 'shoals', 92, 238, [2, 3], ['ray', 'ray', 'ray'], 24, 26),
   camp('shoals5', 'shoals', 168, 205, [2, 3], ['skiff', 'skiff', 'skiff']),
+  camp('shoals6', 'shoals', -42, 126, [1, 2], ['hauler'], 8, 24),
+  camp('shoals7', 'shoals', 12, 286, [2, 3], ['hauler'], 8, 24),
   camp('yard1', 'yard', 218, 62, [3, 3], ['skiff', 'skiff', 'skiff']),
   camp('yard2', 'yard', 276, -34, [3, 4], ['skiff', 'skiff', 'mender']),
-  camp('yard3', 'yard', 352, 44, [4, 4], ['hauler', 'skiff', 'skiff']),
-  camp('yard4', 'yard', 296, 122, [4, 5], ['hauler', 'hauler']),
-  camp('yard5', 'yard', 378, -56, [5, 5], ['hauler', 'skiff', 'skiff', 'mender']),
+  camp('yard3', 'yard', 352, 44, [4, 4], ['hauler'], 8, 28),
+  camp('yard4', 'yard', 296, 122, [4, 5], ['hauler'], 8, 28),
+  camp('yard5', 'yard', 378, -56, [5, 5], ['skiff', 'skiff', 'skiff', 'mender']),
+  camp('yard6', 'yard', 205, -30, [3, 3], ['hauler'], 8, 28),
+  camp('yard7', 'yard', 306, -104, [5, 5], ['hauler'], 8, 28),
   camp('ember1', 'ember', -168, 122, [4, 4], ['jelly', 'jelly'], 20),
   camp('ember2', 'ember', -232, 236, [4, 5], ['ray', 'ray', 'ray', 'ray'], 26),
   camp('ember3', 'ember', -288, 132, [5, 5], ['jelly', 'jelly', 'jelly'], 22),
   camp('ember4', 'ember', -346, 224, [6, 6], ['jelly', 'jelly', 'ray', 'ray'], 26),
-  camp('works1', 'works', -12, -208, [6, 6], ['skiff', 'skiff', 'hauler', 'mender']),
-  camp('works2', 'works', -112, -252, [7, 7], ['hauler', 'hauler', 'mender'], 20),
+  camp('works1', 'works', -12, -208, [6, 6], ['skiff', 'skiff', 'skiff', 'mender']),
+  camp('works2', 'works', -112, -252, [7, 7], ['hauler'], 8, 28),
   camp('works3', 'works', 16, -318, [7, 7], ['skiff', 'skiff', 'skiff', 'skiff', 'mender'], 20),
-  camp('works4', 'works', -84, -372, [8, 8], ['hauler', 'hauler', 'hauler'], 24),
+  camp('works4', 'works', -84, -372, [8, 8], ['hauler'], 8, 28),
   camp('works5', 'works', -186, -322, [7, 8], ['jelly', 'jelly', 'jelly'], 22),
+  camp('works6', 'works', -34, -278, [6, 7], ['hauler'], 8, 28),
+  camp('works7', 'works', -158, -392, [8, 8], ['hauler'], 8, 28),
 ];
 
 export interface ContractDef {
@@ -153,15 +191,16 @@ export interface ContractDef {
 }
 
 export const CONTRACTS: ContractDef[] = [
+  { id: 'doorstep', title: 'Slag on the Doorstep', goal: { type: 'kill', kind: 'hauler', count: 2 }, level: 1, xp: 150, area: 'shoals' },
   { id: 'herd', title: 'Thin the Herd', goal: { type: 'kill', kind: 'ray', count: 6 }, level: 1, xp: 70, area: 'shoals' },
   { id: 'scrap', title: 'Scrap Tax', goal: { type: 'kill', kind: 'skiff', count: 8 }, level: 2, xp: 130, area: 'shoals' },
   { id: 'silk', title: 'Silk for the Sails', goal: { type: 'collect', kind: 'ray', count: 5 }, level: 1, xp: 80, area: 'shoals' },
-  { id: 'heavy', title: 'Heavy Haul', goal: { type: 'kill', kind: 'hauler', count: 4 }, level: 3, xp: 260, area: 'yard' },
+  { id: 'heavy', title: 'Heavy Haul', goal: { type: 'kill', kind: 'hauler', count: 3 }, level: 3, xp: 260, area: 'yard' },
   { id: 'circuits', title: 'Spare Circuits', goal: { type: 'collect', kind: 'mender', count: 3 }, level: 3, xp: 260, area: 'yard' },
   { id: 'embers', title: 'Snuff the Embers', goal: { type: 'kill', kind: 'jelly', count: 6 }, level: 4, xp: 340, area: 'ember' },
   { id: 'cores', title: 'Warm Cores', goal: { type: 'collect', kind: 'jelly', count: 5 }, level: 4, xp: 360, area: 'ember' },
   { id: 'works', title: 'Works Stoppage', goal: { type: 'kill', area: 'works', count: 12 }, level: 6, xp: 620, area: 'works' },
-  { id: 'slag', title: 'Cold Slag', goal: { type: 'collect', kind: 'hauler', count: 5 }, level: 5, xp: 480, area: 'works' },
+  { id: 'slag', title: 'Cold Slag', goal: { type: 'collect', kind: 'hauler', count: 3 }, level: 5, xp: 480, area: 'works' },
 ];
 
 /** How a ship is set up here. It flies like its class does everywhere, see flight.ts, only its strength is its own. */

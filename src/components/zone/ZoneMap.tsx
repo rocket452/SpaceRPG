@@ -94,7 +94,7 @@ export const ZoneMap: React.FC<ZoneMapProps> = ({ zone, size, whole = false, onF
       zone.mobs.forEach((m) => {
         if (m.isDestroyed) return;
         const mob = m.mob!;
-        const color = !mob.def.hostile && mob.mode !== 'fight' ? '#ffe27a' : threatColor(mob.level, zone.progress.level);
+        const color = mob.loaded ? '#ffd76a' : !mob.def.hostile && mob.mode !== 'fight' ? '#ffe27a' : threatColor(mob.level, zone.progress.level);
         dot(m.position.x, m.position.z, m.id === me.targetId ? 4 : 2.6, color);
       });
       zone.loot.forEach((pod) => dot(pod.x, pod.z, 2, '#fff0c2'));

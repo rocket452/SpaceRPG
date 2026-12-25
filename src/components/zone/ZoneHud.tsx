@@ -35,6 +35,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
   const target = mob ?? (captain && !captain.ship.isDestroyed ? captain.ship : undefined);
   const facing = target && SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, ship.position);
   const range = target && Math.hypot(target.position.x - ship.position.x, target.position.z - ship.position.z);
+  const advice = mob ? zone.advice(mob) : null;
   const special = ship.abilities.find((a) => a.id === setup.special.ability);
   const charge = ship.plasmaCharge?.isCharging ? ship.plasmaCharge.chargeTime / ship.plasmaCharge.maxChargeTime : 0;
   const atTop = p.level >= ZONE_TUNING.maxLevel;
@@ -74,8 +75,8 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
           )}
           <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between">
-            <span className="font-bold" style={{ color: mob ? threatColor(mob.mob!.level, p.level) : '#7fd4ff' }}>{target.name}</span>
-            <span className="text-sm tabular-nums text-slate-200">Level {mob ? mob.mob!.level : captain!.level}, {Math.round(range!)} m</span>
+            <span className="font-bold" style={{ color: mob ? (mob.mob!.loaded ? '#ffd76a' : threatColor(mob.mob!.level, p.level)) : '#7fd4ff' }}>{target.name}</span>
+            <span className="whitespace-nowrap text-sm tabular-nums text-slate-200">Level {mob ? mob.mob!.level : captain!.level}, {Math.round(range!)} m</span>
           </div>
           <div className="mt-1.5 space-y-1">
             {target.shields.front.max > 0 && (
@@ -84,7 +85,8 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
             <Bar part={target.hull} whole={target.maxHull} color={mob ? '#d2564a' : '#3fb979'} label={`${Math.ceil(target.hull)} / ${target.maxHull}`} />
           </div>
           <div className="mt-1.5 text-xs text-slate-300">
-            {mob?.mob?.cast ? <span className="font-semibold text-amber-300">{mob.mob.cast.name} in {mob.mob.cast.left.toFixed(1)} s</span>
+            {advice ? <span className={`font-semibold ${advice.good ? 'text-emerald-300' : mob!.mob!.cast ? 'text-amber-300' : 'text-slate-200'}`}>{advice.text}</span>
+              : mob?.mob?.cast ? <span className="font-semibold text-amber-300">{mob.mob.cast.name} in {mob.mob.cast.left.toFixed(1)} s</span>
               : mob ? (mob.mob!.mode === 'return' ? 'Going back to its camp' : !zone.hint && MOBS[mob.mob!.kind].tip)
               : setup.classId === 'sanctuary_support' ? 'Captain on your side. E mends this ship.' : 'Captain on your side, flown by the computer'}
           </div>
@@ -156,7 +158,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
         {zone.chain.count > 1 && (
           <div className="flex items-center gap-2 text-sm font-semibold text-violet-100 [text-shadow:0_1px_3px_#000]">
             Chain of {zone.chain.count}, +{Math.round(100 * ZONE_TUNING.chainStep * Math.min(zone.chain.count - 1, ZONE_TUNING.chainMax))}% XP
-            <span className="h-1 w-16 overflow-hidden rounded bg-black/60"><span className="block h-full bg-violet-300" style={{ width: percent(zone.chain.left, ZONE_TUNING.chainTime) }} /></span>
+            <span className="h-1 w-16 overflow-hidden rounded bg-black/60"><span className="block h-full bg-violet-300" style={{ width: percent(zone.chain.left, zone.chain.total) }} /></span>
           </div>
         )}
         {zone.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{zone.aim}</div>}
@@ -185,7 +187,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
         </div>
       )}
       {zone.hint && !zone.banner && !ship.isDestroyed && (
-        <div className={`${PANEL} absolute left-1/2 top-[19%] flex max-w-md -translate-x-1/2 items-center gap-3 px-4 py-2.5 text-sm`}>
+        <div className={`${PANEL} absolute left-1/2 top-[max(19%,8.75rem)] flex max-w-md -translate-x-1/2 items-center gap-3 px-4 py-2.5 text-sm`}>
           <Crosshair size={18} className="shrink-0 text-amber-300" />
           <span><b className="text-white">{zone.hint.title}.</b> {zone.hint.text}</span>
         </div>

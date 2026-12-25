@@ -84,11 +84,14 @@ const pick = <V,>(list: V[]) => list[Math.floor(Math.random() * list.length)];
 /** Plasma is made for shield generators, this brings it down to the size of a mob. */
 const PLASMA = 0.27;
 
+/** What plasma does to a mob with shield sides, against what it does to the others. */
+const PLASMA_ON = { shield: 0.5, hull: 0.75 };
+
 const SMALL_TALK = [
   'The Shoals are pretty this time of day.',
   'Anyone else hear the rays singing?',
   'Menders first, folks. Always menders first.',
-  'Haulers can’t turn. Just step out of the lane.',
+  'Haulers can’t turn while they charge. Go around the back.',
   'My hold is full of silk again.',
   'If a skiff runs, let it. It brings friends.',
   'Good hunting out there.',
@@ -116,7 +119,7 @@ export class HuntingZoneController {
   banner: Banner | null = null;
   /** Advice about a mob the player meets for the first time. */
   hint: { title: string; text: string; until: number } | null = null;
-  chain = { count: 0, left: 0 };
+  chain = { count: 0, left: 0, total: 1 };
   area: Area | null = null;
   time = 0;
   /** Stands still while a menu is open. */
@@ -320,17 +323,22 @@ export class HuntingZoneController {
 
     // A mine reports itself with its owner's id, but it has no hull of its own
     const plasma = weapon.includes('torpedo') && !!shooter.shipClass;
-    const crit = weapon !== 'splash' && Math.random() < 0.08;
-    let amount = raw * pilot.damage * roll(0.92, 1.08) * (crit ? 1.6 : 1) * (plasma ? PLASMA : 1);
+    const { sides, siege } = mob.def;
+    const arc = SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, impact);
+    // Big numbers are luck, except where they can be earned
+    const weak = !!siege && arc === 'back';
+    const crit = weak || (!siege && weapon !== 'splash' && Math.random() < 0.08);
+    let amount = raw * pilot.damage * roll(0.92, 1.08) * (weak ? siege.weak : crit ? 1.6 : 1) * (plasma ? PLASMA : 1);
+    if (plasma && sides) amount *= ship.shields[arc].current > 0 ? PLASMA_ON.shield : PLASMA_ON.hull;
     const dealt = Math.round(amount);
     pilot.lastHit = this.time;
 
-    const arc = SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, impact);
-    const shield = this.shieldOf(ship);
+    const shield = sides ? ship.shields[arc].current : this.shieldOf(ship);
     if (shield > 0) {
       const left = Math.max(0, shield - amount);
       amount = Math.max(0, amount - shield);
-      Object.values(ship.shields).forEach((a) => (a.current = left / 4));
+      if (sides) ship.shields[arc].current = left;
+      else Object.values(ship.shields).forEach((a) => (a.current = left / 4));
       engine.shieldImpacts.push({
         id: `shield_impact_${++this.serial}`, shipId: ship.id, position: impact, arc, intensity: 1, duration, beamId,
       });
@@ -347,8 +355,9 @@ export class HuntingZoneController {
 
     this.provoke(ship, pilot, dealt);
     if (mob.cast) {
-      mob.cast.hurt += dealt;
-      if (mob.cast.hurt >= ship.maxHull * 0.3) {
+      mob.cast.hurt += !siege ? dealt : arc === 'front' ? 0 : amount;
+      if (siege && mob.cast.hurt >= ship.maxHull * siege.breaks) this.backfire(engine, ship, pilot);
+      else if (!siege && mob.cast.hurt >= ship.maxHull * 0.3) {
         mob.cast = null;
         mob.castIn = mob.def.cast!.cooldown;
         mob.stagger = 2;
@@ -367,6 +376,22 @@ export class HuntingZoneController {
     }
     if (pilot.setup.classId === 'sanctuary_support' && weapon !== 'chain' && !plasma) this.drain(engine, pilot, ship, raw, dealt);
     if (ship.hull <= 0 && !ship.isDestroyed) this.killMob(engine, ship);
+  }
+
+  /** A siege ship lost too much hull while it charged: the shot goes off inside it. */
+  private backfire(engine: SpaceCombatEngine, ship: ShipEntity, pilot: Pilot) {
+    const mob = ship.mob!;
+    const { backfire, vent } = mob.def.siege!;
+    const { angle, color } = mob.cast!;
+    const damage = ship.maxHull * backfire;
+    mob.cast = null;
+    mob.vent = vent;
+    mob.castIn = mob.def.cast!.cooldown;
+    ship.hull -= damage;
+    engine.emitEffect({ kind: 'bloom', position: { x: ship.position.x + Math.sin(angle) * 3, y: 1.4, z: ship.position.z + Math.cos(angle) * 3 }, color, size: 5 });
+    if (pilot !== this.me) return;
+    soundManager.playInterrupted();
+    this.say({ ...ship.position, y: 3 }, `Backfire! ${Math.round(damage)}`, 'crit', '#ffb347');
   }
 
   /** The support ship's beam feeds its shields and jumps to other mobs in the fight. */
@@ -416,7 +441,7 @@ export class HuntingZoneController {
     if (mob.mode !== 'idle') return;
     mob.mode = 'fight';
     mob.attackIn = roll(0.5, 1.4);
-    mob.castIn = roll(1.8, 3.2);
+    mob.castIn = mob.def.siege ? roll(0.6, 1.4) : roll(1.8, 3.2);
     if (!mob.def.hostile) return; // grazing herds do not stand up for each other
     this.mobs.forEach((mate) => {
       const other = mate.mob!;
@@ -430,7 +455,10 @@ export class HuntingZoneController {
     ship.hull = 0;
     ship.isDestroyed = true;
     engine.destroyMob(ship, mob.def.creature);
+    // Its cargo goes up with it
+    if (mob.def.siege) [-1, 1].forEach((side) => engine.emitEffect({ kind: 'explosion', size: 3.4, position: { x: ship.position.x + side * roll(2, 5), y: roll(0, 2), z: ship.position.z + roll(-4, 4) } }));
     mob.mode = 'dead';
+    mob.vent = 0;
     mob.timer = mob.camp.respawn * roll(0.85, 1.25);
     mob.cast = null;
 
@@ -448,30 +476,36 @@ export class HuntingZoneController {
     const p = this.progress;
     p.kills++;
     this.chain.count = Math.min(this.chain.count + 1, 999);
-    this.chain.left = T.chainTime;
+    this.chain.left = this.chain.total = mob.def.chain ?? T.chainTime;
     const bonus = 1 + T.chainStep * Math.min(this.chain.count - 1, T.chainMax);
-    const xp = Math.max(1, Math.round(mob.def.xp * (1 + T.mob.xp * (mob.level - 1)) * xpShare(mob.level - p.level) * bonus));
+    const xp = Math.max(1, Math.round(mob.def.xp * (mob.loaded ? T.loaded.xp : 1) * (1 + T.mob.xp * (mob.level - 1)) * xpShare(mob.level - p.level) * bonus));
     this.gainXp(xp, ship.position);
     this.count('kill', mob);
 
-    const credits = Math.round((4 + 2.5 * mob.level) * roll(0.7, 1.4) * (mob.kind === 'hauler' ? 2 : 1));
-    const pod: LootPod = {
-      id: `loot_${++this.serial}`, x: ship.position.x, y: 0, z: ship.position.z, age: 0, color: RARITY[0].color, credits, pulled: false,
-    };
-    if (Math.random() < 0.65) pod.material = mob.kind;
+    const count = mob.def.pods ?? 1;
+    const pods = Array.from({ length: count }, (_, i): LootPod => {
+      const turn = ((i + Math.random() * 0.5) / count) * Math.PI * 2;
+      const far = count > 1 ? 5 : 0;
+      return {
+        id: `loot_${++this.serial}`, x: ship.position.x + Math.cos(turn) * far, y: 0, z: ship.position.z + Math.sin(turn) * far, age: -0.25 * i,
+        color: RARITY[0].color, credits: Math.round((4 + 2.5 * mob.level) * roll(0.7, 1.4) * (mob.loaded ? T.loaded.credits : 1)), pulled: false,
+      };
+    });
+    const [pod] = pods;
+    if (count > 1 || Math.random() < 0.65) pod.material = mob.kind;
     // The first ones come early, so that the first minutes show what loot does
-    if (Math.random() < T.gearChance || p.kills === 4 || p.kills === 12) {
-      pod.gear = this.rollGear(mob.level);
+    if (mob.loaded || Math.random() < T.gearChance * count || p.kills === 4 || p.kills === 12) {
+      pod.gear = this.rollGear(mob.level, mob.loaded ? 1 : 0);
       pod.color = RARITY[pod.gear.rarity].color;
     }
-    this.loot.push(pod);
+    this.loot.push(...pods);
     this.revision++;
   }
 
-  private rollGear(level: number): GearPiece {
-    const total = RARITY.reduce((sum, r) => sum + r.weight, 0);
-    let left = Math.random() * total;
-    const rarity = RARITY.findIndex((r) => (left -= r.weight) < 0);
+  private rollGear(level: number, least = 0): GearPiece {
+    const weights = RARITY.map((r, i) => (i < least ? 0 : r.weight));
+    let left = Math.random() * weights.reduce((sum, w) => sum + w, 0);
+    const rarity = weights.findIndex((w) => (left -= w) < 0);
     const slots = Object.keys(GEAR) as GearSlot[];
     const empty = slots.filter((s) => !this.progress.gear[s]);
     const slot = pick(empty.length && Math.random() < 0.6 ? empty : slots);
@@ -601,6 +635,11 @@ export class HuntingZoneController {
       }
     }
     this.area = area;
+    this.mobs.forEach(({ mob, name, isDestroyed, position }) => {
+      if (!mob!.loaded || mob!.seen || isDestroyed || gap(position, ship.position) > 90) return;
+      mob!.seen = true;
+      this.tell('system', `A ${name} is close by. It fires twice in a row, and it carries gear.`, '#ffd76a');
+    });
   }
 
   private updatePilot(dt: number, engine: SpaceCombatEngine, pilot: Pilot) {
@@ -702,7 +741,7 @@ export class HuntingZoneController {
       setMobLevel(ship);
       ship.isDestroyed = false;
       this.place(ship, mob.home.x + roll(-4, 4), mob.home.z + roll(-4, 4), roll(-3, 3));
-      Object.assign(mob, { mode: 'idle', timer: 1, age: 0, hasFled: false, prey: null, stagger: 0, cast: null, goal: { ...mob.home } });
+      Object.assign(mob, { mode: 'idle', timer: 1, age: 0, hasFled: false, prey: null, stagger: 0, vent: 0, cast: null, goal: { ...mob.home } });
       engine.emitEffect({ kind: 'warpIn', position: { ...ship.position }, color: def.creature ? '#7df0e0' : '#ffb27a' });
       return;
     }
@@ -744,7 +783,7 @@ export class HuntingZoneController {
       .filter((p) => mob.threat.has(p.ship.id) && !p.ship.isDestroyed && !p.safe && gap(p.ship.position, ship.position) < T.sight)
       .sort((a, b) => mob.threat.get(b.ship.id)! - mob.threat.get(a.ship.id)!)[0];
     if (!prey || gap(ship.position, mob.home) > T.leash) {
-      Object.assign(mob, { mode: 'return', prey: null, cast: null });
+      Object.assign(mob, { mode: 'return', prey: null, cast: null, vent: 0 });
       mob.threat.clear();
       this.pilots.forEach((p) => {
         if (p.ship.targetId === ship.id) this.nextTarget(p);
@@ -771,6 +810,8 @@ export class HuntingZoneController {
       }
       return;
     }
+
+    if (def.siege) return this.siege(dt, engine, ship, mob, prey, power);
 
     if (mob.cast) {
       ship.targetSpeed = 0;
@@ -828,6 +869,62 @@ export class HuntingZoneController {
         });
       }
     }
+  }
+
+  /**
+   * A siege ship takes turns: it brings its bow round to its prey, holds still to charge a shot along it, then cools down.
+   * It can only turn in the first of the three, and that is what makes it easy to beat for those who fly around it.
+   */
+  private siege(dt: number, engine: SpaceCombatEngine, ship: ShipEntity, mob: MobState, prey: Pilot, power: number) {
+    const { def } = mob;
+    const { aim, vent, gun, patience } = def.siege!;
+    const { position } = prey.ship;
+    const distance = gap(position, ship.position);
+    const off = wrap(Math.atan2(position.x - ship.position.x, position.z - ship.position.z) - ship.rotation.y);
+    const limit = (def.turn * Math.PI) / 180;
+    mob.attackIn -= dt;
+
+    if (mob.cast) {
+      ship.targetSpeed = 0;
+      ship.targetAngularVelocity = clamp(wrap(mob.cast.angle - ship.rotation.y) * 3, -limit * 2, limit * 2);
+      mob.cast.left -= dt;
+      if (mob.cast.left > 0) return;
+      const second = mob.loaded && !mob.cast.again;
+      this.strike(engine, ship, mob, power);
+      if (gap(this.me.ship.position, ship.position) < 120) {
+        soundManager.outOfEarshot = false;
+        soundManager.playSunlance();
+      }
+      if (second) this.beginCharge(ship, mob, clamp(off, -T.loaded.swing, T.loaded.swing), T.loaded.again, true);
+      else Object.assign(mob, { vent, castIn: vent + def.cast!.cooldown * roll(0.85, 1.15) });
+      return;
+    }
+
+    if (def.attack && mob.attackIn <= 0 && distance <= def.attack.range && Math.abs(off) < gun) {
+      mob.attackIn = def.attack.cooldown * roll(0.85, 1.2);
+      this.shoot(engine, ship, prey.ship, def.attack.damage * power, def.attack.color, def.attack.pulse ?? 1);
+    }
+    mob.castIn -= dt;
+    if (mob.vent > 0) {
+      mob.vent -= dt;
+      ship.targetSpeed = 0;
+      ship.targetAngularVelocity = 0;
+      return;
+    }
+    // Somebody who stays behind it makes it lose its patience, and it charges at nothing
+    const lined = Math.abs(off) < aim;
+    if (distance <= def.cast!.within && mob.castIn <= (lined ? 0 : -patience)) {
+      this.beginCharge(ship, mob, lined ? off : 0, def.cast!.time);
+      if (prey === this.me) soundManager.playCastWarning(lined);
+      return;
+    }
+    this.steer(ship, position, distance > def.distance ? def.speed : 0);
+  }
+
+  /** Begins to charge along its bow, turned by `off`. */
+  private beginCharge(ship: ShipEntity, mob: MobState, off: number, time: number, again = false) {
+    const { name, shape, length, width, color } = mob.def.cast!;
+    mob.cast = { name, shape, x: ship.position.x, z: ship.position.z, angle: ship.rotation.y + off, length, width, color, left: time, total: time, hurt: 0, again };
   }
 
   /** Drifts from spot to spot around its place in the camp. */
@@ -954,7 +1051,7 @@ export class HuntingZoneController {
       parts.push(MOBS[pod.material].drop);
       this.count('collect', { kind: pod.material });
     }
-    this.tell('loot', parts.join(', '));
+    if (pod.material || pod.gear) this.tell('loot', parts.join(', ')); // the other pods of a big ship need no line of their own
     this.say({ ...this.me.ship.position, y: 4 }, pod.material ? MOBS[pod.material].drop : `+${pod.credits} credits`, 'loot');
     if (pod.gear) this.tryOn(pod.gear);
     this.revision++;
@@ -1061,6 +1158,20 @@ export class HuntingZoneController {
     const close = foes.filter((m) => gap(m.position, ship.position) < 24).length;
     if (setup.classId === 'vanguard_brawler' && close >= 2) this.useSpecial(engine, pilot);
     if (setup.classId === 'sanctuary_support' && share < 0.5) this.useSpecial(engine, pilot);
+  }
+
+  /** What the player can do about a siege ship right now. `good` while the ship is where it should be. */
+  advice(ship: ShipEntity): { text: string; good: boolean } | null {
+    const mob = ship.mob;
+    if (!mob?.def.siege || mob.mode === 'return') return null;
+    const side = SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, this.me.ship.position);
+    const good = side === 'back';
+    if (mob.cast) {
+      return good ? { good, text: 'Keep hitting it, the shot can blow up inside' } : { good, text: `${mob.cast.name} in ${mob.cast.left.toFixed(1)} s, fly around behind it` };
+    }
+    if (mob.vent > 0) return good ? { good, text: 'It cannot turn, hit it now' } : { good, text: `Cooling down for ${mob.vent.toFixed(1)} s, get behind it` };
+    if (good) return { good, text: 'Behind it: your hits do 50% more' };
+    return { good, text: `${side === 'front' ? 'Thick shield in front' : 'Thin shield on this side'}, none at the back` };
   }
 
   inDanger(cast: NonNullable<MobState['cast']>, at: Spot): boolean {

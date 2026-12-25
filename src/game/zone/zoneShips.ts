@@ -1,5 +1,5 @@
 /** Builds the ships that fly in the hunting zone. */
-import type { ShipClass, ShipEntity } from '../../types';
+import type { ShieldArcKey, ShipClass, ShipEntity } from '../../types';
 import { PLAYABLE_SHIP_ARCHETYPES } from '../ShipArchetypeDefinitions';
 import { getShipAbilities } from '../shipPresets';
 import { MobDef, MOBS, Camp, MobKind, ZONE_TUNING, ZoneShip } from './zoneData';
@@ -16,8 +16,10 @@ export interface MobCast {
   color: string;
   left: number;
   total: number;
-  /** Damage taken since it began: enough of it breaks the attack off. */
+  /** Damage taken since it began, for siege ships only what reached the hull from the sides or behind. Enough of it breaks the attack off. */
   hurt: number;
+  /** The second shot of a loaded ship. */
+  again?: boolean;
 }
 
 export interface MobState {
@@ -40,6 +42,12 @@ export interface MobState {
   attackIn: number;
   castIn: number;
   stagger: number;
+  /** Seconds that a siege ship still has to cool down. */
+  vent: number;
+  /** A rare one, see ZONE_TUNING.loaded. */
+  loaded: boolean;
+  /** The player was told about it. */
+  seen: boolean;
   hasFled: boolean;
   /** Seconds since it warped in. */
   age: number;
@@ -119,7 +127,7 @@ export function buildMob(id: string, kind: MobKind, camp: Camp, home: { x: numbe
   const def = MOBS[kind];
   const mob: MobState = {
     kind, def, camp, level: 1, home, mode: 'idle', timer: Math.random() * 6, goal: { ...home }, threat: new Map(), prey: null,
-    side: Math.random() < 0.5 ? 1 : -1, behind: 0, attackIn: 1, castIn: 2, stagger: 0, hasFled: false, age: 99, cast: null,
+    side: Math.random() < 0.5 ? 1 : -1, behind: 0, attackIn: 1, castIn: 2, stagger: 0, vent: 0, loaded: false, seen: false, hasFled: false, age: 99, cast: null,
   };
   const ship: ShipEntity = {
     id,
@@ -132,7 +140,7 @@ export function buildMob(id: string, kind: MobKind, camp: Camp, home: { x: numbe
     shipClass: {
       ...PLAYABLE_SHIP_ARCHETYPES.micro_recon_drone_creep,
       id: `mob_${kind}`, name: def.name, modelType: def.model, assetModelPath: '', maxHull: def.hull, maxShieldPerArc: def.shield / 4,
-      maxSpeed: def.speed, turnRate: def.turn, acceleration: 3, mass: 700, weaponSlots: [], abilities: [],
+      maxSpeed: def.speed, turnRate: def.turn, acceleration: 3, mass: def.mass ?? 700, weaponSlots: [], abilities: [],
     } as ShipClass,
     position: { x: home.x, y: 0, z: home.z },
     rotation: { x: 0, y: Math.random() * Math.PI * 2, z: 0 },
@@ -159,12 +167,15 @@ export function setMobLevel(ship: ShipEntity) {
   const mob = ship.mob!;
   const [low, high] = mob.camp.levels;
   mob.level = low + Math.floor(Math.random() * (high - low + 1));
-  const growth = 1 + ZONE_TUNING.mob.hull * (mob.level - 1);
+  const { loaded } = ZONE_TUNING;
+  mob.loaded = !!mob.def.siege && Math.random() < loaded.chance;
+  mob.seen = false;
+  ship.name = mob.loaded ? `Loaded ${mob.def.name.split(' ').pop()}` : mob.def.name;
+  const growth = (1 + ZONE_TUNING.mob.hull * (mob.level - 1)) * (mob.loaded ? loaded.hull : 1);
   ship.maxHull = Math.round(mob.def.hull * growth);
   ship.hull = ship.maxHull;
-  const shield = (mob.def.shield * growth) / 4;
-  Object.values(ship.shields).forEach((arc) => {
-    arc.max = shield;
-    arc.current = shield;
+  (Object.keys(ship.shields) as ShieldArcKey[]).forEach((side) => {
+    const shield = (mob.def.sides?.[side] ?? mob.def.shield / 4) * growth;
+    ship.shields[side] = { current: shield, max: shield };
   });
 }

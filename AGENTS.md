@@ -93,10 +93,13 @@ After changing shared code, run the simulations of both raids. On normal, good p
 - `zoneData.ts` holds every number: ships, mobs, camps, contracts, gear and `ZONE_TUNING`.
 - `HuntingZoneController.ts` holds the rules: mobs, captains, experience, loot and contracts. `view/` draws the map.
 - Progress is kept in the browser's local storage (`zoneProgress.ts`).
+- Common enemies follow one rule: one habit you can see, one answer to it that is about where to fly, and a clear payoff. Ignoring the habit costs time and shields, hardly ever the ship. Aim for about 20 seconds when flown well and 35 when not.
+- The Slag Hauler is the first one built like that (`siege` and `sides` in `MOBS`, `siege()` in the controller): four shield sides with a bare back, and a rhythm of lining up, charging and cooling down in which it can only turn during the first. Hull hits from behind do 50% more, and enough of them while it charges make the shot blow up inside. It always fights alone. One in eight is a loaded one that fires twice and carries gear.
 
 The hunt should stay relaxed: common mobs, small packs, one announced attack at a time against a ship. After changing numbers or rules, check the pace:
 
     npx tsx scripts/zone-sim.ts 8 Wisp 1      # minutes, ship, runs; leave out the ship for all three
+    npx tsx scripts/mob-sim.ts 40 Wisp 1      # one Slag Hauler: fights, ship, level; add "loaded" for the rare one
 
 Expect 3 to 12 seconds per kill, level 3 to 6 after 5 minutes and at most one lost ship.
 

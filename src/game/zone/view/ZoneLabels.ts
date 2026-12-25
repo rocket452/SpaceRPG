@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import { RisingLook, ScreenLabels } from '../../../fx/ScreenLabels';
-import type { ShipEntity } from '../../../types';
+import type { ShieldArcKey, ShipEntity } from '../../../types';
+import { SpaceCombatEngine } from '../../spaceCombatEngine';
 import { FloatText, HuntingZoneController, threatColor } from '../HuntingZoneController';
 
 const LOOKS: Record<FloatText['kind'], RisingLook> = {
@@ -42,16 +43,18 @@ export class ZoneLabels extends ScreenLabels<FloatText['kind']> {
       const chosen = me.targetId === ship.id;
       const fighting = mob.mode === 'fight' && mob.prey === me.id;
       if (distance > (chosen || fighting ? 160 : 78)) return;
-      const color = mob.mode === 'return' ? '#8b98a8' : mob.def.hostile || fighting ? threatColor(mob.level, zone.progress.level) : '#ffe27a';
+      const color = mob.mode === 'return' ? '#8b98a8' : mob.loaded ? '#ffd76a' : mob.def.hostile || fighting ? threatColor(mob.level, zone.progress.level) : '#ffe27a';
       const fade = chosen || fighting ? 1 : Math.min(1, (84 - distance) / 22) * 0.9;
       const named = chosen || hovered === ship.id || first.get(mob.camp)?.id === ship.id;
-      this.plate(camera, ship, named ? `${mob.level}  ${ship.name}` : '', color, 5.5, chosen, chosen || ship.hull < ship.maxHull, fade);
+      this.plate(camera, ship, named ? `${mob.level}  ${ship.name}` : '', color, 5.5, chosen, chosen || ship.hull < ship.maxHull, fade,
+        mob.def.sides ? SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, me.position) : 'front');
     });
 
     this.rise(dt, camera, zone.floats);
   }
 
-  private plate(camera: THREE.PerspectiveCamera, ship: ShipEntity, name: string, color: string, height: number, chosen: boolean, bar: boolean, fade: number) {
+  private plate(camera: THREE.PerspectiveCamera, ship: ShipEntity, name: string, color: string, height: number, chosen: boolean, bar: boolean, fade: number,
+    /** The shield side to show. */ side: ShieldArcKey = 'front') {
     const hull = this.project(camera, ship.position.x, ship.position.y, ship.position.z);
     if (hull) this.places.set(ship.id, hull);
     const at = this.project(camera, ship.position.x, ship.position.y + height, ship.position.z);
@@ -68,10 +71,10 @@ export class ZoneLabels extends ScreenLabels<FloatText['kind']> {
     }
     if (bar) {
       const wide = chosen ? 74 : 54;
-      const shield = ship.shields.front;
+      const shield = ship.shields[side];
       this.bar(at.x, y, wide, chosen ? 7 : 5, ship.hull / ship.maxHull, color);
       if (shield.max > 0) this.bar(at.x, y - 7, wide, 3, shield.current / shield.max, '#5cc8ff');
-      y -= shield.max > 0 ? 18 : 13;
+      y -= shield.max > 0 || ship.mob?.def.sides ? 18 : 13;
     }
     if (name) this.text(name, at.x, y, chosen ? 14 : 12.5, color, chosen ? 700 : 600);
     pen.globalAlpha = 1;

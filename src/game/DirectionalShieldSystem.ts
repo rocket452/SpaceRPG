@@ -291,7 +291,7 @@ export class DirectionalShieldSystem {
       ? pMods.shieldRegenRateMult * (ship.subsystems.shields / 100)
       : (0.5 + (ship.power.shields / 100) * 1.2) * (ship.subsystems.shields / 100);
 
-    if (shieldPowerFactor <= 0) return;
+    if (shieldPowerFactor <= 0 || ship.mob?.def.sides) return; // what was shot off a mob stays off
     // Captains choose which side recharges. Bases, bosses and small craft just recover
     if (ship.shipClass.maxSpeed > 0 && !ship.isMinion && !ship.mob) return recharge(ship, delta, ship.evenPower ? 1 : shieldPowerFactor);
 
