@@ -7,6 +7,7 @@ import { FiringArc } from '../types';
 import { CombatEffects } from '../fx/CombatEffects';
 import { PostFx } from '../fx/PostFx';
 import { createLane, createSector, lightZone } from '../fx/zones';
+import { ZoneView } from '../game/zone/view/ZoneView';
 import { DragoonReticleHUD } from './DragoonReticleHUD';
 
 interface ThreeCanvasProps {
@@ -35,6 +36,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
   const ordnanceMeshesRef = useRef<Map<string, THREE.Group>>(new Map());
   const asteroidGroupRef = useRef<THREE.Group | null>(null);
   const asteroidMeshesRef = useRef<Map<string, THREE.Object3D>>(new Map());
+  const starfieldRef = useRef<THREE.Points | null>(null);
+  const zoneViewRef = useRef<ZoneView | null>(null);
 
   // Keep refs for props used in animation loop to prevent stale closures
   const engineRef = useRef<SpaceCombatEngine>(engine);
@@ -115,6 +118,9 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         disposeObject3D(mesh);
       });
       asteroidMeshesRef.current.clear();
+
+      zoneViewRef.current?.dispose();
+      zoneViewRef.current = null;
 
       // Clean up Boss Raid telegraph overlay if present
       const existingTelegraph = scene.getObjectByName('boss_raid_telegraph_overlay');
@@ -296,7 +302,18 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       }
     };
 
+    /** The mob or captain at a point of the screen, in the hunting zone. */
+    const pickInZone = (e: MouseEvent) => {
+      const rect = container.getBoundingClientRect();
+      return zoneViewRef.current?.pick(e.clientX - rect.left, e.clientY - rect.top) ?? null;
+    };
+
     const handleMouseMove = (e: MouseEvent) => {
+      const zoneView = zoneViewRef.current;
+      if (zoneView && !isDraggingRef.current) {
+        zoneView.hovered = e.target === domElem ? pickInZone(e) : null;
+        domElem.style.cursor = zoneView.hovered ? 'pointer' : 'default';
+      }
       if (isDraggingRef.current) {
         const deltaX = e.clientX - previousMousePosition.current.x;
         const deltaY = e.clientY - previousMousePosition.current.y;
@@ -391,6 +408,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     };
 
     const handleDoubleClick = () => {
+      if (zoneViewRef.current) return; // there a second click attacks
       cameraOrbitAngleRef.current = { theta: 0, phi: 0.35 };
       isoYawRef.current = Math.PI / 4;
       isoPitchRef.current = Math.atan2(0.85, 1.0);
@@ -423,6 +441,18 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       mouse.y = -((e.clientY - rect.top) / container.clientHeight) * 2 + 1;
 
       raycaster.setFromCamera(mouse, camera);
+
+      const zone = engineRef.current.huntingZone;
+      if (zone) {
+        const picked = pickInZone(e);
+        if (picked) {
+          onSelectShip(picked);
+          return;
+        }
+        const ground = raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+        if (ground) zone.flyTo(ground.x, ground.z);
+        return;
+      }
 
       // Check intersections with enemy meshes
       const targetMeshes: THREE.Object3D[] = [];
@@ -477,13 +507,22 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       activeEngine.update(delta);
 
       // Render Scene Updates
+      const { huntingZone } = activeEngine;
+      if (huntingZone && !zoneViewRef.current) {
+        zoneViewRef.current = new ZoneView(scene, container, huntingZone, activeEngine);
+      }
+      const zoneView = zoneViewRef.current;
+      if (starfieldRef.current) starfieldRef.current.visible = !zoneView;
+
       updateSceneFromEngine(
         scene,
         camera,
         activeEngine,
         cameraModeRef.current,
-        selectedTargetIdRef.current
+        selectedTargetIdRef.current,
+        Math.min(delta, 0.1)
       );
+      zoneView?.update(Math.min(delta, 0.1), camera);
 
       effects.update(delta, activeEngine, shipMeshesRef.current);
       effects.shakeCamera(camera);
@@ -513,6 +552,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       droneRangeRingMeshesRef.current.forEach((ring) => disposeObject3D(ring));
       droneRangeRingMeshesRef.current.clear();
 
+      zoneViewRef.current?.dispose();
+      zoneViewRef.current = null;
       effects.dispose();
       effectsRef.current = null;
       postFx.dispose();
@@ -530,10 +571,12 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     camera: THREE.PerspectiveCamera,
     combatEngine: SpaceCombatEngine,
     camMode: 'follow' | 'target' | 'isometric',
-    targetId: string | null
+    targetId: string | null,
+    delta: number
   ) => {
+    const zoneView = zoneViewRef.current; // draws its own rocks
     // Sync Asteroid Meshes (Add missing ones, remove destroyed/stale ones)
-    if (asteroidGroupRef.current && combatEngine.asteroids) {
+    if (asteroidGroupRef.current && combatEngine.asteroids && !zoneView) {
       const activeAstIds = new Set(combatEngine.asteroids.map((a) => a.id));
 
       // Remove destroyed or stale meshes
@@ -592,22 +635,27 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
           (ship.shipClass as any).assetModelPath,
           currentDesign
         );
-        shipGroup.userData = { shipId: ship.id, carrierDesign: currentDesign };
+        shipGroup.userData = { ...shipGroup.userData, shipId: ship.id, carrierDesign: currentDesign };
 
         const isStation = ship.shipClass.modelType === 'station';
         if (isStation) {
           shipGroup.scale.set(4.0, 4.0, 4.0);
           // Add a high vertical beacon beam light so starbases stand out across the MOBA map
-          const beaconGeo = new THREE.CylinderGeometry(0.8, 2.5, 140, 12, 1, true);
+          const beaconGeo = new THREE.CylinderGeometry(0.3, 1.6, 60, 16, 12, true);
+          const heights = beaconGeo.getAttribute('position');
+          const fade = new Float32Array(heights.count * 3);
+          for (let i = 0; i < heights.count; i++) fade.fill(((30 - heights.getY(i)) / 60) ** 2, i * 3, i * 3 + 3);
+          beaconGeo.setAttribute('color', new THREE.BufferAttribute(fade, 3));
           const beaconMat = new THREE.MeshBasicMaterial({
             color: ship.faction === 'federation' ? 0x38bdf8 : 0xef4444,
+            vertexColors: true,
             transparent: true,
             opacity: 0.35,
-            side: THREE.DoubleSide,
+            depthWrite: false,
             blending: THREE.AdditiveBlending,
           });
           const beaconMesh = new THREE.Mesh(beaconGeo, beaconMat);
-          beaconMesh.position.y = 70;
+          beaconMesh.position.y = 30;
           shipGroup.add(beaconMesh);
 
           // Add a bright point light for distant illumination
@@ -622,6 +670,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
         scene.add(shipGroup);
         shipMeshesRef.current.set(ship.id, shipGroup);
+        if (ship.mob) return; // needs no click area or weapon arcs
 
         const shieldRadius = ShipModelBuilder.getShieldRadius(ship.shipClass.modelType);
         const sX = shipGroup.scale.x || 1.0;
@@ -641,6 +690,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         shipGroup.add(weaponArcVisualizer);
         weaponArcMeshesRef.current.set(ship.id, weaponArcVisualizer);
       }
+
+      if (zoneView?.pose(ship, shipGroup)) return;
 
       // 2. Drone Control Range Ring for Hive Carrier & Carrier Ships
       const isCarrier =
@@ -813,7 +864,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       const weaponArcVisualizer = weaponArcMeshesRef.current.get(ship.id);
       if (weaponArcVisualizer) {
         const isHumanPlayer = ship.isPlayer && ship.id === combatEngine.player?.id;
-        const showArcs = isHumanPlayer && !ship.isDestroyed;
+        const showArcs = isHumanPlayer && !ship.isDestroyed && !combatEngine.huntingZone?.player.calm;
 
         weaponArcVisualizer.visible = showArcs;
 
@@ -902,7 +953,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     // 1.5. Render 3D Waypoint Marker Beacon if player has an active waypoint
     const playerShip = combatEngine.player;
     let waypointBeacon = scene.getObjectByName('player_waypoint_beacon') as THREE.Group;
-    if (playerShip.waypoint) {
+    const waypoint = combatEngine.huntingZone?.course ?? playerShip.waypoint;
+    if (waypoint) {
       if (!waypointBeacon) {
         waypointBeacon = new THREE.Group();
         waypointBeacon.name = 'player_waypoint_beacon';
@@ -926,7 +978,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         scene.add(waypointBeacon);
       }
 
-      waypointBeacon.position.set(playerShip.waypoint.x, 0, playerShip.waypoint.z);
+      waypointBeacon.position.set(waypoint.x, 0, waypoint.z);
       waypointBeacon.visible = true;
 
       // Pulse and spin waypoint ring
@@ -1001,7 +1053,9 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
     const zoomLevel = cameraZoomLevelRef.current;
 
-    if (camMode === 'follow') {
+    if (camMode === 'follow' && zoneView) {
+      zoneView.moveCamera(delta, camera, cameraOrbitAngleRef.current, zoomLevel);
+    } else if (camMode === 'follow') {
       const baseDist = isPortrait ? 17 : 30;
       const dist = baseDist * zoomLevel;
 
@@ -1344,6 +1398,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     });
 
     const starfield = new THREE.Points(geometry, material);
+    starfieldRef.current = starfield;
     scene.add(starfield);
   };
 
@@ -1357,7 +1412,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       engine.generateAsteroids(!!engine.siegeController);
     }
 
-    engine.asteroids.forEach((ast) => {
+    if (!engine.huntingZone) engine.asteroids.forEach((ast) => {
       const mesh = ShipModelBuilder.createAsteroidMesh(ast.radius);
       mesh.position.set(ast.position.x, ast.position.y, ast.position.z);
       asteroidGroup.add(mesh);
@@ -1385,7 +1440,9 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       className="relative w-full h-full cursor-crosshair overflow-hidden rounded-xl border border-slate-800 bg-black shadow-2xl select-none touch-none"
     >
       {/* Dragoon Charging HUD Reticle Widget */}
-      <DragoonReticleHUD ship={engine.player} targetEnemy={targetEnemy} atBottom={!!engine.bossRaidController} />
+      {!engine.huntingZone && (
+        <DragoonReticleHUD ship={engine.player} targetEnemy={targetEnemy} atBottom={!!engine.bossRaidController} />
+      )}
 
       {cameraMode === 'target' && (
         <div className="absolute top-3 left-3 z-20 flex items-center gap-2 px-3 py-1.5 text-xs font-mono font-bold bg-slate-900/90 border border-cyan-500/50 rounded-lg text-cyan-300 shadow-xl backdrop-blur">

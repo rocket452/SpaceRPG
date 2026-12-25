@@ -25,6 +25,7 @@ import { AsteroidObject } from './Asteroid';
 import { PowerManagementController } from './PowerManagementController';
 import { WeaponHardpoint } from './WeaponHardpoint';
 import { BossRaidModeController } from './BossRaidModeController';
+import type { HuntingZoneController } from './zone/HuntingZoneController';
 
 export const DRONE_CONTROL_RANGE = 180;
 
@@ -40,6 +41,7 @@ export class SpaceCombatEngine {
   public combatLogs: CombatLogEntry[] = [];
   public siegeController: StarbaseSiegeModeController | null = null;
   public bossRaidController: BossRaidModeController | null = null;
+  public huntingZone: HuntingZoneController | null = null;
   public duelManager: DuelGameManager = new DuelGameManager();
 
   // Custom signals / event callbacks for Dragoon Plasma Ball
@@ -115,12 +117,14 @@ export class SpaceCombatEngine {
       z: ship.position.z + Math.cos(heading) * 10,
     };
 
-    // Shield generators are small, so a ball aimed at one inside the 45° bow cone flies straight to it
+    // Shield generators and mobs are small, so a ball aimed at one inside the 45° bow cone flies to where it will be
     if (
-      target?.raidRole === 'generator' &&
+      (target?.raidRole === 'generator' || target?.mob) &&
       SpaceCombatEngine.isInFiringArc(ship.position, heading, target.position, 'forward_45')
     ) {
-      heading = Math.atan2(target.position.x - bowPos.x, target.position.z - bowPos.z);
+      const drift = ShipFlightController.getFlightState(target).linearVelocity;
+      const time = this.getDistance(bowPos, target.position) / projectileSpeed;
+      heading = Math.atan2(target.position.x + drift.x * time - bowPos.x, target.position.z + drift.z * time - bowPos.z);
     }
 
     const velocity = {
@@ -400,6 +404,8 @@ export class SpaceCombatEngine {
       if (candidateTeam === shooterTeam) continue;
       // Shield generators sit low on the boss: only a beam aimed at one hits it
       if (candidate.raidRole === 'generator' && candidate.id !== intendedTarget.id) continue;
+      // and a beam never strays into a mob that was left in peace
+      if (candidate.mob && candidate.id !== intendedTarget.id) continue;
 
       const shieldRadius = ShipModelBuilder.getShieldRadius(candidate.shipClass?.modelType);
       const hullRadius = ShipModelBuilder.getHullRadius(candidate.shipClass?.modelType);
@@ -708,7 +714,19 @@ export class SpaceCombatEngine {
   }
 
   // Update Game Loop tick
+  /** In the open zone others fight far away from you: their sounds are left out. */
+  private listen(at: { x: number; z: number }) {
+    const ear = this.player.position;
+    soundManager.outOfEarshot = !!this.huntingZone && Math.hypot(at.x - ear.x, at.z - ear.z) > 120;
+  }
+
   public update(delta: number) {
+    if (this.huntingZone?.paused) return;
+    this.advance(delta);
+    soundManager.outOfEarshot = false;
+  }
+
+  private advance(delta: number) {
     if (delta > 0.1) delta = 0.1; // Cap large delta lags
 
     const allShips = [this.player, ...this.enemies].filter((s) => !s.isDestroyed);
@@ -755,6 +773,8 @@ export class SpaceCombatEngine {
     if (this.bossRaidController && this.bossRaidController.isBossRaidActive) {
       this.bossRaidController.update(delta, this);
     }
+
+    this.huntingZone?.update(delta, this);
 
     // 3. Update Projectiles
     this.updateProjectiles(delta);
@@ -885,6 +905,7 @@ export class SpaceCombatEngine {
     ordnance.isDestroyed = true;
 
     const explosionPos = interceptPoint || { ...ordnance.position };
+    this.listen(explosionPos);
 
     soundManager.playExplosion();
 
@@ -1225,6 +1246,7 @@ export class SpaceCombatEngine {
   public fireWeapon(shooter: ShipEntity, weaponIndex: number, target?: ShipEntity): boolean {
     if (shooter.isDestroyed) return false;
     if (target && target.isDestroyed) return false;
+    this.listen(shooter.position);
 
     const weapon = shooter.weapons[weaponIndex];
     if (!weapon || weapon.currentCooldown > 0) return false;
@@ -1708,6 +1730,7 @@ export class SpaceCombatEngine {
     beamId?: string
   ) {
     if (target.isDestroyed) return;
+    this.listen(target.position);
 
     // Friendly fire protection
     const shooterTeam = shooter.team || (shooter.isPlayer ? 'alpha' : 'beta');
@@ -1718,6 +1741,7 @@ export class SpaceCombatEngine {
       this.bossRaidController?.damageGenerator(target, rawDamage, weaponType, shooter, this, customImpactPos);
       return;
     }
+    if (this.huntingZone?.interceptDamage(this, shooter, target, rawDamage, weaponType, customImpactPos, impactDuration, beamId)) return;
 
     // Check Vector Burst 0.2s I-Frame Invulnerability
     if (target.iFrameTimer && target.iFrameTimer > 0) {
@@ -1976,6 +2000,7 @@ export class SpaceCombatEngine {
 
     const ability = ship.abilities.find((a) => a.id === abilityId);
     if (!ability || ability.currentCooldown > 0) return false;
+    this.listen(ship.position);
 
     ability.currentCooldown = ability.cooldown;
     soundManager.playAbilityUse();
@@ -2971,6 +2996,7 @@ export class SpaceCombatEngine {
           proj.velocity = { x: (dx / dist) * speed, y: 0, z: (dz / dist) * speed };
 
           if (proj.isPulse) {
+            this.listen(owner.position);
             soundManager.playPhaserBeam(proj.color);
           }
         } else if (owner && proj.velocity.x === 0 && proj.velocity.z === 0) {
@@ -3026,8 +3052,8 @@ export class SpaceCombatEngine {
         (s) =>
           s.id !== proj.ownerId &&
           (s.team || (s.isPlayer ? 'alpha' : 'beta')) !== projOwnerTeam &&
-          // Plasma balls hit a shield generator in their path, pulses only when aimed at it
-          (s.raidRole !== 'generator' || proj.isTorpedo || proj.targetId === s.id)
+          // Plasma balls hit a shield generator or mob in their path, pulses only when aimed at it
+          ((s.raidRole !== 'generator' && !s.mob) || proj.isTorpedo || proj.targetId === s.id)
       );
 
       let hitOccurred = false;
@@ -3101,6 +3127,19 @@ export class SpaceCombatEngine {
     surface: 'energy' | 'hull' | 'rock' = 'energy'
   ) {
     this.emitEffect({ kind: 'sparks', position: { ...pos }, color, count, surface });
+  }
+
+  /** Mobs go out with a smaller bang, and wildlife without wreckage. */
+  public destroyMob(ship: ShipEntity, isCreature: boolean) {
+    const size = ShipModelBuilder.getHullRadius(ship.shipClass.modelType);
+    const position = { ...ship.position };
+    this.listen(position);
+    if (isCreature) {
+      this.emitEffect({ kind: 'bloom', position, color: ship.shipClass.modelType === 'mob_jelly' ? '#ff7ab8' : '#7df0e0', size: size * 1.6 });
+    } else {
+      soundManager.playExplosion();
+      this.emitEffect({ kind: 'explosion', position, size: size * 1.2, shipId: ship.id });
+    }
   }
 
   private explodeShip(ship: ShipEntity) {

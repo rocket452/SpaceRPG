@@ -1,0 +1,1165 @@
+/** Rules of the open hunting map: camps of common mobs, levels, loot, contracts and the captains who share it. */
+import { soundManager } from '../../audio/soundManager';
+import type { Asteroid, ShipEntity } from '../../types';
+import { AsteroidObject } from '../Asteroid';
+import { DirectionalShieldSystem } from '../DirectionalShieldSystem';
+import { ShipCollisionHandler } from '../ShipCollisionHandler';
+import { ShipFlightController } from '../ShipFlightController';
+import { SpaceCombatEngine } from '../spaceCombatEngine';
+import {
+  Area, AREAS, Camp, CAMPS, CAPTAINS, GEAR, GearSlot, MOBS, MobKind, RARITY, xpToNext, ZoneShip, zoneShipFor, ZONE_TUNING as T,
+} from './zoneData';
+import { contractDef, contractXp, GearPiece, refillContracts, ZoneProgress } from './zoneProgress';
+import { buildMob, buildPilotShip, damageAt, defenceAt, MobState, setMobLevel, strengthen } from './zoneShips';
+
+type Spot = { x: number; z: number };
+
+/** A ship flown by the player or by the computer on the same side. */
+export interface Pilot {
+  ship: ShipEntity;
+  setup: ZoneShip;
+  level: number;
+  /** Damage multiplier from level and gear. */
+  damage: number;
+  speed: number;
+  /** Fires on its own at its target. */
+  attacking: boolean;
+  lastHit: number;
+  calm: boolean;
+  safe: boolean;
+  gone: number;
+  captain?: { camps: string[]; camp: Camp | null; rest: number; retreat: boolean; side: 1 | -1 };
+}
+
+export interface LootPod {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  age: number;
+  color: string;
+  credits: number;
+  material?: MobKind;
+  gear?: GearPiece;
+  pulled: boolean;
+}
+
+export type FloatKind = 'hit' | 'crit' | 'hurt' | 'heal' | 'xp' | 'loot' | 'note';
+/** Short text that rises from a spot in the world. The view empties the list. */
+export interface FloatText {
+  x: number;
+  y: number;
+  z: number;
+  text: string;
+  kind: FloatKind;
+  color?: string;
+}
+
+export interface ChatLine {
+  id: number;
+  kind: 'loot' | 'xp' | 'chat' | 'system' | 'contract';
+  who?: string;
+  text: string;
+  color?: string;
+}
+
+export interface Banner {
+  id: number;
+  title: string;
+  detail: string;
+  color: string;
+  until: number;
+}
+
+const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
+const gap = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z);
+const clamp = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
+const roll = (low: number, high: number) => low + Math.random() * (high - low);
+const pick = <V,>(list: V[]) => list[Math.floor(Math.random() * list.length)];
+
+/** Plasma is made for shield generators, this brings it down to the size of a mob. */
+const PLASMA = 0.27;
+
+const SMALL_TALK = [
+  'The Shoals are pretty this time of day.',
+  'Anyone else hear the rays singing?',
+  'Menders first, folks. Always menders first.',
+  'Haulers can’t turn. Just step out of the lane.',
+  'My hold is full of silk again.',
+  'If a skiff runs, let it. It brings friends.',
+  'Good hunting out there.',
+  'The bells flare in a ring. Give them room.',
+];
+
+/** How a mob's name is coloured for somebody of a level. */
+export function threatColor(mobLevel: number, level: number): string {
+  const over = mobLevel - level;
+  if (over >= 3) return '#ff5d52';
+  if (over >= 1) return '#ffb04a';
+  if (over >= -1) return '#ffe27a';
+  if (over >= -4) return '#7fe08a';
+  return '#97a3b4';
+}
+
+const xpShare = (over: number) => (over >= 0 ? 1 + 0.08 * Math.min(over, 4) : [1, 0.9, 0.72, 0.5, 0.28][-over] ?? 0.1);
+
+export class HuntingZoneController {
+  readonly pilots: Pilot[] = [];
+  readonly mobs: ShipEntity[] = [];
+  readonly loot: LootPod[] = [];
+  readonly floats: FloatText[] = [];
+  readonly chat: ChatLine[] = [];
+  banner: Banner | null = null;
+  /** Advice about a mob the player meets for the first time. */
+  hint: { title: string; text: string; until: number } | null = null;
+  chain = { count: 0, left: 0 };
+  area: Area | null = null;
+  time = 0;
+  /** Stands still while a menu is open. */
+  paused = false;
+  /** Goes up whenever something worth saving changed. */
+  revision = 0;
+
+  private readonly me: Pilot;
+  private readonly byId = new Map<string, Pilot>();
+  private tuned = new WeakSet<object>();
+  private slow = 0;
+  private serial = 0;
+  private talkIn = 14;
+  private readonly rocks: Asteroid[];
+  private arrived = false;
+
+  constructor(readonly progress: ZoneProgress, playerName = 'You') {
+    const setup = zoneShipFor(progress.classId);
+    this.me = this.addPilot(buildPilotShip('player_ship', playerName, setup, true), setup, progress.level);
+    this.place(this.me.ship, 0, 46, 0.25);
+    CAPTAINS.forEach((c, i) => {
+      const own = zoneShipFor(c.classId);
+      const pilot = this.addPilot(buildPilotShip(`captain_${i}`, c.name, own, false), own, c.level);
+      pilot.captain = { camps: c.camps, camp: null, rest: 2 + i * 3, retreat: false, side: i % 2 ? 1 : -1 };
+      const start = CAMPS.find((camp) => camp.id === c.camps[0])!;
+      this.place(pilot.ship, start.x * 0.6, start.z * 0.6, Math.atan2(start.x, start.z));
+    });
+    CAMPS.forEach((camp) =>
+      camp.mobs.forEach((kind, i) => {
+        const turn = (i / camp.mobs.length) * Math.PI * 2 + camp.x;
+        const home = { x: camp.x + Math.cos(turn) * camp.spread * 0.7, z: camp.z + Math.sin(turn) * camp.spread * 0.7 };
+        this.mobs.push(buildMob(`${camp.id}_${i}`, kind, camp, home));
+      })
+    );
+    this.rocks = layoutRocks();
+  }
+
+  get player(): Pilot {
+    return this.me;
+  }
+
+  createEngine(): SpaceCombatEngine {
+    const others = this.pilots.filter((p) => p !== this.me).map((p) => p.ship);
+    const engine = new SpaceCombatEngine(this.me.ship, [...others, ...this.mobs]);
+    // The engine adds power controllers, which would change the speeds and damage set for the zone
+    [this.me.ship, ...engine.enemies].forEach((ship) => delete ship.powerController);
+    engine.asteroids = this.rocks;
+    engine.huntingZone = this;
+    return engine;
+  }
+
+  // ---------------------------------------------------------------- What the player can do
+
+  /** Starts attacking the target, or the nearest mob if there is none. */
+  attack(engine: SpaceCombatEngine) {
+    const { ship } = this.me;
+    if (ship.isDestroyed) return;
+    this.refreshTargets();
+    if (!this.mobById(ship.targetId)) ship.targetId = engine.getSortedTargets(ship)[0]?.id ?? null;
+    const target = this.mobById(ship.targetId);
+    this.me.attacking = !!target;
+    this.eager = !!target;
+    this.course = null;
+    this.chasing = !!target && gap(target.position, ship.position) > this.me.setup.ranges - 3;
+  }
+
+  stopAttack() {
+    this.me.attacking = false;
+    this.eager = false;
+    if (this.chasing) this.halt();
+  }
+
+  private halt() {
+    this.chasing = false;
+    this.me.ship.targetSpeed = 0;
+    this.me.ship.targetAngularVelocity = 0;
+  }
+
+  /** A click on a ship: picks it, and a second click attacks it. */
+  select(engine: SpaceCombatEngine, id: string) {
+    const again = this.me.ship.targetId === id;
+    this.me.ship.targetId = id;
+    if (again && this.mobById(id)) this.attack(engine);
+    else if (!again) this.stopAttack();
+  }
+
+  /** The spot that was clicked, until the ship is there. */
+  course: Spot | null = null;
+  private chasing = false;
+  /** The player started this fight. Otherwise the ship shoots back but stays where it is. */
+  private eager = false;
+  private helmAt = -9;
+
+  flyTo(x: number, z: number) {
+    if (this.me.ship.isDestroyed) return;
+    this.chasing = false;
+    this.course = { x, z };
+  }
+
+  /** The player steers by hand. */
+  takeHelm() {
+    this.chasing = false;
+    this.course = null;
+    this.helmAt = this.time;
+  }
+
+  /** Flies for the player: to a clicked spot, or up to the target and then keeping the nose on it. */
+  private assist() {
+    const { ship, setup } = this.me;
+    const top = ship.shipClass.maxSpeed;
+    if (this.course) {
+      const left = gap(this.course, ship.position);
+      this.steer(ship, this.course, top * clamp(left / 30, 0.3, 1));
+      if (left < 8) {
+        this.course = null;
+        this.halt();
+      }
+      return;
+    }
+    const target = this.me.attacking ? this.mobById(ship.targetId) : undefined;
+    if (!target) {
+      if (this.chasing) this.halt();
+      if (this.me.calm) this.eager = false;
+      return;
+    }
+    if (target.mob!.mode === 'return') {
+      this.stopAttack(); // it gave up and cannot be hurt on its way home
+      return;
+    }
+    // Hands off while the player steers or flies past at speed
+    if (!this.chasing && (this.time - this.helmAt < 1 || Math.abs(ship.targetSpeed) > top * 0.25)) return;
+    const distance = gap(target.position, ship.position);
+    if (distance > setup.ranges * 0.8 && this.eager) this.chasing = true;
+    if (distance < setup.ranges * 0.6 && this.chasing) this.halt();
+    this.steer(ship, target.position, this.chasing ? top : 0);
+  }
+
+  /** The skill on E for ships that do not charge plasma. */
+  useSkill(engine: SpaceCombatEngine) {
+    const { ship, setup } = this.me;
+    if (ship.isDestroyed) return;
+    if (setup.classId === 'vanguard_brawler') {
+      if (!engine.useAbility(ship, 'distribute_shields')) return;
+      const restored = DirectionalShieldSystem.restoreShields(ship, ship.shields.front.max * 1.2);
+      engine.emitEffect({ kind: 'mend', position: { ...ship.position }, color: '#38bdf8' });
+      if (restored > 1) this.say(ship.position, `+${Math.round(restored)}`, 'heal');
+    } else if (setup.classId === 'sanctuary_support') {
+      this.mend(engine, this.me, this.byId.get(ship.targetId ?? '')?.ship ?? ship);
+    }
+  }
+
+  /** Seconds until the skill on E is ready. */
+  skillWait(): number {
+    const { ship, setup } = this.me;
+    if (setup.classId === 'vanguard_brawler') return ship.abilities.find((a) => a.id === 'distribute_shields')?.currentCooldown ?? 0;
+    const own = ship.weapons.filter((w) => w.isTorpedo || w.isHealHull || w.isHealShield);
+    return Math.max(0, ...own.map((w) => w.currentCooldown));
+  }
+
+  useSpecial(engine: SpaceCombatEngine, pilot: Pilot = this.me): boolean {
+    const { ship, setup } = pilot;
+    const { targetSpeed } = ship;
+    if (!engine.useAbility(ship, setup.special.ability)) return false;
+    if (setup.special.ability === 'vector_burst') {
+      // A dash has to outrun cruise speed to be of use here
+      const velocity = ShipFlightController.getFlightState(ship).linearVelocity;
+      velocity.x *= 3.2;
+      velocity.z *= 3.2;
+      ship.targetSpeed = targetSpeed; // and ends as fast as it began
+    }
+    return true;
+  }
+
+  // ---------------------------------------------------------------- Damage
+
+  /** Every hit in the zone passes through here. Returns true when it is dealt with. */
+  interceptDamage(
+    engine: SpaceCombatEngine, shooter: ShipEntity, target: ShipEntity, raw: number, weapon: string,
+    at: { x: number; y: number; z: number } | undefined, duration: number, beamId?: string
+  ): boolean {
+    const victim = this.byId.get(target.id);
+    if (victim) {
+      if (victim.safe) return true;
+      victim.lastHit = this.time;
+      return false; // ships use the usual rules with four shields
+    }
+    if (target.mob) this.hurtMob(engine, shooter, target, raw, weapon, at, duration, beamId);
+    return true;
+  }
+
+  private hurtMob(
+    engine: SpaceCombatEngine, shooter: ShipEntity, ship: ShipEntity, raw: number, weapon: string,
+    at: { x: number; y: number; z: number } | undefined, duration: number, beamId?: string
+  ) {
+    const mob = ship.mob!;
+    const pilot = this.byId.get(shooter.id);
+    if (!pilot) return;
+    const impact = at ?? SpaceCombatEngine.getTargetImpactPoint(ship, shooter.position);
+    if (mob.mode === 'return') {
+      if (pilot === this.me && Math.random() < 0.4) this.say(ship.position, 'Evade', 'note');
+      return;
+    }
+
+    // A mine reports itself with its owner's id, but it has no hull of its own
+    const plasma = weapon.includes('torpedo') && !!shooter.shipClass;
+    const crit = weapon !== 'splash' && Math.random() < 0.08;
+    let amount = raw * pilot.damage * roll(0.92, 1.08) * (crit ? 1.6 : 1) * (plasma ? PLASMA : 1);
+    const dealt = Math.round(amount);
+    pilot.lastHit = this.time;
+
+    const arc = SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, impact);
+    const shield = this.shieldOf(ship);
+    if (shield > 0) {
+      const left = Math.max(0, shield - amount);
+      amount = Math.max(0, amount - shield);
+      Object.values(ship.shields).forEach((a) => (a.current = left / 4));
+      engine.shieldImpacts.push({
+        id: `shield_impact_${++this.serial}`, shipId: ship.id, position: impact, arc, intensity: 1, duration, beamId,
+      });
+      engine.createImpactSparks(impact, '#38bdf8', 8);
+    }
+    if (amount > 0) {
+      ship.hull -= amount;
+      engine.createImpactSparks(impact, mob.def.creature ? '#7df0e0' : '#ff9a3c', 8, mob.def.creature ? 'energy' : 'hull');
+    }
+    if (pilot === this.me) {
+      this.say(ship.position, `${dealt}`, crit ? 'crit' : 'hit');
+      this.meet(mob.kind);
+    }
+
+    this.provoke(ship, pilot, dealt);
+    if (mob.cast) {
+      mob.cast.hurt += dealt;
+      if (mob.cast.hurt >= ship.maxHull * 0.3) {
+        mob.cast = null;
+        mob.castIn = mob.def.cast!.cooldown;
+        mob.stagger = 2;
+        if (pilot === this.me) this.say(ship.position, 'Interrupted!', 'note', '#8fe9ff');
+      }
+    }
+
+    if (plasma) {
+      const burst = 11 + raw / 90;
+      engine.emitEffect({ kind: 'bloom', position: { ...impact }, color: '#ffb84d', size: burst * 0.55 });
+      this.mobs.forEach((other) => {
+        if (other !== ship && !other.isDestroyed && gap(other.position, ship.position) < burst) {
+          this.hurtMob(engine, shooter, other, raw * PLASMA * 0.5, 'splash', undefined, 0.3);
+        }
+      });
+    }
+    if (pilot.setup.classId === 'sanctuary_support' && weapon !== 'chain' && !plasma) this.drain(engine, pilot, ship, raw, dealt);
+    if (ship.hull <= 0 && !ship.isDestroyed) this.killMob(engine, ship);
+  }
+
+  /** The support ship's beam feeds its shields and jumps to other mobs in the fight. */
+  private drain(engine: SpaceCombatEngine, pilot: Pilot, struck: ShipEntity, raw: number, dealt: number) {
+    const restored = DirectionalShieldSystem.restoreShields(pilot.ship, dealt * 0.55);
+    if (restored < 1) pilot.ship.hull = Math.min(pilot.ship.maxHull, pilot.ship.hull + dealt * 0.3);
+    let from = struck;
+    const done = new Set([struck.id]);
+    for (let jump = 0; jump < 2; jump++) {
+      const next = this.mobs
+        .filter((m) => !done.has(m.id) && !m.isDestroyed && m.mob!.mode === 'fight' && gap(m.position, from.position) < 26)
+        .sort((a, b) => gap(a.position, from.position) - gap(b.position, from.position))[0];
+      if (!next) return;
+      done.add(next.id);
+      engine.beamEffects.push({
+        id: `beam_chain_${++this.serial}`, targetId: next.id, sourcePos: { ...from.position },
+        targetPos: { ...next.position }, color: '#5ef0c0', thickness: 0.8, duration: 0.5, maxDuration: 0.5, style: 'siphon',
+      });
+      this.hurtMob(engine, pilot.ship, next, raw * 0.6, 'chain', undefined, 0.4);
+      from = next;
+    }
+  }
+
+  private mend(engine: SpaceCombatEngine, pilot: Pilot, patient: ShipEntity): boolean {
+    let used = false;
+    const before = this.health(patient);
+    pilot.ship.weapons.forEach((weapon, i) => {
+      if ((weapon.isHealHull || weapon.isHealShield) && engine.fireWeapon(pilot.ship, i, patient)) used = true;
+    });
+    const gain = Math.round(this.health(patient) - before);
+    if (gain > 0 && (pilot === this.me || patient === this.me.ship)) this.say(patient.position, `+${gain}`, 'heal');
+    return used;
+  }
+
+  shieldOf(ship: ShipEntity): number {
+    return Object.values(ship.shields).reduce((sum, a) => sum + a.current, 0);
+  }
+
+  private health(ship: ShipEntity) {
+    return ship.hull + this.shieldOf(ship);
+  }
+
+  /** The mob turns on whoever hurt it, and its camp may join in. */
+  private provoke(ship: ShipEntity, pilot: Pilot, amount: number) {
+    const mob = ship.mob!;
+    mob.threat.set(pilot.ship.id, (mob.threat.get(pilot.ship.id) ?? 0) + Math.max(1, amount));
+    if (mob.mode !== 'idle') return;
+    mob.mode = 'fight';
+    mob.attackIn = roll(0.5, 1.4);
+    mob.castIn = roll(1.8, 3.2);
+    if (!mob.def.hostile) return; // grazing herds do not stand up for each other
+    this.mobs.forEach((mate) => {
+      const other = mate.mob!;
+      if (mate === ship || mate.isDestroyed || other.mode !== 'idle' || other.camp !== mob.camp || !other.def.hostile) return;
+      if (gap(mate.position, ship.position) < T.help) this.provoke(mate, pilot, 1);
+    });
+  }
+
+  private killMob(engine: SpaceCombatEngine, ship: ShipEntity) {
+    const mob = ship.mob!;
+    ship.hull = 0;
+    ship.isDestroyed = true;
+    engine.destroyMob(ship, mob.def.creature);
+    mob.mode = 'dead';
+    mob.timer = mob.camp.respawn * roll(0.85, 1.25);
+    mob.cast = null;
+
+    const mine = (mob.threat.get(this.me.ship.id) ?? 0) / Math.max(1, ship.maxHull);
+    mob.threat.clear();
+    this.pilots.forEach((pilot) => {
+      if (pilot.ship.targetId === ship.id) this.nextTarget(pilot);
+    });
+    // Everybody who did a fair share of the work gets the full reward
+    if (mine >= 0.1) this.reward(ship);
+  }
+
+  private reward(ship: ShipEntity) {
+    const mob = ship.mob!;
+    const p = this.progress;
+    p.kills++;
+    this.chain.count = Math.min(this.chain.count + 1, 999);
+    this.chain.left = T.chainTime;
+    const bonus = 1 + T.chainStep * Math.min(this.chain.count - 1, T.chainMax);
+    const xp = Math.max(1, Math.round(mob.def.xp * (1 + T.mob.xp * (mob.level - 1)) * xpShare(mob.level - p.level) * bonus));
+    this.gainXp(xp, ship.position);
+    this.count('kill', mob);
+
+    const credits = Math.round((4 + 2.5 * mob.level) * roll(0.7, 1.4) * (mob.kind === 'hauler' ? 2 : 1));
+    const pod: LootPod = {
+      id: `loot_${++this.serial}`, x: ship.position.x, y: 0, z: ship.position.z, age: 0, color: RARITY[0].color, credits, pulled: false,
+    };
+    if (Math.random() < 0.65) pod.material = mob.kind;
+    // The first ones come early, so that the first minutes show what loot does
+    if (Math.random() < T.gearChance || p.kills === 4 || p.kills === 12) {
+      pod.gear = this.rollGear(mob.level);
+      pod.color = RARITY[pod.gear.rarity].color;
+    }
+    this.loot.push(pod);
+    this.revision++;
+  }
+
+  private rollGear(level: number): GearPiece {
+    const total = RARITY.reduce((sum, r) => sum + r.weight, 0);
+    let left = Math.random() * total;
+    const rarity = RARITY.findIndex((r) => (left -= r.weight) < 0);
+    const slots = Object.keys(GEAR) as GearSlot[];
+    const empty = slots.filter((s) => !this.progress.gear[s]);
+    const slot = pick(empty.length && Math.random() < 0.6 ? empty : slots);
+    const bonus = (2.5 + 1.1 * level) * RARITY[rarity].factor * roll(0.9, 1.1) * (slot === 'engine' ? 0.6 : 1);
+    return { slot, rarity: Math.max(0, rarity), bonus: Math.round(bonus) / 100 };
+  }
+
+  private gainXp(amount: number, at: Spot) {
+    const p = this.progress;
+    if (p.level >= T.maxLevel) return;
+    p.xp += amount;
+    this.say({ x: at.x, y: 3, z: at.z }, `+${amount} XP`, 'xp');
+    while (p.level < T.maxLevel && p.xp >= xpToNext(p.level)) {
+      p.xp -= xpToNext(p.level);
+      p.level++;
+      this.levelUp();
+    }
+    if (p.level >= T.maxLevel) p.xp = 0;
+    this.revision++;
+  }
+
+  private levelUp() {
+    const { level } = this.progress;
+    this.me.level = level;
+    this.equip(true);
+    this.leveled = true;
+    this.show(`Level ${level}`, level >= T.maxLevel ? 'As strong as a ship gets out here' : 'Hull, shields and weapons improved, ship repaired', '#ffd76a', 4.5);
+    this.tell('xp', `You reached level ${level}.`, '#ffd76a');
+  }
+  private leveled = false;
+
+  /** Applies level and gear to the player's ship. */
+  private equip(heal: boolean) {
+    const { gear, level } = this.progress;
+    strengthen(this.me.ship, this.me.setup, level, gear, heal);
+    this.me.damage = damageAt(level) * (1 + (gear.weapon?.bonus ?? 0));
+    this.me.speed = this.me.setup.speed * (1 + (gear.engine?.bonus ?? 0));
+  }
+
+  private count(type: 'kill' | 'collect', mob: { kind: MobKind; camp?: Camp }) {
+    const p = this.progress;
+    p.contracts.forEach((c) => {
+      const def = contractDef(c.id)!;
+      const { goal } = def;
+      if (goal.type !== type || (goal.kind && goal.kind !== mob.kind) || (goal.area && goal.area !== mob.camp?.area)) return;
+      c.have = Math.min(goal.count, c.have + 1);
+    });
+    const done = p.contracts.filter((c) => c.have >= contractDef(c.id)!.goal.count);
+    if (!done.length) return;
+    p.contracts = p.contracts.filter((c) => !done.includes(c));
+    done.forEach((c) => {
+      const def = contractDef(c.id)!;
+      const xp = contractXp(def, p.level);
+      const credits = Math.round(xp * 0.6);
+      p.finished.push(def.id);
+      if (p.finished.length > 20) p.finished.shift();
+      p.credits += credits;
+      this.show('Contract complete', `${def.title}: +${xp} XP, +${credits} credits`, '#7ce7c4', 4);
+      soundManager.playContractDone();
+      this.tell('contract', `${def.title} complete: +${xp} XP, +${credits} credits.`, '#7ce7c4');
+      this.gainXp(xp, this.me.ship.position);
+    });
+    refillContracts(p).forEach((def) => this.tell('contract', `New contract: ${def.title}.`));
+  }
+
+  // ---------------------------------------------------------------- Every step
+
+  update(dt: number, engine: SpaceCombatEngine) {
+    this.time += dt;
+    if (!this.arrived) {
+      this.arrived = true;
+      this.tell('system', 'Welcome to Haven Reach. Nothing attacks inside the ring of the outpost.');
+    }
+    if (this.leveled) {
+      this.leveled = false;
+      engine.emitEffect({ kind: 'levelUp', shipId: this.me.ship.id });
+      soundManager.outOfEarshot = false;
+      soundManager.playLevelUp();
+    }
+    this.chain.left = Math.max(0, this.chain.left - dt);
+    if (this.chain.left === 0) this.chain.count = 0;
+    if (this.banner && this.time > this.banner.until) this.banner = null;
+    if (this.hint && this.time > this.hint.until) this.hint = null;
+
+    // Mines are made for raid bosses, here one clears a pack
+    engine.ordnances.forEach((mine) => {
+      if (this.tuned.has(mine)) return;
+      this.tuned.add(mine);
+      mine.damage = 85;
+      mine.armingTimer = 0.8;
+      mine.hazardRadius = 26;
+    });
+
+    this.slow -= dt;
+    if (this.slow <= 0) {
+      this.slow = 0.25;
+      this.refreshTargets();
+      this.lookAround();
+    }
+    this.pilots.forEach((pilot) => this.updatePilot(dt, engine, pilot));
+    this.mobs.forEach((ship) => this.updateMob(dt, engine, ship));
+    this.updateLoot(dt);
+    this.smallTalk(dt);
+  }
+
+  /** Only mobs nearby can be picked with Tab. */
+  private refreshTargets() {
+    const { ship } = this.me;
+    this.mobs.forEach((m) => (m.is_lockable = !m.isDestroyed && m.mob!.mode !== 'return' && gap(m.position, ship.position) < 105));
+    const target = this.mobById(ship.targetId);
+    if (target && gap(target.position, ship.position) > 150) {
+      ship.targetId = null;
+      this.me.attacking = false;
+    }
+  }
+
+  private lookAround() {
+    const { ship } = this.me;
+    const area = AREAS.find((a) => gap(a, ship.position) < a.radius) ?? null;
+    if (area && area !== this.area && !this.me.safe) {
+      const first = !this.progress.visited.includes(area.id);
+      this.show(area.name, `Levels ${area.levels[0]} to ${area.levels[1]}`, area.color, 3.5);
+      if (first) {
+        this.progress.visited.push(area.id);
+        this.tell('system', `Discovered ${area.name}.`, area.color);
+        this.gainXp(15 * area.levels[0], ship.position);
+      }
+    }
+    this.area = area;
+  }
+
+  private updatePilot(dt: number, engine: SpaceCombatEngine, pilot: Pilot) {
+    const { ship } = pilot;
+    if (ship.isDestroyed) {
+      if (pilot.gone === 0 && pilot === this.me) this.tell('system', 'Your ship was lost. The outpost is towing you back.', '#ff8d7a');
+      pilot.gone += dt;
+      pilot.attacking = false;
+      if (pilot.gone > (pilot.captain ? 9 : T.respawn)) this.revive(pilot);
+      return;
+    }
+
+    const centre = Math.hypot(ship.position.x, ship.position.z);
+    pilot.safe = centre < T.safeRadius;
+    if (centre > T.edge) {
+      ship.position.x *= T.edge / centre;
+      ship.position.z *= T.edge / centre;
+      if (pilot === this.me && !this.banner) this.show('Edge of the Reach', 'Only dust from here on', '#9fb4c8', 2.5);
+    }
+
+    // Out of a fight ships fly faster and repair themselves
+    const wasCalm = pilot.calm;
+    const hunted = this.mobs.some((m) => m.mob!.prey === ship.id && m.mob!.mode === 'fight');
+    pilot.calm = pilot.safe || (!hunted && this.time - pilot.lastHit > T.calmAfter);
+    const top = pilot.speed * (pilot.calm ? T.cruise : 1);
+    const full = ship.targetSpeed > ship.shipClass.maxSpeed * 0.9;
+    ship.shipClass.maxSpeed = top;
+    if (pilot.calm && !wasCalm && full) ship.targetSpeed = top;
+    if (!pilot.calm) ship.targetSpeed = Math.min(ship.targetSpeed, top);
+    if (pilot.calm) {
+      const share = (pilot.safe ? T.safeRepair : T.calmRepair) * dt;
+      ship.hull = Math.min(ship.maxHull, ship.hull + ship.maxHull * share);
+      Object.values(ship.shields).forEach((arc) => (arc.current = Math.min(arc.max, arc.current + arc.max * share * 1.6)));
+    }
+
+    const charge = ship.plasmaCharge;
+    if (charge) charge.chargeTime = Math.min(charge.chargeTime, charge.maxChargeTime);
+
+    if (pilot === this.me) this.assist();
+    if (pilot.captain) this.flyCaptain(dt, engine, pilot);
+    else if (hunted && !this.mobById(ship.targetId) && !this.byId.has(ship.targetId ?? '')) this.nextTarget(pilot);
+    this.fireAtWill(engine, pilot);
+  }
+
+  private revive(pilot: Pilot) {
+    const { ship } = pilot;
+    pilot.gone = 0;
+    pilot.lastHit = -99;
+    ship.isDestroyed = false;
+    ship.targetId = null;
+    ship.weapons.forEach((w) => (w.currentCooldown = 0));
+    ship.abilities.forEach((a) => (a.currentCooldown = 0));
+    if (ship.plasmaCharge) Object.assign(ship.plasmaCharge, { isCharging: false, chargeTime: 0 });
+    if (pilot === this.me) this.equip(true);
+    else strengthen(ship, pilot.setup, pilot.level, {}, true);
+    this.place(ship, roll(-14, 14), roll(8, 20), roll(-0.5, 0.5));
+    if (pilot.captain) Object.assign(pilot.captain, { camp: null, rest: 6, retreat: false });
+  }
+
+  /** Fires every ready gun at the target, or at another mob in the fight that the gun can reach. */
+  private fireAtWill(engine: SpaceCombatEngine, pilot: Pilot) {
+    const { ship } = pilot;
+    const target = this.mobById(ship.targetId);
+    const foes = this.mobs.filter((m) => m.mob!.mode === 'fight' && m.mob!.prey === ship.id && gap(m.position, ship.position) < 90);
+    if (!pilot.attacking && !foes.length) return;
+    ship.weapons.forEach((weapon, i) => {
+      if (weapon.currentCooldown > 0 || weapon.isTorpedo || weapon.isHealHull || weapon.isHealShield) return;
+      const reach = (m: ShipEntity) => gap(m.position, ship.position) <= weapon.range - 1
+        && SpaceCombatEngine.isInFiringArc(ship.position, ship.rotation.y, m.position, weapon.firingArc, weapon);
+      const first = target && (pilot.attacking || foes.includes(target)) && reach(target) ? target : undefined;
+      const mark = first ?? foes.filter(reach).sort((a, b) => a.hull - b.hull)[0];
+      if (mark) engine.fireWeapon(ship, i, mark);
+    });
+  }
+
+  /** After a kill: whoever is still in the fight. */
+  private nextTarget(pilot: Pilot) {
+    const { ship } = pilot;
+    const next = this.mobs
+      .filter((m) => m.mob!.mode === 'fight' && m.mob!.prey === ship.id && gap(m.position, ship.position) < 90)
+      .sort((a, b) => gap(a.position, ship.position) - gap(b.position, ship.position))[0];
+    ship.targetId = next?.id ?? null;
+    pilot.attacking = !!next;
+  }
+
+  // ---------------------------------------------------------------- Mobs
+
+  private updateMob(dt: number, engine: SpaceCombatEngine, ship: ShipEntity) {
+    const mob = ship.mob!;
+    const { def } = mob;
+    mob.age += dt;
+    mob.timer -= dt;
+
+    if (mob.mode === 'dead') {
+      if (mob.timer > 0) return;
+      // Nobody should see one appear on top of them
+      if (this.pilots.some((p) => !p.ship.isDestroyed && gap(p.ship.position, mob.home) < 24)) {
+        mob.timer = 3;
+        return;
+      }
+      setMobLevel(ship);
+      ship.isDestroyed = false;
+      this.place(ship, mob.home.x + roll(-4, 4), mob.home.z + roll(-4, 4), roll(-3, 3));
+      Object.assign(mob, { mode: 'idle', timer: 1, age: 0, hasFled: false, prey: null, stagger: 0, cast: null, goal: { ...mob.home } });
+      engine.emitEffect({ kind: 'warpIn', position: { ...ship.position }, color: def.creature ? '#7df0e0' : '#ffb27a' });
+      return;
+    }
+
+    if (mob.stagger > 0) {
+      mob.stagger -= dt;
+      ship.targetSpeed = 0;
+      ship.targetAngularVelocity = 0;
+      return;
+    }
+
+    if (mob.mode === 'idle') {
+      this.graze(ship, mob);
+      if (def.hostile && def.aggro > 0 && mob.age > 3) {
+        const near = this.pilots.find((p) => {
+          if (p.safe || p.ship.isDestroyed) return false;
+          const over = mob.level - p.level;
+          return gap(p.ship.position, ship.position) < def.aggro * clamp(1 + over * 0.12, 0.35, 1.3);
+        });
+        if (near) this.provoke(ship, near, 1);
+      }
+      return;
+    }
+
+    if (mob.mode === 'return') {
+      this.steer(ship, mob.home, def.speed * 1.8);
+      ship.shipClass.maxSpeed = def.speed * 1.8;
+      ship.hull = Math.min(ship.maxHull, ship.hull + ship.maxHull * 0.3 * dt);
+      if (gap(ship.position, mob.home) < 9) {
+        ship.hull = ship.maxHull;
+        Object.values(ship.shields).forEach((a) => (a.current = a.max));
+        Object.assign(mob, { mode: 'idle', timer: 2, hasFled: false });
+      }
+      return;
+    }
+
+    // In a fight: after the ship that hurt it most
+    const prey = this.pilots
+      .filter((p) => mob.threat.has(p.ship.id) && !p.ship.isDestroyed && !p.safe && gap(p.ship.position, ship.position) < 120)
+      .sort((a, b) => mob.threat.get(b.ship.id)! - mob.threat.get(a.ship.id)!)[0];
+    if (!prey || gap(ship.position, mob.home) > T.leash) {
+      Object.assign(mob, { mode: 'return', prey: null, cast: null });
+      mob.threat.clear();
+      this.pilots.forEach((p) => {
+        if (p.ship.targetId === ship.id) this.nextTarget(p);
+      });
+      return;
+    }
+    mob.prey = prey.ship.id;
+    ship.shipClass.maxSpeed = def.speed;
+    const distance = gap(prey.ship.position, ship.position);
+    const power = 1 + T.mob.damage * (mob.level - 1);
+
+    if (mob.mode === 'flee') {
+      const away = { x: ship.position.x * 2 - prey.ship.position.x, z: ship.position.z * 2 - prey.ship.position.z };
+      ship.shipClass.maxSpeed = def.speed * 1.25;
+      this.steer(ship, away, def.speed * 1.25);
+      if (mob.timer > 0) return;
+      mob.mode = 'fight';
+      const friend = this.mobs
+        .filter((m) => !m.isDestroyed && m.mob!.mode === 'idle' && m.mob!.def.hostile && gap(m.position, ship.position) < 48)
+        .sort((a, b) => gap(a.position, ship.position) - gap(b.position, ship.position))[0];
+      if (friend) {
+        this.provoke(friend, prey, 1);
+        if (prey === this.me) this.say(ship.position, 'Called for help!', 'note', '#ffb04a');
+      }
+      return;
+    }
+
+    if (mob.cast) {
+      ship.targetSpeed = 0;
+      ship.targetAngularVelocity = clamp(wrap(mob.cast.angle - ship.rotation.y) * 4, -2, 2);
+      mob.cast.left -= dt;
+      if (mob.cast.left <= 0) this.strike(engine, ship, mob, power);
+      return;
+    }
+
+    if (def.flees && !mob.hasFled && ship.hull < ship.maxHull * 0.3) {
+      mob.hasFled = true;
+      if (Math.random() < 0.45) {
+        mob.mode = 'flee';
+        mob.timer = 3.2;
+        return;
+      }
+    }
+
+    this.circle(ship, mob, prey.ship.position, distance);
+    this.keepApart(dt, ship, mob);
+    mob.castIn -= dt;
+    mob.attackIn -= dt;
+    // One announced attack at a time against the same ship
+    const taken = def.cast && mob.castIn <= 0 && this.mobs.some((m) => m.mob!.cast && m.mob!.prey === mob.prey);
+    if (taken) mob.castIn = roll(0.5, 1.5);
+    if (def.cast && mob.castIn <= 0 && distance <= def.cast.within) {
+      const { name, shape, length, width, color, time } = def.cast;
+      const angle = Math.atan2(prey.ship.position.x - ship.position.x, prey.ship.position.z - ship.position.z);
+      mob.cast = { name, shape, x: ship.position.x, z: ship.position.z, angle, length, width, color, left: time, total: time, hurt: 0 };
+      mob.castIn = def.cast.cooldown * roll(0.85, 1.2);
+      return;
+    }
+    if (def.attack && mob.attackIn <= 0 && distance <= def.attack.range) {
+      mob.attackIn = def.attack.cooldown * roll(0.85, 1.2);
+      this.shoot(engine, ship, prey.ship, def.attack.damage * power, def.attack.color, def.attack.pulse ?? 1);
+    }
+    if (def.mend && mob.attackIn <= 0) {
+      const friend = this.mobs
+        .filter((m) => m !== ship && !m.isDestroyed && m.mob!.mode === 'fight' && m.hull < m.maxHull && gap(m.position, ship.position) < def.mend!.range)
+        .sort((a, b) => a.hull / a.maxHull - b.hull / b.maxHull)[0];
+      mob.attackIn = friend ? def.mend.cooldown : 0.5;
+      if (friend) {
+        friend.hull = Math.min(friend.maxHull, friend.hull + def.mend.amount * power);
+        engine.beamEffects.push({
+          id: `heal_beam_mob_${++this.serial}`, shooterId: ship.id, targetId: friend.id, sourcePos: { ...ship.position },
+          targetPos: { ...friend.position }, color: '#ffd166', thickness: 1, duration: 0.8, maxDuration: 0.8, style: 'repair',
+        });
+      }
+    }
+  }
+
+  /** Drifts from spot to spot around its place in the camp. */
+  private graze(ship: ShipEntity, mob: MobState) {
+    ship.shipClass.maxSpeed = mob.def.speed;
+    if (gap(ship.position, mob.goal) < 5 || mob.timer < -14) {
+      if (mob.timer > 0) {
+        ship.targetSpeed = mob.def.creature ? 1.2 : 0;
+        ship.targetAngularVelocity = 0;
+        return;
+      }
+      const turn = Math.random() * Math.PI * 2;
+      const r = mob.camp.spread * Math.sqrt(Math.random());
+      mob.goal = { x: mob.camp.x + Math.cos(turn) * r, z: mob.camp.z + Math.sin(turn) * r };
+      mob.timer = roll(3, 8);
+    }
+    this.steer(ship, mob.goal, mob.def.speed * 0.24);
+  }
+
+  /** Keeps its distance from the prey while moving around it. */
+  private circle(ship: ShipEntity, mob: MobState, prey: Spot, distance: number) {
+    const { def } = mob;
+    if (distance > def.distance * 1.35) return this.steer(ship, prey, def.speed);
+    const toPrey = Math.atan2(prey.x - ship.position.x, prey.z - ship.position.z);
+    // 90 degrees off is a circle, more than that moves away
+    const off = clamp(1.57 + (1 - distance / def.distance) * 1.6, 0.9, 2.5) * mob.side;
+    const heading = toPrey + off;
+    this.steer(ship, { x: ship.position.x + Math.sin(heading) * 20, z: ship.position.z + Math.cos(heading) * 20 }, def.speed * 0.62);
+  }
+
+  private steer(ship: ShipEntity, to: Spot, speed: number) {
+    let heading = Math.atan2(to.x - ship.position.x, to.z - ship.position.z);
+    if (speed > 0) heading += this.around(ship, heading, gap(to, ship.position));
+    const off = wrap(heading - ship.rotation.y);
+    const limit = (ship.shipClass.turnRate * Math.PI) / 180;
+    ship.targetAngularVelocity = clamp(off * 3, -limit, limit);
+    // Slow enough to come round to a spot nearby instead of circling it
+    const tight = Math.abs(off) > 0.35 ? Math.max(3, limit * gap(to, ship.position) * 0.5) : speed;
+    ship.targetSpeed = Math.min(tight, speed * (Math.abs(off) > 1.3 ? 0.55 : 1));
+  }
+
+  private keepApart(dt: number, ship: ShipEntity, mob: MobState) {
+    this.mobs.forEach((other) => {
+      if (other === ship || other.isDestroyed || other.mob!.prey !== mob.prey) return;
+      const dx = ship.position.x - other.position.x;
+      const dz = ship.position.z - other.position.z;
+      const distance = Math.hypot(dx, dz) || 0.1;
+      if (distance > 13) return;
+      const push = ((13 - distance) * dt * 0.9) / distance;
+      ship.position.x += dx * push;
+      ship.position.z += dz * push;
+    });
+  }
+
+  /** How far to turn aside for a rock that is in the way. */
+  private around(ship: ShipEntity, heading: number, far: number): number {
+    let aside = 0;
+    let nearest = Math.min(38, far);
+    const own = ShipCollisionHandler.getShipRadius(ship) + 1.5;
+    this.rocks.forEach((rock) => {
+      const dx = rock.position.x - ship.position.x;
+      const dz = rock.position.z - ship.position.z;
+      const ahead = dx * Math.sin(heading) + dz * Math.cos(heading);
+      const side = dx * Math.cos(heading) - dz * Math.sin(heading);
+      const room = rock.radius + own;
+      if (ahead < 0 || ahead - room > nearest || Math.abs(side) > room) return;
+      nearest = ahead - room;
+      // Past its edge, or straight along it when already touching
+      const turn = nearest < 1 && Math.hypot(ahead, side) < room ? 1.65 : Math.atan2(room - Math.abs(side) + 2, Math.max(4, ahead - rock.radius * 0.5));
+      aside = -Math.sign(side || 1) * turn;
+    });
+    return aside;
+  }
+
+  private shoot(engine: SpaceCombatEngine, from: ShipEntity, to: ShipEntity, damage: number, color: string, pulses: number) {
+    for (let i = 0; i < pulses; i++) {
+      engine.projectiles.push({
+        id: `mob_shot_${++this.serial}`, ownerId: from.id, targetId: to.id, weaponType: 'mob_pulse' as never,
+        position: { ...from.position }, velocity: { x: 0, y: 0, z: 0 }, damage: (damage * roll(0.88, 1.12)) / pulses,
+        isTorpedo: false, isPulse: true, launchDelay: i * 0.12, hasLaunched: false, color, lifetime: 1.2,
+      });
+    }
+  }
+
+  /** An announced attack goes off: whoever is still inside the marked ground is hit. */
+  private strike(engine: SpaceCombatEngine, ship: ShipEntity, mob: MobState, power: number) {
+    const cast = mob.cast!;
+    mob.cast = null;
+    const damage = mob.def.cast!.damage * power;
+    const along = { x: Math.sin(cast.angle), z: Math.cos(cast.angle) };
+    engine.emitEffect({
+      kind: 'strike', shape: cast.shape, position: { x: cast.x, y: 0, z: cast.z }, angle: cast.angle, length: cast.length, width: cast.width, color: cast.color,
+    });
+    this.pilots.forEach((p) => {
+      if (p.ship.isDestroyed || p.safe) return;
+      const dx = p.ship.position.x - cast.x;
+      const dz = p.ship.position.z - cast.z;
+      const ahead = dx * along.x + dz * along.z;
+      const aside = Math.abs(dx * along.z - dz * along.x);
+      const inside = cast.shape === 'circle' ? Math.hypot(dx, dz) < cast.length + 1 : ahead > 0 && ahead < cast.length && aside < cast.width / 2 + 1.5;
+      if (inside) {
+        engine.applyDamage(ship, p.ship, damage, 'mob_blast');
+        if (p === this.me) this.say(p.ship.position, `-${Math.round(damage)}`, 'hurt');
+      } else if (p === this.me && Math.hypot(dx, dz) < cast.length + 14) {
+        this.say(p.ship.position, 'Dodged', 'note', '#8fe9ff');
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------- Loot
+
+  private updateLoot(dt: number) {
+    const { ship } = this.me;
+    for (let i = this.loot.length - 1; i >= 0; i--) {
+      const pod = this.loot[i];
+      pod.age += dt;
+      if (pod.age > 90) {
+        this.loot.splice(i, 1);
+        continue;
+      }
+      if (ship.isDestroyed || pod.age < 0.7) continue;
+      const distance = gap(pod, ship.position);
+      if (distance < T.lootReach) pod.pulled = true;
+      if (!pod.pulled) continue;
+      const step = Math.min(distance, (18 + 26 * pod.age) * dt);
+      pod.x += ((ship.position.x - pod.x) / (distance || 1)) * step;
+      pod.z += ((ship.position.z - pod.z) / (distance || 1)) * step;
+      if (distance < 5) {
+        this.loot.splice(i, 1);
+        this.collect(pod);
+      }
+    }
+  }
+
+  private collect(pod: LootPod) {
+    const p = this.progress;
+    const parts = [`${pod.credits} credits`];
+    soundManager.outOfEarshot = false;
+    soundManager.playPickup();
+    p.credits += pod.credits;
+    if (pod.material) {
+      p.materials[pod.material] = (p.materials[pod.material] ?? 0) + 1;
+      parts.push(MOBS[pod.material].drop);
+      this.count('collect', { kind: pod.material });
+    }
+    this.tell('loot', parts.join(', '));
+    this.say({ ...this.me.ship.position, y: 4 }, pod.material ? MOBS[pod.material].drop : `+${pod.credits} credits`, 'loot');
+    if (pod.gear) this.tryOn(pod.gear);
+    this.revision++;
+  }
+
+  private tryOn(piece: GearPiece) {
+    const p = this.progress;
+    const { name, stat } = GEAR[piece.slot];
+    const { name: rarity, color } = RARITY[piece.rarity];
+    const label = `${rarity} ${name} (+${Math.round(piece.bonus * 100)}% ${stat})`;
+    if ((p.gear[piece.slot]?.bonus ?? 0) >= piece.bonus) {
+      const price = Math.round(piece.bonus * 300);
+      p.credits += price;
+      this.tell('loot', `${label} sold for ${price} credits, yours is better.`, color);
+      return;
+    }
+    p.gear[piece.slot] = piece;
+    this.equip(false);
+    this.show(`${rarity} ${name}`, `Fitted: +${Math.round(piece.bonus * 100)}% ${stat}`, color, 3.5);
+    this.tell('loot', `${label} fitted.`, color);
+  }
+
+  // ---------------------------------------------------------------- Captains
+
+  private flyCaptain(dt: number, engine: SpaceCombatEngine, pilot: Pilot) {
+    const { ship, setup } = pilot;
+    const mind = pilot.captain!;
+    const foes = this.mobs.filter((m) => m.mob!.mode === 'fight' && m.mob!.prey === ship.id);
+    const share = this.health(ship) / (ship.maxHull + 4 * ship.shields.front.max);
+
+    // The healer looks after everyone in reach, the player first
+    if (setup.classId === 'sanctuary_support') {
+      const patient = [this.me, pilot, ...this.pilots].find((p) =>
+        !p.ship.isDestroyed && gap(p.ship.position, ship.position) < setup.ranges && this.health(p.ship) < 0.7 * (p.ship.maxHull + 4 * p.ship.shields.front.max));
+      if (patient) this.mend(engine, pilot, patient.ship);
+    }
+
+    if (share < 0.32) mind.retreat = true;
+    if (share > 0.9) mind.retreat = false;
+    if (mind.retreat) {
+      const out = Math.hypot(ship.position.x, ship.position.z) || 1;
+      const home = out < T.safeRadius * 0.7 ? { x: ship.position.x + 10, z: ship.position.z } : { x: 0, z: 0 };
+      this.steer(ship, home, ship.shipClass.maxSpeed * (out < T.safeRadius * 0.7 ? 0.1 : 1));
+      return;
+    }
+
+    const living = (camp: Camp) => this.mobs.filter((m) => m.mob!.camp === camp && !m.isDestroyed && m.mob!.mode !== 'return');
+    if (!foes.length && (!mind.camp || !living(mind.camp).length)) {
+      mind.rest -= dt;
+      ship.targetSpeed = Math.min(ship.targetSpeed, 3);
+      ship.targetAngularVelocity = 0.1 * mind.side;
+      if (mind.rest > 0) return;
+      // Leaves the player's camp to the player
+      const free = mind.camps
+        .map((id) => CAMPS.find((c) => c.id === id)!)
+        .filter((c) => c !== mind.camp && living(c).length > 0 && gap(c, this.me.ship.position) > 70);
+      if (!free.length) return;
+      mind.camp = pick(free);
+      mind.rest = roll(4, 9);
+      return;
+    }
+
+    const wanted = foes.length ? foes : living(mind.camp!);
+    let target = this.mobById(ship.targetId);
+    if (!target || !wanted.includes(target)) {
+      target = [...wanted].sort((a, b) => gap(a.position, ship.position) - gap(b.position, ship.position))[0];
+      ship.targetId = target?.id ?? null;
+    }
+    if (!target) return;
+    const distance = gap(target.position, ship.position);
+    pilot.attacking = distance < setup.ranges;
+
+    const danger = this.mobs.map((m) => m.mob!.cast).find((c) => c && this.inDanger(c, ship.position));
+    if (danger) {
+      const side = Math.sign((ship.position.x - danger.x) * Math.cos(danger.angle) - (ship.position.z - danger.z) * Math.sin(danger.angle)) || 1;
+      const out = danger.shape === 'lane'
+        ? danger.angle + (side * Math.PI) / 2
+        : Math.atan2(ship.position.x - danger.x, ship.position.z - danger.z);
+      this.steer(ship, { x: ship.position.x + Math.sin(out) * 20, z: ship.position.z + Math.cos(out) * 20 }, ship.shipClass.maxSpeed);
+      return;
+    }
+
+    if (distance > 34) {
+      this.steer(ship, target.position, ship.shipClass.maxSpeed * (distance < 70 && !pilot.calm ? 1 : distance < 70 ? 0.6 : 1));
+    } else if (setup.classId === 'vector_dragoon' && !ship.weapons.find((w) => w.isTorpedo)?.currentCooldown) {
+      this.steer(ship, target.position, 7);
+    } else {
+      const heading = Math.atan2(target.position.x - ship.position.x, target.position.z - ship.position.z) + (distance < 18 ? 1.9 : 1.35) * mind.side;
+      this.steer(ship, { x: ship.position.x + Math.sin(heading) * 20, z: ship.position.z + Math.cos(heading) * 20 }, pilot.speed * 0.6);
+    }
+
+    if (setup.classId === 'vector_dragoon') {
+      const charge = ship.plasmaCharge!;
+      const ready = !ship.weapons.find((w) => w.isTorpedo)?.currentCooldown;
+      if (!charge.isCharging && ready && distance < 46) engine.startPlasmaCharge(ship);
+      const ahead = SpaceCombatEngine.isInFiringArc(ship.position, ship.rotation.y, target.position, 'forward_45');
+      if (charge.isCharging && charge.chargeTime > 1.2 && ahead && distance < 46) engine.releasePlasmaCharge(ship, target);
+    }
+    const close = foes.filter((m) => gap(m.position, ship.position) < 24).length;
+    if (setup.classId === 'vanguard_brawler' && close >= 2) this.useSpecial(engine, pilot);
+    if (setup.classId === 'sanctuary_support' && share < 0.5) this.useSpecial(engine, pilot);
+  }
+
+  inDanger(cast: NonNullable<MobState['cast']>, at: Spot): boolean {
+    const dx = at.x - cast.x;
+    const dz = at.z - cast.z;
+    if (cast.shape === 'circle') return Math.hypot(dx, dz) < cast.length + 4;
+    const ahead = dx * Math.sin(cast.angle) + dz * Math.cos(cast.angle);
+    const aside = Math.abs(dx * Math.cos(cast.angle) - dz * Math.sin(cast.angle));
+    return ahead > -4 && ahead < cast.length + 4 && aside < cast.width / 2 + 4;
+  }
+
+  private smallTalk(dt: number) {
+    this.talkIn -= dt;
+    if (this.talkIn > 0) return;
+    this.talkIn = roll(45, 100);
+    const who = pick(this.pilots.filter((p) => p.captain && !p.ship.isDestroyed));
+    if (who) this.tell('chat', pick(SMALL_TALK), undefined, who.ship.name);
+  }
+
+  // ---------------------------------------------------------------- Bits and pieces
+
+  mobById(id: string | null | undefined): ShipEntity | undefined {
+    return id ? this.mobs.find((m) => m.id === id && !m.isDestroyed) : undefined;
+  }
+
+  pilotById(id: string | null | undefined): Pilot | undefined {
+    return id ? this.byId.get(id) : undefined;
+  }
+
+  private meet(kind: MobKind) {
+    if (this.progress.met.includes(kind)) return;
+    this.progress.met.push(kind);
+    this.hint = { title: MOBS[kind].name, text: MOBS[kind].tip, until: this.time + 9 };
+    this.revision++;
+  }
+
+  private addPilot(ship: ShipEntity, setup: ZoneShip, level: number): Pilot {
+    const pilot: Pilot = {
+      ship, setup, level, damage: damageAt(level), speed: setup.speed, attacking: false, lastHit: -99, calm: true, safe: false, gone: 0,
+    };
+    this.pilots.push(pilot);
+    this.byId.set(ship.id, pilot);
+    if (ship.isPlayer) {
+      const { gear } = this.progress;
+      strengthen(ship, setup, level, gear, true);
+      pilot.damage *= 1 + (gear.weapon?.bonus ?? 0);
+      pilot.speed *= 1 + (gear.engine?.bonus ?? 0);
+    } else {
+      strengthen(ship, setup, level, {}, true);
+    }
+    return pilot;
+  }
+
+  private place(ship: ShipEntity, x: number, z: number, heading: number) {
+    ship.position = { x, y: 0, z };
+    ship.rotation = { x: 0, y: heading, z: 0 };
+    ship.speed = 0;
+    ship.targetSpeed = 0;
+    ship.targetAngularVelocity = 0;
+    ShipFlightController.initFlightState(ship);
+  }
+
+  private say(at: { x: number; y?: number; z: number }, text: string, kind: FloatKind, color?: string) {
+    this.floats.push({ x: at.x, y: at.y ?? 0, z: at.z, text, kind, color });
+    if (this.floats.length > 60) this.floats.shift();
+  }
+
+  private tell(kind: ChatLine['kind'], text: string, color?: string, who?: string) {
+    this.chat.push({ id: ++this.serial, kind, text, color, who });
+    if (this.chat.length > 40) this.chat.shift();
+  }
+
+  private show(title: string, detail: string, color: string, seconds: number) {
+    this.banner = { id: ++this.serial, title, detail, color, until: this.time + seconds };
+  }
+}
+
+/** Rocks to hide behind. Always the same ones, clear of the camps and the outpost. */
+function layoutRocks(): Asteroid[] {
+  let seed = 71;
+  const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const rocks: Asteroid[] = [];
+  for (let tries = 0; tries < 900 && rocks.length < 62; tries++) {
+    const area = AREAS[Math.floor(random() * AREAS.length)];
+    const turn = random() * Math.PI * 2;
+    const r = area.radius * 1.15 * Math.sqrt(random());
+    const spot = { x: area.x + Math.cos(turn) * r, z: area.z + Math.sin(turn) * r };
+    const radius = 3 + 6 * random() ** 2;
+    const free = Math.hypot(spot.x, spot.z) > T.safeRadius + 20
+      && CAMPS.every((c) => gap(c, spot) > c.spread + radius + 5)
+      && rocks.every((other) => gap(other.position, spot) > other.radius + radius + 28);
+    // Practically indestructible: a hunting ground should not wear out
+    if (free) rocks.push(Object.assign(new AsteroidObject(`rock_${rocks.length}`, { x: spot.x, y: 0, z: spot.z }, radius, 1e9), { smooth: true }));
+  }
+  return rocks;
+}

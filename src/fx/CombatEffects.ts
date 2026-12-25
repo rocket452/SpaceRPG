@@ -32,8 +32,10 @@ const ENGINES: Partial<Record<ModelType, Engines>> = {
   dreadnought: { nozzles: [[3.15, -0.1, -3.4], [-3.15, -0.1, -3.4], [0, 0.02, -4.5]], width: 0.62 },
   support: { nozzles: [[2.15, 0.5, -4.3], [-2.15, 0.5, -4.3]], width: 0.52 },
   micro_recon: { nozzles: [[0, 0, -1.2]], width: 0.3 },
+  mob_skiff: { nozzles: [[0.02, 0.05, -1.9], [-0.8, 0, -1.55]], width: 0.34 },
+  mob_hauler: { nozzles: [[0.75, 0, -3.6], [-0.75, 0, -3.6]], width: 0.5 },
 };
-const NO_ENGINES: ModelType[] = ['station', 'shield_generator', 'boss_leviathan'];
+const NO_ENGINES: ModelType[] = ['station', 'shield_generator', 'boss_leviathan', 'mob_ray', 'mob_mender', 'mob_jelly'];
 
 /** Seconds that the boss breaks up before it blows apart. */
 const BOSS_BREAKUP = 2.4;
@@ -256,6 +258,83 @@ export class CombatEffects {
         this.flash(event.position, 10, REPAIR, 0.8, 0.5);
         this.illuminate(event.position, REPAIR, 400, 3);
         break;
+      case 'bloom':
+        this.bloom(event.position, colourOf(event.color), event.size);
+        break;
+      case 'strike':
+        this.strike(event, engine.player.position);
+        break;
+      case 'warpIn': {
+        const colour = colourOf(event.color);
+        this.particles.ring(event.position, 0, 1, 0, colour, 6, 0.5, 0.5, 0.6, 0.9);
+        this.flash(event.position, 6, colour, 0.8, 0.45);
+        this.gather(event.position, 7, colour, 16, 0.1);
+        break;
+      }
+      case 'levelUp':
+        this.levelUp(ships.find((s) => s.id === event.shipId));
+        break;
+    }
+  }
+
+  /** Something soft comes apart: light and drifting motes, no wreckage. */
+  private bloom(at: Vec3Like, colour: THREE.Color, size: number) {
+    this.flash(at, size * 1.9, colour, 1.1, 0.35);
+    this.particles.ring(at, between(-0.3, 0.3), 1, between(-0.3, 0.3), colour, size * 0.3, size * 2.4, size * 0.2, 0.7, 0.8);
+    this.spray(at, null, colour, Math.round(12 + size * 3), size * 4, 0.1, 0.7);
+    for (let i = 0; i < 16 + size * 4; i++) {
+      const turn = Math.random() * Math.PI * 2;
+      const v = size * between(0.3, 1.5);
+      this.particles.speck('ember', at, Math.cos(turn) * v, between(-0.5, 1.2) * v * 0.6, Math.sin(turn) * v, colour, between(0.25, 0.65), between(0.9, 2.2), 1.2);
+    }
+  }
+
+  /** An announced attack lands on the ground that was marked for it. */
+  private strike(event: Extract<EffectEvent, { kind: 'strike' }>, viewer: Vec3Like) {
+    const colour = colourOf(event.color);
+    const { x, z } = event.position;
+    if (event.shape === 'circle') {
+      const at = { x, y: 0, z };
+      this.flash(at, event.length * 0.9, colour, 1.3, 0.3);
+      this.particles.ring(at, 0, 1, 0, colour, 2, event.length, event.length * 0.14, 0.5, 1.2);
+      this.particles.ring(at, 0, 1, 0, EMBER, 1, event.length * 0.95, event.length * 0.07, 0.7, 0.8, false, 0.07);
+      this.spray(at, null, colour, 46, event.length * 2.4, 0.13, 0.55);
+      this.illuminate(at, colour, 900, 4);
+      this.addShake(0.35, at, viewer);
+      return;
+    }
+    const steps = Math.round(event.length / 7);
+    for (let i = 0; i < steps; i++) {
+      const far = ((i + 0.6) / steps) * event.length;
+      const aside = between(-0.32, 0.32) * event.width;
+      const at = {
+        x: x + Math.sin(event.angle) * far + Math.cos(event.angle) * aside, y: between(-0.5, 0.8),
+        z: z + Math.cos(event.angle) * far - Math.sin(event.angle) * aside,
+      };
+      const size = between(2.2, 3.6);
+      this.flash(at, size * 2.6, colour, 1.3, 0.2 + i * 0.03);
+      for (let n = 0; n < 4; n++) {
+        this.particles.fire(at, between(-4, 4), between(0, 5), between(-4, 4), FIRE, size * between(0.4, 0.8), between(0.6, 1.3), 0.6, i * 0.035 + n * 0.03);
+      }
+      this.spray(at, { x: Math.sin(event.angle), y: 0.5, z: Math.cos(event.angle) }, EMBER, 9, 24, 0.12, 0.6);
+    }
+    const middle = { x: x + (Math.sin(event.angle) * event.length) / 2, y: 0, z: z + (Math.cos(event.angle) * event.length) / 2 };
+    this.illuminate(middle, FIRE, 1100, 4);
+    this.addShake(0.45, middle, viewer);
+  }
+
+  private levelUp(ship?: ShipEntity) {
+    if (!ship) return;
+    const at = ship.position;
+    const gold = colourOf('#ffd76a');
+    this.flash(at, 13, gold, 1.2, 0.7);
+    this.illuminate(at, gold, 900, 2.2);
+    for (let i = 0; i < 3; i++) this.particles.ring(at, 0, 1, 0, gold, 1.5, 16 + i * 7, 1.6 - i * 0.3, 1.1, 1.1 - i * 0.2, false, i * 0.16);
+    for (let i = 0; i < 60; i++) {
+      const turn = (i / 60) * Math.PI * 2 * 3;
+      const r = 4 + (i % 7) * 0.45;
+      this.particles.speck('ember', { x: at.x + Math.cos(turn) * r, y: at.y - 1, z: at.z + Math.sin(turn) * r },
+        -Math.sin(turn) * 5, between(5, 12), Math.cos(turn) * 5, gold, between(0.2, 0.5), between(1, 1.9), 0.8, 1, (i / 60) * 0.5);
     }
   }
 
@@ -656,7 +735,7 @@ export class CombatEffects {
     ships.forEach((ship) => {
       const model = models.get(ship.id);
       const type = ship.shipClass.modelType;
-      if (ship.isDestroyed || !model || NO_ENGINES.includes(type)) return;
+      if (ship.isDestroyed || !model?.visible || NO_ENGINES.includes(type)) return;
       model.updateMatrixWorld();
 
       const wanted = Math.min(1.25, Math.abs(ship.speed) / (ship.shipClass.maxSpeed || 1));
@@ -675,7 +754,7 @@ export class CombatEffects {
         this.ribbons.add('flame', from, to, engines.width * (0.75 + 0.35 * Math.min(throttle, 1.4)), colour, 0.35 + 0.85 * Math.min(throttle, 1.4), seed + n * 0.3);
         this.glows.add('soft', from, engines.width * (1.6 + 1.6 * throttle), colour, 0.25 + 0.35 * throttle, 0, seed);
         const outer = engines.nozzles.length < 3 || n < 2;
-        if (outer && throttle > 0.06) this.trails.feed(`${ship.id}:${n}`, this.spot.set(x, y, z - engines.width).applyMatrix4(model.matrixWorld), colour, engines.width * 0.8, Math.min(0.75, throttle * 0.7), dt);
+        if (outer && throttle > 0.06 && !ship.mob) this.trails.feed(`${ship.id}:${n}`, this.spot.set(x, y, z - engines.width).applyMatrix4(model.matrixWorld), colour, engines.width * 0.8, Math.min(0.75, throttle * 0.7), dt);
       });
     });
   }
@@ -701,7 +780,7 @@ export class CombatEffects {
         }
         this.glows.add('soft', { x: ship.position.x, y: ship.position.y + 1.5, z: ship.position.z }, size * 1.7, FIRE, 0.4 + 0.12 * Math.sin(this.time.value * 21));
         this.illuminate({ x: ship.position.x, y: ship.position.y + 2, z: ship.position.z }, FIRE, 90, 10);
-      } else if (share < 0.35 && !ship.isMinion) {
+      } else if (share < 0.35 && (ship.mob ? !ship.mob.def.creature && models.get(ship.id)!.visible : !ship.isMinion)) {
         // Badly damaged: smoke, small fires and short circuits
         const bad = 1 - share / 0.35;
         for (let i = this.due(3 + 7 * bad, dt); i > 0; i--) {

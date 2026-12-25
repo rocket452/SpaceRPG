@@ -73,6 +73,11 @@ export class ShipCollisionHandler {
       case 'interceptor': return 4.5;
       case 'micro_recon':
       case 'infrared_furtive': return 3.5;
+      case 'mob_skiff':
+      case 'mob_mender': return 2.6;
+      case 'mob_ray': return 3.2;
+      case 'mob_jelly': return 3.6;
+      case 'mob_hauler': return 5.0;
       default: return 6.0;
     }
   }
@@ -486,13 +491,13 @@ export class ShipCollisionHandler {
       const tangentZ = V.z - vNormal * nz;
 
       // Surface friction reduction (e.g. 0.35 friction loss = 0.65 retention factor)
-      const frictionRetention = Math.max(0, 1.0 - COLLISION_TUNING.SURFACE_FRICTION_MULTIPLIER);
+      const frictionRetention = asteroid.smooth ? 1 : Math.max(0, 1.0 - COLLISION_TUNING.SURFACE_FRICTION_MULTIPLIER);
       
       flight.linearVelocity.x = tangentX * frictionRetention;
       flight.linearVelocity.z = tangentZ * frictionRetention;
 
       // Update scalar ship speed from sliding linear velocity
-      ship.speed = Math.hypot(flight.linearVelocity.x, flight.linearVelocity.z);
+      if (!asteroid.smooth) ship.speed = Math.hypot(flight.linearVelocity.x, flight.linearVelocity.z);
     }
 
     // 3. Apply kinetic impact damage using asteroid mass
@@ -555,6 +560,15 @@ export class ShipCollisionHandler {
     // Contact normal vector from ship A to ship B
     const nx = dx / dist;
     const nz = dz / dist;
+
+    // Ordinary mobs of the hunting zone never block the way: they are nudged aside, without damage
+    if (shipA.mob || shipB.mob) {
+      const [mob, sign] = shipB.mob ? [shipB, 1] : [shipA, -1];
+      const push = (minDist - dist) * Math.min(1, 5 * delta) * sign;
+      mob.position.x += nx * push;
+      mob.position.z += nz * push;
+      return false;
+    }
 
     // 1. Mass-proportional positional separation to eliminate physical overlap
     const flightA = ShipFlightController.getFlightState(shipA);

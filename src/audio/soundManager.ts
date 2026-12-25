@@ -2,9 +2,11 @@
 class SoundManager {
   private ctx: AudioContext | null = null;
   private isMuted: boolean = false;
+  /** Set while something happens too far away to be heard. */
+  public outOfEarshot = false;
 
   private getContext(): AudioContext | null {
-    if (this.isMuted) return null;
+    if (this.isMuted || this.outOfEarshot) return null;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
@@ -189,6 +191,37 @@ class SoundManager {
       osc.start(ctx.currentTime + idx * 0.05);
       osc.stop(ctx.currentTime + idx * 0.05 + 0.3);
     });
+  }
+
+  /** Short run of notes: [frequency, start in seconds]. */
+  private playNotes(notes: [number, number][], volume: number, length: number) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    notes.forEach(([frequency, at]) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime + at);
+      gain.gain.exponentialRampToValueAtTime(volume, ctx.currentTime + at + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + length);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + at);
+      osc.stop(ctx.currentTime + at + length);
+    });
+  }
+
+  public playPickup() {
+    this.playNotes([[880, 0], [1318.5, 0.06]], 0.05, 0.16);
+  }
+
+  public playContractDone() {
+    this.playNotes([[587.3, 0], [880, 0.11], [1174.7, 0.22]], 0.07, 0.4);
+  }
+
+  public playLevelUp() {
+    this.playNotes([[392, 0], [523.3, 0.1], [659.3, 0.2], [784, 0.3], [1046.5, 0.42]], 0.09, 0.7);
   }
 
   // Power preset sound

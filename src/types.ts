@@ -1,3 +1,5 @@
+import type { MobState } from './game/zone/zoneShips';
+
 import { MinionHealth } from './game/MinionHealth';
 
 export type ShieldArcKey = 'front' | 'starboard' | 'back' | 'port';
@@ -98,7 +100,12 @@ export type ModelType =
   | 'station'
   | 'support'
   | 'boss_leviathan'
-  | 'shield_generator';
+  | 'shield_generator'
+  | 'mob_ray'
+  | 'mob_skiff'
+  | 'mob_hauler'
+  | 'mob_mender'
+  | 'mob_jelly';
 
 export type CarrierDesignId =
   | 'transtellar'
@@ -211,6 +218,9 @@ export interface ShipEntity {
 
   // MMO Boss Raid Role
   raidRole?: 'tank' | 'dps' | 'support' | 'boss' | 'generator';
+
+  /** Set on the common mobs of the hunting zone. */
+  mob?: MobState;
 }
 
 export interface DroneStatus {
@@ -276,6 +286,8 @@ export interface Asteroid {
   health?: number;
   maxHealth?: number;
   mass?: number;
+  /** Ships glide along it and keep their throttle instead of scraping to a halt. */
+  smooth?: boolean;
 }
 
 export interface Projectile {
@@ -335,7 +347,11 @@ export type EffectEvent =
   | { kind: 'explosion'; position: EffectPosition; size: number; shipId?: string; rock?: boolean }
   | { kind: 'mine'; position: EffectPosition; radius: number }
   | { kind: 'burst'; shipId: string }
-  | { kind: 'healWave'; position: EffectPosition; radius: number };
+  | { kind: 'healWave'; position: EffectPosition; radius: number }
+  | { kind: 'bloom'; position: EffectPosition; color: string; size: number }
+  | { kind: 'strike'; shape: 'lane' | 'circle'; position: EffectPosition; angle: number; length: number; width: number; color: string }
+  | { kind: 'warpIn'; position: EffectPosition; color: string }
+  | { kind: 'levelUp'; shipId: string };
 
 export interface CombatLogEntry {
   id: string;
@@ -356,4 +372,5 @@ export interface Mission {
   hasStation?: boolean;
   isSiegeMode?: boolean;
   isBossRaidMode?: boolean;
+  isHuntingZone?: boolean;
 }

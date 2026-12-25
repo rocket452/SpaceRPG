@@ -19,6 +19,7 @@ export class AsteroidObject implements Asteroid {
   public maxHealth: number;
   public mass: number;
   public isDestroyed: boolean = false;
+  public smooth?: boolean;
 
   private collisionListeners: AsteroidCollisionCallback[] = [];
 

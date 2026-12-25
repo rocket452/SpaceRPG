@@ -5,6 +5,9 @@ import { Faction, FiringArc, ModelType, Weapon } from '../types';
 import { getWeaponColorTheme } from '../utils/weaponUtils';
 import { buildMeridian, buildSolace, buildWisp } from './auroraFleet';
 import { createLane, createSector } from '../fx/zones';
+import { buildHauler, buildJelly, buildMender, buildRay, buildSkiff } from './zone/view/mobModels';
+
+const MOB_MODELS = { mob_ray: buildRay, mob_skiff: buildSkiff, mob_hauler: buildHauler, mob_mender: buildMender, mob_jelly: buildJelly };
 
 export class ShipModelBuilder {
   private static loadedModelCache = new Map<string, THREE.Object3D>();
@@ -243,6 +246,16 @@ export class ShipModelBuilder {
     const materials = this.createVoxelPalette(faction, modelType);
 
     switch (modelType) {
+      case 'mob_ray':
+      case 'mob_skiff':
+      case 'mob_hauler':
+      case 'mob_mender':
+      case 'mob_jelly': {
+        const model = MOB_MODELS[modelType]();
+        group.userData.sway = model.userData.sway;
+        group.add(model);
+        return group;
+      }
       case 'dreadnought':
         group.add(buildMeridian());
         break;
@@ -1343,6 +1356,11 @@ export class ShipModelBuilder {
    */
   public static getShieldRadius(modelType?: ModelType): number {
     switch (modelType) {
+      case 'mob_ray': return 3.8;
+      case 'mob_skiff': return 2.9;
+      case 'mob_hauler': return 5.4;
+      case 'mob_mender': return 3.4;
+      case 'mob_jelly': return 4.0;
       case 'boss_leviathan':
         return 21.0;
       case 'shield_generator':
@@ -1380,6 +1398,11 @@ export class ShipModelBuilder {
    */
   public static getHullRadius(modelType?: ModelType): number {
     switch (modelType) {
+      case 'mob_ray': return 2.8;
+      case 'mob_skiff': return 2.2;
+      case 'mob_hauler': return 4.0;
+      case 'mob_mender': return 2.0;
+      case 'mob_jelly': return 3.0;
       case 'boss_leviathan':
         return 15.0;
       case 'shield_generator':

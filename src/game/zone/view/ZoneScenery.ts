@@ -1,0 +1,146 @@
+import * as THREE from 'three';
+import type { Asteroid } from '../../../types';
+import { createSector, lightZone } from '../../../fx/zones';
+import { AREAS, AreaId, CAMPS, ZONE_TUNING } from '../zoneData';
+import { buildFoundry, buildOutpost, buildWreck, crystalGeometry, rockGeometry } from './mobModels';
+
+interface Placed {
+  x: number;
+  y: number;
+  z: number;
+  size: number;
+  area: AreaId | null;
+}
+
+const ROCK: Record<AreaId, string[]> = {
+  shoals: ['#5d7f88', '#48707b', '#7b9a9c'],
+  yard: ['#8a7a63', '#6e604f', '#a08d70'],
+  ember: ['#6b4c74', '#57406a', '#84597a'],
+  works: ['#4b444d', '#3a353f', '#5f5358'],
+};
+const PLAIN = ['#56697a', '#46586a', '#6b7c8a'];
+const CRYSTAL: Partial<Record<AreaId, string[]>> = {
+  shoals: ['#48f0d8', '#2ec4e0', '#9affea'],
+  ember: ['#ff6fc4', '#ffa04d', '#c76bff'],
+  works: ['#ff7a30', '#ffb24a', '#ff5a2a'],
+};
+
+/** Everything that stands still: outpost, rocks, crystals, wrecks and foundries. */
+export class ZoneScenery {
+  readonly group = new THREE.Group();
+  private readonly ring: THREE.Mesh;
+  private readonly outpost: THREE.Group;
+
+  constructor(solid: Asteroid[]) {
+    let seed = 1234;
+    const random = () => ((seed = (seed * 48271) % 2147483647) - 1) / 2147483646;
+    const pick = <T,>(list: T[]) => list[Math.floor(random() * list.length)];
+    const areaAt = (x: number, z: number) => AREAS.find((a) => Math.hypot(a.x - x, a.z - z) < a.radius * 1.2)?.id ?? null;
+    const somewhere = (from: number, to: number, spread = 1.2) => {
+      if (random() < 0.2) {
+        const turn = random() * Math.PI * 2;
+        const r = ZONE_TUNING.safeRadius + 24 + random() * 420;
+        return { x: Math.cos(turn) * r, z: Math.sin(turn) * r, y: from + random() * (to - from) };
+      }
+      const area = pick(AREAS);
+      const turn = random() * Math.PI * 2;
+      const r = area.radius * spread * Math.sqrt(random());
+      return { x: area.x + Math.cos(turn) * r, z: area.z + Math.sin(turn) * r, y: from + random() * (to - from) };
+    };
+
+    this.outpost = buildOutpost();
+    this.group.add(this.outpost);
+    this.ring = createSector(ZONE_TUNING.safeRadius - 1.5, ZONE_TUNING.safeRadius, 0, Math.PI * 2, 0x5fe3ff);
+    this.ring.rotation.x = -Math.PI / 2;
+    this.ring.position.y = -0.6;
+    this.group.add(this.ring);
+
+    // Rocks in the flight plane are solid, the others are only there for depth
+    const rocks: Placed[] = solid.map((a) => ({ ...a.position, size: a.radius * 1.12, area: areaAt(a.position.x, a.position.z) }));
+    for (let i = 0; i < 520; i++) {
+      const at = somewhere(-58, -13);
+      const size = 1.2 + 9 * random() ** 3 + (-at.y - 13) * 0.1;
+      if (at.y + size < -5 && Math.hypot(at.x, at.z) > 66) rocks.push({ ...at, size, area: areaAt(at.x, at.z) });
+    }
+    // A ring of big ones marks the edge
+    for (let i = 0; i < 110; i++) {
+      const turn = (i / 110) * Math.PI * 2 + random() * 0.05;
+      const r = ZONE_TUNING.edge + 16 + random() * 70;
+      rocks.push({ x: Math.cos(turn) * r, y: -26 + random() * 44, z: Math.sin(turn) * r, size: 9 + random() * 17, area: null });
+    }
+    const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
+    [1, 2, 3].forEach((shape) => {
+      const own = rocks.filter((_, i) => i % 3 === shape - 1);
+      this.group.add(copies(rockGeometry(shape), white, own, (p) => pick(p.area ? ROCK[p.area] : PLAIN), random, 1));
+    });
+
+    const crystals: Placed[] = [];
+    for (let i = 0; i < 900 && crystals.length < 230; i++) {
+      const at = somewhere(-36, -10, 1);
+      const area = areaAt(at.x, at.z);
+      const size = 2.5 + 8 * random() ** 2;
+      if (area && CRYSTAL[area] && at.y + size * 0.9 < -6) crystals.push({ ...at, size, area });
+    }
+    const shine = new THREE.MeshBasicMaterial({ vertexColors: true });
+    this.group.add(copies(crystalGeometry(), shine, crystals, (p) => pick(CRYSTAL[p.area!]!), random, 0.25));
+
+    // Landmarks
+    const stand = (model: THREE.Group, x: number, y: number, z: number, turn: number, tilt: number, size: number) => {
+      model.position.set(x, y, z);
+      model.rotation.set(tilt, turn, tilt * 0.7);
+      model.scale.setScalar(size);
+      // Nothing that ships fly through may reach their height
+      model.position.y -= Math.max(0, new THREE.Box3().setFromObject(model).max.y + 6);
+      model.traverse((child) => { child.matrixAutoUpdate = false; child.updateMatrix(); });
+      this.group.add(model);
+    };
+    const inArea = (id: AreaId) => AREAS.find((a) => a.id === id)!;
+    const yard = inArea('yard');
+    for (let i = 0; i < 11; i++) {
+      const turn = i * 2.4;
+      const r = yard.radius * (0.25 + 0.75 * ((i * 0.37) % 1));
+      stand(buildWreck(i % 3), yard.x + Math.cos(turn) * r, -15 - ((i * 7) % 16), yard.z + Math.sin(turn) * r, i * 1.7, 0.25 * Math.sin(i * 3), 1.3 + (i % 4) * 0.4);
+    }
+    const works = inArea('works');
+    for (let i = 0; i < 9; i++) {
+      const turn = i * 2.4 + 0.6;
+      const r = works.radius * (0.2 + 0.8 * ((i * 0.41) % 1));
+      stand(buildFoundry(), works.x + Math.cos(turn) * r, -9 - ((i * 5) % 14), works.z + Math.sin(turn) * r, i, 0, 1.1 + (i % 3) * 0.45);
+    }
+    const shoals = inArea('shoals');
+    [0, 1].forEach((i) => stand(buildWreck(0), shoals.x - 60 + i * 130, -24, shoals.z + 40 - i * 90, i * 2 + 0.6, 0.3, 1.6));
+
+    // A small light over every camp helps finding it
+    const buoys = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), new THREE.MeshBasicMaterial({ color: 0xffffff }), CAMPS.length);
+    const place = new THREE.Matrix4();
+    CAMPS.forEach((camp, i) => {
+      place.makeScale(0.7, 2.2, 0.7).setPosition(camp.x, -12, camp.z);
+      buoys.setMatrixAt(i, place);
+      buoys.setColorAt(i, new THREE.Color(AREAS.find((a) => a.id === camp.area)!.color));
+    });
+    this.group.add(buoys);
+  }
+
+  update(time: number, inside: boolean) {
+    this.outpost.rotation.y = time * 0.02;
+    lightZone(this.ring, 0x5fe3ff, 0.1, inside ? 0.7 : 0.4, false);
+  }
+}
+
+function copies(
+  geometry: THREE.BufferGeometry, material: THREE.Material, list: Placed[], colour: (p: Placed) => string, random: () => number, tumble: number
+): THREE.InstancedMesh {
+  const mesh = new THREE.InstancedMesh(geometry, material, list.length);
+  const matrix = new THREE.Matrix4();
+  const turn = new THREE.Quaternion();
+  const tint = new THREE.Color();
+  list.forEach((p, i) => {
+    turn.setFromEuler(new THREE.Euler((random() - 0.5) * 3 * tumble, random() * Math.PI * 2, (random() - 0.5) * 3 * tumble));
+    const stretch = 1 + (random() - 0.5) * 0.35 * tumble;
+    matrix.compose(new THREE.Vector3(p.x, p.y, p.z), turn, new THREE.Vector3(p.size * stretch, p.size / stretch, p.size));
+    mesh.setMatrixAt(i, matrix);
+    mesh.setColorAt(i, tint.set(colour(p)).multiplyScalar(0.85 + random() * 0.3));
+  });
+  mesh.computeBoundingSphere();
+  return mesh;
+}

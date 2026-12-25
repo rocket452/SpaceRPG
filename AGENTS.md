@@ -17,6 +17,20 @@ There is no automated test suite. Run lint and build, then check the change in t
 
 The computer-flown crew should win nearly every time in 5 to 7 minutes with the support ship under 20% of the damage, and every row with an idle player should be a defeat.
 
+## Hunting zone
+
+`src/game/zone/` is Haven Reach, an open map for hunting common mobs; `?zone` in the address opens it directly. It has its own screen in `src/components/zone/` with ship select, controls and display. It runs on one computer: there is no server, and the other captains are flown by the game.
+
+- `zoneData.ts` holds every number: ships, mobs, camps, contracts, gear and `ZONE_TUNING`.
+- `HuntingZoneController.ts` holds the rules: mobs, captains, experience, loot, contracts and the flight assist. `view/` draws the map.
+- Progress is kept in the browser's local storage (`zoneProgress.ts`).
+
+The hunt should stay relaxed: common mobs, small packs, one announced attack at a time against a ship. After changing numbers or rules, check the pace:
+
+    npx tsx scripts/zone-sim.ts 8 Wisp 1      # minutes, ship, runs; leave out the ship for all three
+
+Expect 3 to 7 seconds per kill, level 4 to 7 after 8 minutes and at most one lost ship. A "lazy" row that spends far less time fighting than the others means the flight assist got stuck.
+
 ## Combat effects
 
 `src/fx/` draws beams, shields, explosions, trails and glow. The engine never draws: it reports one-off events with `emitEffect`, and `CombatEffects` reads the rest from its state each frame. Each kind of effect is one instanced draw call, so add new looks as styles of an existing batch where possible. Colours above 1 glow. On a slow machine `PostFx` lowers the picture quality by itself; add `?fullfx` to the address to keep it at full quality while comparing pictures.
