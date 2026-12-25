@@ -1,3 +1,4 @@
+import { hold } from './hold';
 import { chooseSide, noteHit, recharge } from './shieldRecharge';
 import {
   Asteroid,
@@ -45,6 +46,10 @@ export class SpaceCombatEngine {
   public combatLogs: CombatLogEntry[] = [];
   /** While a menu is open. */
   public paused = false;
+  /** Whether time stands still: behind a menu, or because the player paused. */
+  public get still(): boolean {
+    return hold.on || this.paused || !!this.huntingZone?.paused || !!this.raid?.paused;
+  }
   /** Where the camera looks, as a bearing. The radar has the same side up. */
   public viewYaw = 0;
   public siegeController: StarbaseSiegeModeController | null = null;
@@ -727,7 +732,7 @@ export class SpaceCombatEngine {
   }
 
   public update(delta: number) {
-    if (this.paused || this.huntingZone?.paused || this.raid?.paused) return;
+    if (this.still) return;
     if (this.raid) {
       this.raid.update(delta, this);
       this.updateEffects(Math.min(delta, 0.1));
@@ -739,7 +744,7 @@ export class SpaceCombatEngine {
 
   /** The player's emergency thrust. */
   public boost() {
-    if (this.paused || this.huntingZone?.paused || this.raid?.paused) return;
+    if (this.still) return;
     if (!ShipFlightController.startBoost(this.player)) return;
     this.emitEffect({ kind: 'burst', shipId: this.player.id });
     soundManager.playPowerPreset();

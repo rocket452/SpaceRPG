@@ -18,6 +18,8 @@ import type { MapView } from '../game/mapView';
 import { isCarrier } from './fleet/controls';
 import { ZoneView } from '../game/zone/view/ZoneView';
 import { FpsReadout } from './FpsReadout';
+import { Pause } from './Pause';
+import { hold } from '../game/hold';
 
 interface ThreeCanvasProps {
   engine: SpaceCombatEngine;
@@ -554,6 +556,13 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       lastTime = now;
 
       const activeEngine = engineRef.current;
+
+      // Paused: the same picture again, which also fits it to a window that changes its size
+      if (hold.on) {
+        postFx.render(0);
+        animationFrameId = requestAnimationFrame(animate);
+        return;
+      }
 
       // Tick Combat Engine Logic
       activeEngine.update(delta);
@@ -1527,6 +1536,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         </button>
         <FullscreenButton className="rounded-lg bg-[#071621]/80 px-2 py-1.5 text-cyan-400 hover:bg-[#12384a] cursor-pointer" />
       </div>
+      <Pause engine={engine} />
     </div>
   );
 };

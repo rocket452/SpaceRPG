@@ -104,7 +104,7 @@ export class PostFx {
   }
 
   private watchSpeed(delta: number) {
-    if (!this.canSimplify || document.hidden || delta > 0.5) return;
+    if (!this.canSimplify || document.hidden || delta <= 0 || delta > 0.5) return; // 0: the game is paused
     this.frames++;
     if (this.frames <= 0) return;
     this.elapsed += delta;

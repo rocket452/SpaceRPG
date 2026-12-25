@@ -67,7 +67,7 @@ export function useZoneControls(hunt: Hunt | null, busy: boolean, extras: Extras
     early.current = null;
     const timer = setInterval(() => {
       const next = early.current;
-      if (!next || zone.paused) return;
+      if (!next || engine.still) return;
       const charging = next.what === 'skill' && isWisp(zone);
       if (zone.time > next.until + 0.3 || zone.player.ship.isDestroyed || (charging && !holdingSkill.current)) early.current = null;
       else if ((next.what === 'skill' ? zone.skillWait() : zone.specialWait()) <= 0) {

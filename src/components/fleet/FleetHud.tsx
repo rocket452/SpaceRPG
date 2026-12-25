@@ -26,7 +26,7 @@ const Keys: React.FC<{ onClose: () => void; onLayout: () => void; carrier: boole
       <span>{duel ? <><kbd className={KEY}>C</kbd> boost for 3 seconds</> : <><kbd className={KEY}>Tab</kbd> next target</>}</span>
       <span>{!duel && <><kbd className={KEY}>1</kbd> to <kbd className={KEY}>4</kbd> power, </>}<kbd className={KEY}>5</kbd> recharge all sides</span>
       <span className="col-span-full"><kbd className={KEY}>Arrow keys</kbd> choose the shield side that recharges. It hardly works on a side that is being hit, so turn it away</span>
-      <span className="col-span-full">A right click in space or a click on the radar flies the ship there.{carrier && ' The fighters go there too.'} The other keys are on the buttons.</span>
+      <span className="col-span-full">A right click in space or a click on the radar flies the ship there.{carrier && ' The fighters go there too.'} <kbd className={KEY}>P</kbd> pauses. The other keys are on the buttons.</span>
       <button onClick={onLayout} className="col-span-full w-fit text-cyan-300 hover:text-cyan-100">Show buttons for a touch screen</button>
     </div>
   </div>

@@ -354,7 +354,7 @@ export default function App() {
       // Raid: when your ship goes down you carry on in a surviving one
       const survivor = engine.player.isDestroyed ? engine.bossRaidController?.getSurvivors()[0] : undefined;
       if (survivor) handleTakeControlOfShip(survivor.id);
-      if (engine.player.isDestroyed || engine.paused || engine.duel) return; // in the duel the guns fire by themselves
+      if (engine.player.isDestroyed || engine.still || engine.duel) return; // in the duel the guns fire by themselves
 
       const player = engine.player;
       // Auto fire logic (supports healing beams even without hostile lock)

@@ -191,7 +191,7 @@ export const RaidHud: React.FC<RaidHudProps> = ({ raid, kit: map, isMuted, onTog
                   <span><kbd className={KEY}>Space</kbd> dash, nothing can hit you</span>
                   <span><kbd className={KEY}>F</kbd> {map.callHint}</span>
                   <span>{role === 'healer' ? <><kbd className={KEY}>Tab</kbd> choose who to heal</> : <><kbd className={KEY}>C</kbd> camera behind the ship</>}</span>
-                  <span className="col-span-full"><kbd className={KEY}>Arrow keys</kbd> choose the shield side that recharges. It hardly works on a side that is being hit</span>
+                  <span className="col-span-full"><kbd className={KEY}>Arrow keys</kbd> choose the shield side that recharges. It hardly works on a side that is being hit. <kbd className={KEY}>P</kbd> pauses</span>
                 </div>
                 <ul className="space-y-1 text-sm">
                   {(map.duties?.[role] ?? kit.duties).map((duty) => <li key={duty} className="flex gap-2"><Hand size={15} className="mt-0.5 shrink-0 text-amber-300" />{duty}</li>)}

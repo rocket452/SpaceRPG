@@ -4,6 +4,7 @@
  * Conventions: nose along +Z, up +Y, one unit is one world unit.
  * Each ship is two meshes: `hull` (one flat-shaded material, colour per face) and `glow` (unlit).
  * Glow stays unlit because ThreeCanvas resets the emissive value of every MeshStandardMaterial each frame.
+ * Flames of engines are part of the glow. `group.userData.thrust.value` sets their size: 1 is full, 0 hides them in the nozzle.
  */
 import * as THREE from 'three';
 
@@ -38,27 +39,33 @@ export const halves = (half: [number, number][]): [number, number][] =>
 export class Kit {
   private hull = { pos: [] as number[], col: [] as number[] };
   readonly glow = { pos: [] as number[], col: [] as number[] };
+  /** For each corner of the glow the way to the nozzle, for flames only. */
+  private readonly toNozzle: number[] = [];
+  private nozzle: V | null = null;
   private colour = new THREE.Color();
   /** While true, every face is also added mirrored across the ship's centre line. */
   mirror = false;
 
   /** Convex face, wound so that it faces away from `inside`. */
   face(points: V[], colour: number, inside: V, target = this.hull) {
-    const put = (pts: V[], centre: V) => {
+    const put = (pts: V[], centre: V, nozzle: V | null) => {
       for (let i = 1; i < pts.length - 1; i++) {
         const [a, b, c] = [pts[0], pts[i], pts[i + 1]];
         const n = cross(sub(b, a), sub(c, a));
         if (Math.hypot(...n) < 1e-5) continue;
         const out = dot(n, sub(mean([a, b, c]), centre)) >= 0;
-        for (const p of out ? [a, b, c] : [a, c, b]) target.pos.push(...p);
+        for (const p of out ? [a, b, c] : [a, c, b]) {
+          target.pos.push(...p);
+          if (target === this.glow) this.toNozzle.push(...(nozzle ? sub(nozzle, p) : [0, 0, 0]));
+        }
         this.colour.setHex(colour);
         for (let k = 0; k < 3; k++) target.col.push(this.colour.r, this.colour.g, this.colour.b);
       }
     };
-    put(points, inside);
+    put(points, inside, this.nozzle);
     if (this.mirror) {
       const flip = (p: V): V => [-p[0], p[1], p[2]];
-      put(points.map(flip), flip(inside));
+      put(points.map(flip), flip(inside), this.nozzle && flip(this.nozzle));
     }
   }
 
@@ -112,8 +119,15 @@ export class Kit {
   /** Dark nozzle with a bright core and a short faceted flame behind it. */
   engine(x: number, y: number, z: number, r: number, shell: number, hot: number, core = 0xffffff, n = 6) {
     this.loft([ngon(z + r * 0.9, r * 0.8, n, x, y), ngon(z, r, n, x, y)], () => shell);
-    this.loft([ngon(z - 0.01, r * 0.78, n, x, y), ngon(z - r * 0.5, r * 0.6, n, x, y), ngon(z - r * 2.1, 0.01, n, x, y)],
-      (s, i) => (s === 0 || i % 2 ? hot : core), this.glow);
+    this.flame([x, y, z], [ngon(z - 0.01, r * 0.78, n, x, y), ngon(z - r * 0.5, r * 0.6, n, x, y), ngon(z - r * 2.1, 0.01, n, x, y)],
+      (s, i) => (s === 0 || i % 2 ? hot : core));
+  }
+
+  /** Glow that goes back into its nozzle when the engine is off. */
+  private flame(nozzle: V, slices: V[][], paint: (segment: number, side: number) => number) {
+    this.nozzle = nozzle;
+    this.loft(slices, paint, this.glow);
+    this.nozzle = null;
   }
 
   light(points: V[][], colour: number) { this.loft(points, () => colour, this.glow); }
@@ -148,7 +162,7 @@ export class Kit {
     this.loft([ngon(z0 + r * 0.55, r * 0.35, 6, x, y), ngon(z0 + 0.01, r * 0.8, 6, x, y)], () => cap, this.glow);
     const bar = (z: number): V[] => [[x - r * 0.26, y + r * 0.8, z], [x + r * 0.26, y + r * 0.8, z], [x + r * 0.2, y + r * 0.98, z], [x - r * 0.2, y + r * 0.98, z]];
     this.loft([bar(z0 - r * 1.1), bar(z1 + r * 1.3)], () => strip, this.glow);
-    this.loft([ngon(z1 - 0.01, r * 0.45, 6, x, y), ngon(z1 - r * 1.2, 0.01, 6, x, y)], (_, i) => (i % 2 ? strip : 0xffffff), this.glow);
+    this.flame([x, y, z1], [ngon(z1 - 0.01, r * 0.45, 6, x, y), ngon(z1 - r * 1.2, 0.01, 6, x, y)], (_, i) => (i % 2 ? strip : 0xffffff));
   }
 
   /**
@@ -249,6 +263,18 @@ export class Kit {
       mesh(this.hull, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.05 }), 'hull'),
       mesh(this.glow, new THREE.MeshBasicMaterial({ vertexColors: true }), 'glow'),
     );
+    if (this.toNozzle.some((part) => part !== 0)) {
+      const { geometry, material } = group.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+      const thrust = { value: 1 };
+      geometry.setAttribute('toNozzle', new THREE.Float32BufferAttribute(this.toNozzle.map((part) => part * scale), 3));
+      material.onBeforeCompile = (shader) => {
+        shader.uniforms.uThrust = thrust;
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nattribute vec3 toNozzle;\nuniform float uThrust;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += toNozzle * (1.0 - uThrust);');
+      };
+      group.userData.thrust = thrust;
+    }
     return group;
   }
 }

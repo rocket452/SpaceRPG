@@ -26,6 +26,7 @@ const KEYS: [string, string][] = [
   ['Q', 'special'],
   ['Arrow keys', 'recharge that shield side'],
   ['M', 'map'],
+  ['P', 'pause'],
 ];
 
 export const ShipSelect: React.FC<ShipSelectProps> = ({ progress, onClose, onLaunch, onStartOver, onLeave, onRaid, onTest }) => {

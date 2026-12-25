@@ -46,6 +46,8 @@ const ENGINES: Partial<Record<ModelType, Engines>> = {
 const MUZZLES: Partial<Record<ModelType, [number, number, number]>> = { mob_hauler: [0, 1.55, 5] };
 const NO_ENGINES: ModelType[] = ['station', 'shield_generator', 'boss_leviathan', 'mob_ray', 'mob_mender', 'mob_jelly', 'raid_mote', 'boss_caldrith', 'raid_echo', 'boss_ondrith'];
 
+/** Below this speed, in m/s, a ship counts as stopped and its engines are dark. */
+const STOPPED = 0.5;
 /** Seconds that the boss breaks up before it blows apart. */
 const BOSS_BREAKUP = 2.4;
 
@@ -762,10 +764,15 @@ export class CombatEffects {
       if (ship.isDestroyed || !model?.visible || NO_ENGINES.includes(type)) return;
       model.updateMatrixWorld();
 
-      const wanted = Math.min(1.25, Math.abs(ship.speed) / (ship.shipClass.maxSpeed || 1));
+      const wanted = Math.abs(ship.speed) < STOPPED ? 0 : Math.min(1.25, Math.abs(ship.speed) / (ship.shipClass.maxSpeed || 1));
       const before = this.throttle.get(ship.id) ?? wanted;
       const throttle = before + (wanted - before) * approach(before > wanted ? 2.6 : 7, dt);
       this.throttle.set(ship.id, throttle);
+      // Nothing burns while the ship stands still
+      const lit = THREE.MathUtils.smoothstep(throttle, 0.01, 0.14);
+      const flame = this.flameOf(model);
+      if (flame) flame.value = lit;
+      if (lit === 0) return;
 
       const hull = ShipModelBuilder.getHullRadius(type);
       const engines = ENGINES[type] ?? { nozzles: [[0, 0, -hull * 0.7]] as [number, number, number][], width: hull * 0.12 };
@@ -773,14 +780,23 @@ export class CombatEffects {
       const seed = this.seedOf(ship.id);
       engines.nozzles.forEach(([x, y, z], n) => {
         const from = this.spot.set(x, y, z).applyMatrix4(model.matrixWorld);
-        const length = engines.width * (1.5 + 9 * throttle);
+        const length = engines.width * (1.5 * lit + 9 * throttle);
         const to = this.spot2.set(x, y, z - length).applyMatrix4(model.matrixWorld);
-        this.ribbons.add('flame', from, to, engines.width * (0.75 + 0.35 * Math.min(throttle, 1.4)), colour, 0.35 + 0.85 * Math.min(throttle, 1.4), seed + n * 0.3);
-        this.glows.add('soft', from, engines.width * (1.6 + 1.6 * throttle), colour, 0.25 + 0.35 * throttle, 0, seed);
+        this.ribbons.add('flame', from, to, engines.width * (0.75 + 0.35 * Math.min(throttle, 1.4)), colour, lit * (0.35 + 0.85 * Math.min(throttle, 1.4)), seed + n * 0.3);
+        this.glows.add('soft', from, engines.width * (1.6 + 1.6 * throttle), colour, lit * (0.25 + 0.35 * throttle), 0, seed);
         const outer = engines.nozzles.length < 3 || n < 2;
         if (outer && throttle > 0.06 && (!ship.mob || ship.mob.run)) this.trails.feed(`${ship.id}:${n}`, this.spot.set(x, y, z - engines.width).applyMatrix4(model.matrixWorld), colour, engines.width * 0.8, Math.min(0.75, throttle * 0.7), dt);
       });
     });
+  }
+
+  /** The size of the flames that are part of a ship's model (see lowPolyKit), if it has any. */
+  private flameOf(model: THREE.Group): { value: number } | null {
+    if (model.userData.flame === undefined) {
+      model.userData.flame = null;
+      model.traverse((child) => { model.userData.flame ??= child.userData.thrust ?? null; });
+    }
+    return model.userData.flame;
   }
 
   /** Light gathers in a big gun while it charges, and heat pours out of engines that are burnt out. */

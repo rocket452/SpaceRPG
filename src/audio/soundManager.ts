@@ -1,3 +1,5 @@
+import { hold } from '../game/hold';
+
 // Web Audio API Sound Synthesizer for Space Combat
 class SoundManager {
   private ctx: AudioContext | null = null;
@@ -13,10 +15,16 @@ class SoundManager {
         this.ctx = new AudioCtx();
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (this.ctx && this.ctx.state === 'suspended' && !hold.on) {
       this.ctx.resume();
     }
     return this.ctx;
+  }
+
+  /** Sounds stop where they are while the game is paused. */
+  public hold(on: boolean) {
+    if (on) this.ctx?.suspend();
+    else this.ctx?.resume();
   }
 
   public setMuted(muted: boolean) {

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { hold } from '../game/hold';
 
 interface Stick {
   x: number;
@@ -27,6 +28,7 @@ export function useGamepad(active: boolean, use: GamepadUse) {
     let held: boolean[] | null = null;
     const poll = () => {
       frame = requestAnimationFrame(poll);
+      if (hold.on) return;
       const pad = navigator.getGamepads?.().find((p) => p?.connected && p.mapping === 'standard');
       if (!pad) return;
       const stick = (i: number): Stick | null => {
