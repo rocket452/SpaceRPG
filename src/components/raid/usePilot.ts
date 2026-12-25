@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { HollowSunRaid } from '../../game/hollowSun/HollowSunRaid';
+import type { RaidBattle } from '../../game/raid/RaidBattle';
 import { PAD, useGamepad } from '../useGamepad';
 
 const MOVE: Record<string, [ahead: number, side: number]> = {
@@ -13,8 +13,8 @@ interface PilotKeys {
   onSteer: () => void;
 }
 
-/** Flies the player's ship with the keyboard or a gamepad. The mouse is handled where the camera is, in RaidView. */
-export function usePilot(raid: HollowSunRaid | null, busy: boolean, { onMenu, onSteer }: PilotKeys) {
+/** Flies the player's ship with the keyboard or a gamepad. The mouse is handled where the camera is, in RaidStage. */
+export function usePilot(raid: RaidBattle<any, any> | null, busy: boolean, { onMenu, onSteer }: PilotKeys) {
   useEffect(() => {
     if (!raid || busy) return;
     const { helm } = raid;

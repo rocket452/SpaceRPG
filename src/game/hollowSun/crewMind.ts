@@ -1,48 +1,20 @@
-/** How the computer flies a ship in the raid. It uses the same controls and abilities as the player. */
-import type { Cast, Crew, HollowSunRaid } from './HollowSunRaid';
-import { BEARING, RAID, Side, SIDES, SKILL } from './raidData';
-import { bearing, CENTRE, clamp, gap, polar, sideToward, Spot, wrap } from './space';
-
-export interface Mind {
-  /** Seconds until it reacts to something new. */
-  react: number;
-  /** Chance to miss an attack altogether. */
-  slip: number;
-  /** Luck for each attack, so that it does not change its mind about it. */
-  readonly luck: Map<number, number>;
-  /** Where it carries a cinder mark. */
-  carry: { cast: number; at: Spot } | null;
-  /** The side it shows to Caldrith. */
-  show: Side;
-  showIn: number;
-  hits: number;
-  /** Shortest time between two abilities. */
-  pause: number;
-  busy: number;
-}
+/** What the computer's ships do in the Hollow Sun: where to be, which side to show and when to use an ability. */
+import { BEARING, Side, SIDES, SKILL } from '../raid/crewData';
+import { followPlan, healCrew, lerp, noticed } from '../raid/crewFlight';
+import type { Crew } from '../raid/RaidBattle';
+import { bearing, CENTRE, clamp, gap, polar, sideToward, Spot, wrap } from '../raid/space';
+import type { HollowSunRaid, SunCast } from './HollowSunRaid';
+import { RAID } from './sunData';
 
 /** Places in the shadow of a moon: turned from its middle, and distance from Caldrith. */
 const SHADE = [[0.055, 87], [-0.055, 87], [-0.05, 97], [0.05, 97], [0, 106]];
 
-export const newMind = (): Mind => ({ react: 0.55, slip: 0.035, luck: new Map(), carry: null, show: 'front', showIn: 0, hits: 0, pause: 0.3, busy: 0 });
-
-const lerp = (a: Spot, b: Spot, t: number): Spot => ({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
-
-function noticed(c: Crew, cast: Cast): boolean {
-  const { luck, react, slip } = c.mind;
-  if (!luck.has(cast.id)) luck.set(cast.id, Math.random());
-  const own = luck.get(cast.id)!;
-  return own > slip && cast.age > react * (0.6 + own);
-}
-
 export function think(raid: HollowSunRaid, c: Crew, dt: number) {
-  c.mind.showIn -= dt;
-  travel(raid, c, whereTo(raid, c));
-  aim(raid, c);
-  c.mind.busy -= dt;
-  const before = c.wait.some((w) => w > 0) ? c.wait.slice() : c.wait;
-  if (raid.fighting && c.mind.busy <= 0) act(raid, c);
-  if (c.wait.some((w, slot) => w > before[slot])) c.mind.busy = c.mind.pause;
+  const moons = raid.moons.filter((m) => m.state === 'whole' || m.state === 'cracking');
+  followPlan(raid, c, dt, {
+    goal: clear(raid, c, whereTo(raid, c)), aim: () => aim(raid, c), act: () => act(raid, c),
+    around: RAID.bossRadius, rocks: moons.map((m) => ({ at: raid.moonAt(m), reach: 24 })),
+  });
 }
 
 // ---------------------------------------------------------------- Where to be
@@ -110,7 +82,7 @@ function station(raid: HollowSunRaid, c: Crew): Spot {
 }
 
 /** Three ships are enough for a starfall. The nearest unmarked ones go, the tank only if it must. */
-function isNeeded(raid: HollowSunRaid, c: Crew, star: Cast): boolean {
+function isNeeded(raid: HollowSunRaid, c: Crew, star: SunCast): boolean {
   const marked = raid.casts.filter((cast) => cast.power === 'cinder').flatMap((cast) => cast.marks);
   if (marked.includes(c)) return false;
   const lanced = raid.casts.some((cast) => cast.power === 'sunlance');
@@ -123,7 +95,7 @@ function isNeeded(raid: HollowSunRaid, c: Crew, star: Cast): boolean {
 }
 
 /** Outward, away from the others and from ground that burns already. */
-function carryAway(raid: HollowSunRaid, c: Crew, cast: Cast): Spot {
+function carryAway(raid: HollowSunRaid, c: Crew, cast: SunCast): Spot {
   const { mind, ship } = c;
   if (mind.carry?.cast === cast.id) return mind.carry.at;
   const here = bearing(CENTRE, ship.position);
@@ -146,7 +118,7 @@ function carryAway(raid: HollowSunRaid, c: Crew, cast: Cast): Spot {
 }
 
 /** Ahead of the beam that is coming, near the middle where it moves slowly. */
-function flyWithHands(c: Crew, cast: Cast): Spot {
+function flyWithHands(c: Crew, cast: SunCast): Spot {
   const here = bearing(CENTRE, c.ship.position);
   const ahead = [0, 1].map((n) => {
     const left = wrap((here - cast.angle - n * Math.PI) * cast.direction);
@@ -159,9 +131,8 @@ function flyWithHands(c: Crew, cast: Cast): Spot {
   return polar(here, radius);
 }
 
-// ---------------------------------------------------------------- Getting there
-
-function travel(raid: HollowSunRaid, c: Crew, wanted: Spot) {
+/** Not on burning ground and not beyond the edge. */
+function clear(raid: HollowSunRaid, c: Crew, wanted: Spot): Spot {
   const me = c.ship.position;
   let goal = wanted;
   raid.burns.forEach((b) => {
@@ -171,46 +142,7 @@ function travel(raid: HollowSunRaid, c: Crew, wanted: Spot) {
     goal = { x: b.x + Math.sin(way) * (RAID.cinder.burnRadius + 3), z: b.z + Math.cos(way) * (RAID.cinder.burnRadius + 3) };
   });
   const outside = gap(goal, CENTRE);
-  if (outside > raid.edge - 6) goal = lerp(CENTRE, goal, (raid.edge - 6) / outside);
-
-  const distance = gap(me, goal);
-  if (distance < 1.2) {
-    c.move = { x: 0, z: 0 };
-    return;
-  }
-  // Around Caldrith instead of through it
-  const from = bearing(CENTRE, me);
-  const turn = wrap(bearing(CENTRE, goal) - from);
-  const reach = gap(me, CENTRE);
-  if (Math.abs(turn) > 0.5) {
-    const past = clamp(-(me.x * (goal.x - me.x) + me.z * (goal.z - me.z)) / (distance * distance), 0, 1);
-    if (gap(lerp(me, goal, past), CENTRE) < RAID.bossRadius + 7) goal = polar(from + Math.sign(turn) * 0.5, Math.max(38, Math.min(reach, 60)));
-  }
-  let x = goal.x - me.x;
-  let z = goal.z - me.z;
-  const length = Math.hypot(x, z) || 1;
-  x /= length;
-  z /= length;
-  raid.moons.forEach((m) => {
-    if (m.state !== 'whole' && m.state !== 'cracking') return;
-    const at = raid.moonAt(m);
-    const near = gap(me, at);
-    if (near > 24 || x * (at.x - me.x) + z * (at.z - me.z) < 0) return;
-    // Slide past a moon on the nearer side
-    const away = { x: (me.x - at.x) / near, z: (me.z - at.z) / near };
-    const across = x * -away.z + z * away.x < 0 ? -1 : 1;
-    x = x * 0.4 - away.z * across + away.x * 0.5;
-    z = z * 0.4 + away.x * across + away.z * 0.5;
-  });
-  raid.alive().forEach((f) => {
-    const near = gap(f.ship.position, me);
-    if (f === c || near > 10 || near < 0.01) return;
-    x += ((me.x - f.ship.position.x) / near) * (1 - near / 10) * 0.8;
-    z += ((me.z - f.ship.position.z) / near) * (1 - near / 10) * 0.8;
-  });
-  const size = Math.hypot(x, z) || 1;
-  const pace = Math.min(1, distance / 5);
-  c.move = { x: (x / size) * pace, z: (z / size) * pace };
+  return outside > raid.edge - 6 ? lerp(CENTRE, goal, (raid.edge - 6) / outside) : goal;
 }
 
 /** Damage dealers keep the nose on Caldrith, the others show it their strongest side. */
@@ -244,7 +176,7 @@ function act(raid: HollowSunRaid, c: Crew) {
   const me = c.ship.position;
   const lance = raid.casts.find((cast) => cast.power === 'sunlance');
   const hands = raid.casts.find((cast) => cast.power === 'hands' && cast.acting);
-  const motes = raid.motes.filter((m) => m.flying);
+  const motes = raid.minions.filter((m) => m.flying);
 
   // Too late to walk away: dash
   if (ready(0)) {
@@ -273,23 +205,8 @@ function act(raid: HollowSunRaid, c: Crew) {
   }
 
   if (c.kit.role === 'healer') {
-    const up = raid.alive();
-    const patient = raid.patient(c);
-    const burnt = up.find((f) => f === raid.focus && SIDES.some((s) => f.scorch[s].stacks > 0 && raid.share(f, s) < 0.55));
-    if (ready(4) && (raid.crew.some((f) => f.down !== null && f.down > 1) || (raid.phase < 3 && SIDES.some((s) => raid.faces[s].broken && raid.faces[s].left > 9)))) raid.use(c, 4);
-    if (ready(2) && up.filter((f) => raid.health(f) < 0.74 && gap(f.ship.position, me) < SKILL.tide.reach).length >= Math.min(3, up.length)) raid.use(c, 2);
-    if (ready(1) && patient) {
-      const needs = raid.health(patient) < 0.8 || raid.share(patient, sideToward(patient.ship, CENTRE)) < 0.45;
-      if (burnt || needs) {
-        const before = c.friend;
-        if (burnt && raid.health(patient) > 0.45) c.friend = burnt.ship.id;
-        raid.use(c, 1);
-        c.friend = before;
-      }
-    }
-    const crowd = up.filter((f) => gap(f.ship.position, me) < SKILL.sanctuary.radius - 1).length;
-    const star = raid.casts.some((cast) => cast.power === 'starfall' && gap(cast.spot, me) < 8 && cast.total - cast.age < 1.5);
-    if (ready(3) && crowd >= 3 && (star || raid.eclipse?.lit || up.filter((f) => raid.health(f) < 0.5).length > 1)) raid.use(c, 3);
+    const danger = !!raid.eclipse?.lit || raid.casts.some((cast) => cast.power === 'starfall' && gap(cast.spot, me) < 8 && cast.total - cast.age < 1.5);
+    healCrew(raid, c, { burst: SIDES.some((s) => raid.faces[s].broken && raid.faces[s].left > 9), danger });
     return;
   }
 

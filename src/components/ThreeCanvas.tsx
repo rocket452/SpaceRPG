@@ -7,7 +7,10 @@ import { FiringArc } from '../types';
 import { CombatEffects } from '../fx/CombatEffects';
 import { PostFx } from '../fx/PostFx';
 import { createLane, createSector, lightZone } from '../fx/zones';
-import { RaidView } from '../game/hollowSun/view/RaidView';
+import { HollowSunRaid } from '../game/hollowSun/HollowSunRaid';
+import { SunView } from '../game/hollowSun/view/SunView';
+import { SingingStormRaid } from '../game/singingStorm/SingingStormRaid';
+import { StormView } from '../game/singingStorm/view/StormView';
 import type { MapView } from '../game/mapView';
 import { ZoneView } from '../game/zone/view/ZoneView';
 import { DragoonReticleHUD } from './DragoonReticleHUD';
@@ -541,9 +544,10 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       activeEngine.update(delta);
 
       // Render Scene Updates
-      const { huntingZone, hollowSun } = activeEngine;
+      const { huntingZone, raid } = activeEngine;
       if (huntingZone && !mapViewRef.current) mapViewRef.current = new ZoneView(scene, container, huntingZone, activeEngine);
-      if (hollowSun && !mapViewRef.current) mapViewRef.current = new RaidView(scene, container, hollowSun);
+      if (raid instanceof HollowSunRaid && !mapViewRef.current) mapViewRef.current = new SunView(scene, container, raid);
+      if (raid instanceof SingingStormRaid && !mapViewRef.current) mapViewRef.current = new StormView(scene, container, raid);
       const mapView = mapViewRef.current;
       if (starfieldRef.current) starfieldRef.current.visible = !mapView;
 
@@ -706,7 +710,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
         scene.add(shipGroup);
         shipMeshesRef.current.set(ship.id, shipGroup);
-        if (ship.mob || combatEngine.hollowSun) return; // needs no click area or weapon arcs
+        if (ship.mob || combatEngine.raid) return; // needs no click area or weapon arcs
 
         const shieldRadius = ShipModelBuilder.getShieldRadius(ship.shipClass.modelType);
         const sX = shipGroup.scale.x || 1.0;
@@ -1436,7 +1440,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     asteroidGroupRef.current = asteroidGroup;
     asteroidMeshesRef.current.clear();
 
-    if (!engine.hollowSun && (!engine.asteroids || engine.asteroids.length === 0)) {
+    if (!engine.raid && (!engine.asteroids || engine.asteroids.length === 0)) {
       engine.generateAsteroids(!!engine.siegeController);
     }
 
@@ -1468,7 +1472,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       className="relative w-full h-full cursor-crosshair overflow-hidden rounded-xl border border-slate-800 bg-black shadow-2xl select-none touch-none"
     >
       {/* Dragoon Charging HUD Reticle Widget */}
-      {!engine.huntingZone && !engine.hollowSun && (
+      {!engine.huntingZone && !engine.raid && (
         <DragoonReticleHUD ship={engine.player} targetEnemy={targetEnemy} atBottom={!!engine.bossRaidController} />
       )}
 

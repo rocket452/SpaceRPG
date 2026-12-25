@@ -333,6 +333,20 @@ export const SHIP_CLASSES: ShipClass[] = [
 
 export const MISSIONS: Mission[] = [
   {
+    id: 'mission_singing_storm',
+    title: 'Raid: The Singing Storm',
+    description: 'A boss that never stands still, inside the eye of a giant storm. Ondrith, a creature of the sky, was forced into a war harness and sings waves of gold and violet. Your four shield sides carry the same two colours: catch each wave with the side that matches.',
+    difficulty: 'Admiral',
+    objectives: [
+      'Turn your gold or violet side to each wave and catch it',
+      'Break two opposite sides of the harness to stun Ondrith',
+      'Stretch the live wire across Ondrith to shock it',
+      'Win a Stormforged part that also works in Haven Reach'
+    ],
+    enemies: [],
+    raid: 'singingStorm',
+  },
+  {
     id: 'mission_hollow_sun',
     title: 'Raid: The Hollow Sun',
     description: 'A new arena and a boss fight in three phases for a crew of five. Fly the Bulwark (tank), Vesper (healer) or Javelin (damage), the computer flies the rest. Caldrith hides behind four faces, and each one powers an attack.',
@@ -344,7 +358,7 @@ export const MISSIONS: Mission[] = [
       'Win a Sunforged part that also works in Haven Reach'
     ],
     enemies: [],
-    isHollowSun: true,
+    raid: 'hollowSun',
   },
   {
     id: 'mission_hunting_zone',

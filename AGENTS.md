@@ -11,7 +11,7 @@ There is no automated test suite. Run lint and build, then check the change in t
 
 ## Published page
 
-The game is also published as a private claude.ai page called SpaceRPG. The owner wants every finished and tested change on `main` and on this page without being asked again (25 December 2026). Build it with the script below, which uses relative paths, starts on the Hollow Sun's role select and copies only the models the game loads, then republish the folder in full:
+The game is also published as a private claude.ai page called SpaceRPG. The owner wants every finished and tested change on `main` and on this page without being asked again (25 December 2026). Build it with the script below, which uses relative paths, starts on the role select of The Singing Storm and copies only the models the game loads, then republish the folder in full:
 
     node scripts/build-page.mjs /tmp/spacerpg-page
 
@@ -23,22 +23,34 @@ The game is also published as a private claude.ai page called SpaceRPG. The owne
 
 The computer-flown crew should win nearly every time in 5 to 7 minutes with the support ship under 20% of the damage, and every row with an idle player should be a defeat.
 
-## The Hollow Sun
+## Five-ship raids
 
-`src/game/hollowSun/` is a raid for five ships with its own classes: Bulwark (tank), Vesper (healer) and Javelin (damage). `?sun` in the address opens it. The player flies one ship and the computer flies the others. There is no server.
+Two raids share their ships and rules: Bulwark (tank), Vesper (healer) and Javelin (damage). The player flies one ship and the computer flies the others. There is no server.
 
-- `raidData.ts` holds every number and text: powers, script of each phase, ships, abilities and difficulties.
-- `HollowSunRaid.ts` holds the rules, `crewMind.ts` flies the crew with the same controls and abilities as the player, and `advice.ts` picks the one line that tells the player what to do now.
-- `view/` draws the arena, `src/components/hollowSun/` has the screens. `usePilot.ts` reads keyboard and gamepad, `RaidView.ts` the mouse.
-- Gear from Haven Reach gives half its bonus here, and a victory gives a Sunforged part for Haven Reach (`raidRewards.ts`).
+- `src/game/raid/` is the shared part. `RaidBattle.ts` holds the rules of ships, shields and abilities, `crewData.ts` their numbers, `crewFlight.ts` the flying of the computer's crew, and `view/` the drawing that every arena needs.
+- Each raid has its own folder with numbers and texts (`...Data.ts`), rules (`...Raid.ts`), crew behaviour (`...Mind.ts`), the one line that tells the player what to do now (`advice.ts`) and `view/`.
+- `src/components/raid/` has the screens. A raid describes itself to them with a `RaidKit` (`raidKit.ts`), and `raids.ts` lists all raids. `usePilot.ts` reads keyboard and gamepad, `RaidStage.ts` the mouse.
+- Gear from Haven Reach gives half its bonus in raids, and a victory gives a part for Haven Reach (`raidRewards.ts`).
 
-Each of Caldrith's faces powers one attack. Breaking the face stops the attack and opens that side, so the four shield sides decide the fight for both the boss and the crew. Call faces by their colour, never left or right. Show one instruction at a time and keep the arena calm. The ship's nose moves only when the player turns it, except with the option "nose follows the mouse", which is off by default.
+Show one instruction at a time and keep the arena calm. The ship's nose moves only when the player turns it, except with the option "nose follows the mouse", which is off by default.
 
-After changing numbers or rules, check the balance:
+After changing shared code, run the simulations of both raids. On normal, good play should win nearly always in about 5 minutes, clumsy play at least half the time and an idle player almost never.
+
+### The Singing Storm
+
+`src/game/singingStorm/`, `?storm` in the address. Ondrith is a living creature in a war harness; the crew frees it and never kills it.
+
+- Colour is the rule of the whole fight. Gold is front and back, violet is left and right, for the ships and for Ondrith. A wave or bite that meets a side of its own colour refills that side and builds Harmony. Always show the colour together with its icon (`ToneIcon.tsx`), for players who cannot tell the colours apart.
+- Two opposite sides of the harness open at the same time stun Ondrith. That is the moment for big damage.
+- Every bubble with `twoTone` is drawn in these colours by `Shields.ts`.
+
+      npx tsx scripts/storm-sim.ts 6 healer normal good      # runs, role, difficulty, style of play
+
+### The Hollow Sun
+
+`src/game/hollowSun/`, `?sun` in the address. Each of Caldrith's faces powers one attack. Breaking the face stops the attack and opens that side, so the four shield sides decide the fight for both the boss and the crew. Call faces by their colour, never left or right.
 
     npx tsx scripts/sun-sim.ts 6 healer normal      # runs, role, difficulty; leave out the role for all three
-
-On normal, good play should win nearly always in about 5 minutes, clumsy play at least half the time and an idle player never.
 
 ## Hunting zone
 

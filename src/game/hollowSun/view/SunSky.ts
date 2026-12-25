@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { NOISE } from '../../../fx/shared';
-import { FACES, POWERS, RAID, SIDES } from '../raidData';
+import { SIDES } from '../../raid/crewData';
+import { FACES, POWERS, RAID } from '../sunData';
 
 const skyVertex = /* glsl */ `
 varying vec3 vDir;
@@ -132,8 +133,8 @@ void main() {
   gl_FragColor = vec4(c, 0.0);
 }`;
 
-/** Sky and ground of the raid. */
-export class RaidSky {
+/** Sky and ground of the Hollow Sun. */
+export class SunSky {
   readonly group = new THREE.Group();
   private readonly time = { value: 0 };
   readonly dawn = { value: 0 };

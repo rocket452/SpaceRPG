@@ -25,7 +25,7 @@ import { AsteroidObject } from './Asteroid';
 import { PowerManagementController } from './PowerManagementController';
 import { WeaponHardpoint } from './WeaponHardpoint';
 import { BossRaidModeController } from './BossRaidModeController';
-import type { HollowSunRaid } from './hollowSun/HollowSunRaid';
+import type { RaidBattle } from './raid/RaidBattle';
 import type { HuntingZoneController } from './zone/HuntingZoneController';
 
 export const DRONE_CONTROL_RANGE = 180;
@@ -44,7 +44,7 @@ export class SpaceCombatEngine {
   public bossRaidController: BossRaidModeController | null = null;
   public huntingZone: HuntingZoneController | null = null;
   /** This raid has its own rules and only uses the engine to show what happens. */
-  public hollowSun: HollowSunRaid | null = null;
+  public raid: RaidBattle<any, any> | null = null;
   public duelManager: DuelGameManager = new DuelGameManager();
 
   // Custom signals / event callbacks for Dragoon Plasma Ball
@@ -724,9 +724,9 @@ export class SpaceCombatEngine {
   }
 
   public update(delta: number) {
-    if (this.huntingZone?.paused || this.hollowSun?.paused) return;
-    if (this.hollowSun) {
-      this.hollowSun.update(delta, this);
+    if (this.huntingZone?.paused || this.raid?.paused) return;
+    if (this.raid) {
+      this.raid.update(delta, this);
       this.updateEffects(Math.min(delta, 0.1));
       return;
     }

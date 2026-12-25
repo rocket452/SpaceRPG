@@ -1,18 +1,18 @@
 /**
  * Fights the Hollow Sun raid without graphics to check its difficulty.
  *
- *   npx tsx scripts/sun-sim.ts [runs] [tank|healer|dps] [easy|normal|hard]
+ *   npx tsx scripts/sun-sim.ts [runs] [tank|healer|dps] [easy|normal|hard] [good|clumsy|beginner|idle]
  *
  * "good" flies the player's ship like the rest of the crew, "clumsy" reacts late, misses a third of all attacks and uses
  * an ability every three seconds, "beginner" misses most of them and "idle" does nothing at all.
  */
 import { HollowSunRaid } from '../src/game/hollowSun/HollowSunRaid';
-import type { Difficulty, Role } from '../src/game/hollowSun/raidData';
+import type { Difficulty, Role } from '../src/game/raid/crewData';
 
 (globalThis as any).window ??= {}; // the sound manager looks for an audio context
 
 const STEP = 1 / 30;
-const [, , runs = '6', onlyRole, difficulty = 'normal'] = process.argv;
+const [, , runs = '6', onlyRole, difficulty = 'normal', onlyStyle] = process.argv;
 const roles = (onlyRole ? [onlyRole] : ['tank', 'healer', 'dps']) as Role[];
 
 function fight(role: Role, style: 'good' | 'clumsy' | 'beginner' | 'idle') {
@@ -36,6 +36,7 @@ function fight(role: Role, style: 'good' | 'clumsy' | 'beginner' | 'idle') {
 
 for (const role of roles) {
   for (const style of ['good', 'clumsy', 'beginner', 'idle'] as const) {
+    if (onlyStyle && style !== onlyStyle) continue;
     const results = Array.from({ length: +runs }, () => fight(role, style));
     const mean = (value: (r: (typeof results)[0]) => number) => results.reduce((sum, r) => sum + value(r), 0) / results.length;
     const won = results.filter((r) => r.raid.stage === 'won');

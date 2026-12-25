@@ -22,7 +22,8 @@ import { HangarStatusHUD } from './components/HangarStatusHUD';
 import { HotkeysGuideWidget } from './components/HotkeysGuideWidget';
 import { BossRaidHUD } from './components/BossRaidHUD';
 import { BossRaidModeController, RaidRole } from './game/BossRaidModeController';
-import { HollowSun } from './components/hollowSun/HollowSun';
+import { RaidScreen } from './components/raid/RaidScreen';
+import { RAIDS } from './components/raid/raids';
 import { HuntingZone } from './components/zone/HuntingZone';
 import { soundManager } from './audio/soundManager';
 import { groupShipWeapons } from './utils/weaponUtils';
@@ -31,10 +32,10 @@ import { Shield, Skull, Trophy, RefreshCw } from 'lucide-react';
 export default function App() {
   const [currentShipClass, setCurrentShipClass] = useState<ShipClass>(PLAYABLE_SHIP_ARCHETYPES.vanguard_brawler);
   const [currentMission, setCurrentMission] = useState<Mission>(() => {
-    // ?sun and ?zone open the new raid and the hunting zone, and so does the published page (see scripts/build-page.mjs)
+    // ?storm, ?sun and ?zone open a raid or the hunting zone, and so does the published page (see scripts/build-page.mjs)
     const asked = new URLSearchParams(window.location.search);
-    const start = asked.has('sun') ? 'sun' : asked.has('zone') ? 'zone' : document.documentElement.dataset.start;
-    return MISSIONS.find((m) => (start === 'sun' ? m.isHollowSun : start === 'zone' ? m.isHuntingZone : m.isBossRaidMode)) ?? MISSIONS[0];
+    const start = ['storm', 'sun', 'zone'].find((name) => asked.has(name)) ?? document.documentElement.dataset.start;
+    return MISSIONS.find((m) => (start === 'storm' ? m.raid === 'singingStorm' : start === 'sun' ? m.raid === 'hollowSun' : start === 'zone' ? m.isHuntingZone : m.isBossRaidMode)) ?? MISSIONS[0];
   });
   const [raidRole, setRaidRole] = useState<RaidRole>('tank');
 
@@ -284,7 +285,7 @@ export default function App() {
 
   // Initialize engine on first load or mission change
   useEffect(() => {
-    if (!currentMission.isHuntingZone && !currentMission.isHollowSun) initEngine(currentShipClass, currentMission, raidRole);
+    if (!currentMission.isHuntingZone && !currentMission.raid) initEngine(currentShipClass, currentMission, raidRole);
   }, []);
 
   const handleTakeControlOfShip = useCallback((targetId: string) => {
@@ -724,11 +725,12 @@ export default function App() {
 
   const selectMission = (mission: Mission) => {
     setCurrentMission(mission);
-    if (mission.isHuntingZone || mission.isHollowSun) engineRef.current = null; // it runs its own engine
+    if (mission.isHuntingZone || mission.raid) engineRef.current = null; // it runs its own engine
     else initEngine(currentShipClass, mission, raidRole);
   };
 
-  if (currentMission.isHollowSun) return <HollowSun mission={currentMission} onSelectMission={selectMission} />;
+  const raidKit = RAIDS.find((kit) => kit.id === currentMission.raid);
+  if (raidKit) return <RaidScreen key={raidKit.id} kit={raidKit} mission={currentMission} onSelectMission={selectMission} />;
   if (currentMission.isHuntingZone) return <HuntingZone mission={currentMission} onSelectMission={selectMission} />;
 
   const engine = engineRef.current;

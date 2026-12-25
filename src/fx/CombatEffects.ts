@@ -7,7 +7,7 @@ import { Glows } from './Glows';
 import { Particles } from './Particles';
 import { Ribbons } from './Ribbons';
 import { approach, between, colourOf, Vec3Like } from './shared';
-import { Shields } from './Shields';
+import { isLong, shieldForm, Shields } from './Shields';
 import { Trails } from './Trails';
 import { createLane, createSector, zoneTime } from './zones';
 
@@ -15,6 +15,8 @@ const WHITE = colourOf('#ffffff');
 const FIRE = colourOf('#ff7a1c');
 const EMBER = colourOf('#ffb347');
 const RED = colourOf('#ff3b30');
+const GOLD = new THREE.Color(1.0, 0.47, 0.02);
+const VIOLET = new THREE.Color(0.40, 0.13, 1.0);
 const ALLY_ENGINE = colourOf('#4fd8ff');
 const ENEMY_ENGINE = colourOf('#ff8242');
 const SHIELD = colourOf('#38bdf8');
@@ -39,7 +41,7 @@ const ENGINES: Partial<Record<ModelType, Engines>> = {
   mob_skiff: { nozzles: [[0.02, 0.05, -1.9], [-0.8, 0, -1.55]], width: 0.34 },
   mob_hauler: { nozzles: [[0.75, 0, -3.6], [-0.75, 0, -3.6]], width: 0.5 },
 };
-const NO_ENGINES: ModelType[] = ['station', 'shield_generator', 'boss_leviathan', 'mob_ray', 'mob_mender', 'mob_jelly', 'raid_mote', 'boss_caldrith'];
+const NO_ENGINES: ModelType[] = ['station', 'shield_generator', 'boss_leviathan', 'mob_ray', 'mob_mender', 'mob_jelly', 'raid_mote', 'boss_caldrith', 'raid_echo', 'boss_ondrith'];
 
 /** Seconds that the boss breaks up before it blows apart. */
 const BOSS_BREAKUP = 2.4;
@@ -453,34 +455,42 @@ export class CombatEffects {
 
   // ---------------------------------------------------------------- Shields
 
+  /** A spot on the bubble around a ship: turned from its nose, and tilted upwards. */
+  private onShield(ship: ShipEntity, turned: number, tilt: number) {
+    const [wide, high, long] = shieldForm(ship);
+    const radius = ShipModelBuilder.getShieldRadius(ship.shipClass.modelType);
+    const [x, y, z] = [Math.sin(turned) * Math.cos(tilt) * wide * radius, Math.sin(tilt) * high * radius, Math.cos(turned) * Math.cos(tilt) * long * radius];
+    const [sin, cos] = [Math.sin(ship.rotation.y), Math.cos(ship.rotation.y)];
+    return { x: ship.position.x + x * cos + z * sin, y: ship.position.y + y, z: ship.position.z + z * cos - x * sin };
+  }
+
   private shatter(ship: ShipEntity, side: number) {
     if (this.breakups.has(ship.id)) return;
-    const radius = ShipModelBuilder.getShieldRadius(ship.shipClass.modelType);
-    const middle = ship.rotation.y + (side * Math.PI) / 2;
-    const count = Math.round(20 + radius * 1.6);
+    // Pieces of a giant's shield do not have to be giant
+    const size = isLong(ship) ? 15 : ShipModelBuilder.getShieldRadius(ship.shipClass.modelType);
+    const tint = ship.twoTone ? (side % 2 ? VIOLET : GOLD) : RED;
+    const middle = (side * Math.PI) / 2;
+    const count = Math.round(20 + size * 1.6);
     for (let i = 0; i < count; i++) {
-      const bearing = middle + between(-0.75, 0.75);
-      const tilt = between(-0.7, 0.8);
-      const out = { x: Math.sin(bearing) * Math.cos(tilt), y: Math.sin(tilt) * 0.62, z: Math.cos(bearing) * Math.cos(tilt) };
-      const v = between(4, 13) + radius * 0.3;
+      const [turned, tilt] = [middle + between(-0.75, 0.75), between(-0.7, 0.8)];
+      const way = turned + ship.rotation.y;
+      const v = between(4, 13) + size * 0.3;
       this.particles.speck(
-        'plate',
-        { x: ship.position.x + out.x * radius, y: ship.position.y + out.y * radius, z: ship.position.z + out.z * radius },
-        out.x * v, out.y * v + between(-2, 2), out.z * v,
-        Math.random() < 0.7 ? RED : SHIELD, radius * between(0.045, 0.1), between(0.7, 1.6), 1.7
+        'plate', this.onShield(ship, turned, tilt),
+        Math.sin(way) * Math.cos(tilt) * v, Math.sin(tilt) * 0.62 * v + between(-2, 2), Math.cos(way) * Math.cos(tilt) * v,
+        ship.twoTone || Math.random() < 0.7 ? tint : SHIELD, size * between(0.045, 0.1), between(0.7, 1.6), 1.7
       );
     }
-    const at = { x: ship.position.x + Math.sin(middle) * radius, y: ship.position.y, z: ship.position.z + Math.cos(middle) * radius };
-    this.flash(at, radius * 0.8, RED, 0.9, 0.3);
-    this.particles.ring(at, Math.sin(middle), 0, Math.cos(middle), RED, radius * 0.3, radius * 1.15, radius * 0.07, 0.5, 0.6);
-    this.illuminate(at, RED, radius * 24, 5);
+    const at = this.onShield(ship, middle, 0);
+    const way = middle + ship.rotation.y;
+    this.flash(at, size * 0.8, tint, 0.9, 0.3);
+    this.particles.ring(at, Math.sin(way), 0, Math.cos(way), tint, size * 0.3, size * 1.15, size * 0.07, 0.5, 0.6);
+    this.illuminate(at, tint, size * 24, 5);
   }
 
   private shieldBack(ship: ShipEntity, side: number) {
-    const radius = ShipModelBuilder.getShieldRadius(ship.shipClass.modelType);
-    const middle = ship.rotation.y + (side * Math.PI) / 2;
-    const at = { x: ship.position.x + Math.sin(middle) * radius * 0.9, y: ship.position.y, z: ship.position.z + Math.cos(middle) * radius * 0.9 };
-    this.flash(at, radius * 0.8, SHIELD, 0.8, 0.5);
+    const size = isLong(ship) ? 15 : ShipModelBuilder.getShieldRadius(ship.shipClass.modelType);
+    this.flash(this.onShield(ship, (side * Math.PI) / 2, 0), size * 0.8, ship.twoTone ? (side % 2 ? VIOLET : GOLD) : SHIELD, 0.8, 0.5);
   }
 
   // ---------------------------------------------------------------- Weapons

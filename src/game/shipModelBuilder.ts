@@ -5,7 +5,9 @@ import { Faction, FiringArc, ModelType, Weapon } from '../types';
 import { getWeaponColorTheme } from '../utils/weaponUtils';
 import { buildMeridian, buildSolace, buildWisp } from './auroraFleet';
 import { createLane, createSector } from '../fx/zones';
-import { RAID_MODELS } from './hollowSun/view/raidModels';
+import { SUN_MODELS } from './hollowSun/view/sunModels';
+import { CREW_MODELS } from './raid/view/crewModels';
+import { STORM_MODELS } from './singingStorm/view/stormModels';
 import { buildHauler, buildJelly, buildMender, buildRay, buildSkiff } from './zone/view/mobModels';
 
 const MOB_MODELS = { mob_ray: buildRay, mob_skiff: buildSkiff, mob_hauler: buildHauler, mob_mender: buildMender, mob_jelly: buildJelly };
@@ -264,8 +266,10 @@ export class ShipModelBuilder {
       case 'raid_vesper':
       case 'raid_javelin':
       case 'raid_mote':
-      case 'boss_caldrith': {
-        const model = RAID_MODELS[modelType]();
+      case 'boss_caldrith':
+      case 'raid_echo':
+      case 'boss_ondrith': {
+        const model = { ...CREW_MODELS, ...SUN_MODELS, ...STORM_MODELS }[modelType]();
         group.userData.parts = model.userData.parts;
         group.add(model);
         return group;
@@ -1376,6 +1380,8 @@ export class ShipModelBuilder {
       case 'raid_javelin': return 6.4;
       case 'raid_mote': return 2.6;
       case 'boss_caldrith': return 23;
+      case 'raid_echo': return 3.4;
+      case 'boss_ondrith': return 44;
       case 'mob_ray': return 3.8;
       case 'mob_skiff': return 2.9;
       case 'mob_hauler': return 5.4;
@@ -1423,6 +1429,8 @@ export class ShipModelBuilder {
       case 'raid_javelin': return 3.6;
       case 'raid_mote': return 2;
       case 'boss_caldrith': return 16;
+      case 'raid_echo': return 2.6;
+      case 'boss_ondrith': return 12;
       case 'mob_ray': return 2.8;
       case 'mob_skiff': return 2.2;
       case 'mob_hauler': return 4.0;

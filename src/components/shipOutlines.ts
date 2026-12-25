@@ -1,7 +1,7 @@
 import type { ModelType } from '../types';
 
 // Top-down outlines in ship units, nose up. They follow the hulls in game/auroraFleet.ts and
-// game/hollowSun/view/raidModels.ts.
+// game/raid/view/crewModels.ts.
 export interface ShipOutline {
   hull: string;
   wing: string;

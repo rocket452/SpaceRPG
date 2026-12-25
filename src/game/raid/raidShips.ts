@@ -1,7 +1,8 @@
-/** Builds the ships of the raid: crew, boss and motes. */
-import type { ShieldArcs, ShipClass, ShipEntity } from '../../types';
+/** Builds the ships of a raid: crew, boss and small enemies. */
+import type { ModelType, ShieldArcs, ShipClass, ShipEntity } from '../../types';
 import { PLAYABLE_SHIP_ARCHETYPES } from '../ShipArchetypeDefinitions';
-import { BOSS_NAME, LEVELS, Difficulty, RAID, RaidShip } from './raidData';
+import type { RaidShip } from './crewData';
+import type { Minion } from './RaidBattle';
 
 const arcs = (max: number): ShieldArcs => ({
   front: { current: max, max }, starboard: { current: max, max }, back: { current: max, max }, port: { current: max, max },
@@ -28,16 +29,17 @@ export function buildCrewShip(id: string, name: string, kit: RaidShip, isPlayer:
   return ship;
 }
 
-export function buildBoss(difficulty: Difficulty): ShipEntity {
-  const ship = build('caldrith', BOSS_NAME, 'beta', { modelType: 'boss_caldrith', maxHull: RAID.hull * LEVELS[difficulty].hull, maxSpeed: 0, turnRate: RAID.turn }, RAID.face[0] * LEVELS[difficulty].hull);
+/** `turnRate` and speed do not matter: each raid moves its boss itself. */
+export function buildBoss(id: string, name: string, modelType: ModelType, hull: number, shield: number): ShipEntity {
+  const ship = build(id, name, 'beta', { modelType, maxHull: hull, maxSpeed: 0, turnRate: 0 }, shield);
   ship.raidRole = 'boss';
   return ship;
 }
 
-/** Motes are used again and again, so that their models are ready from the start. */
-export function buildMote(index: number): ShipEntity {
-  const ship = build(`mote_${index}`, 'Mote', 'beta', { modelType: 'raid_mote', maxHull: RAID.motes.hull, maxSpeed: RAID.motes.speed, turnRate: 90 }, 0);
+/** Waits unseen until it is needed. */
+export function buildMinion(id: string, name: string, modelType: ModelType, hull: number): Minion {
+  const ship = build(id, name, 'beta', { modelType, maxHull: hull, maxSpeed: 0, turnRate: 90 }, 0);
   ship.isMinion = true;
   ship.isDestroyed = true;
-  return ship;
+  return { ship, flying: false, slow: 0, lured: null, age: 0 };
 }

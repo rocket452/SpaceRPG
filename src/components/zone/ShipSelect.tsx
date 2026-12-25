@@ -53,7 +53,7 @@ export const ShipSelect: React.FC<ShipSelectProps> = ({ progress, onClose, onLau
           </div>
           <div className="flex gap-2 text-sm">
             {onClose && <button onClick={onClose} className="rounded-lg border border-slate-600 px-4 py-2 text-slate-200 hover:bg-slate-800">Back to the hunt</button>}
-            <button onClick={onRaid} className="rounded-lg border border-amber-300/60 px-4 py-2 text-amber-100 hover:bg-amber-300/10">Raid: The Hollow Sun</button>
+            <button onClick={onRaid} className="rounded-lg border border-amber-300/60 px-4 py-2 text-amber-100 hover:bg-amber-300/10">To the raids</button>
             <button onClick={onLeave} className="rounded-lg border border-slate-600 px-4 py-2 text-slate-200 hover:bg-slate-800">Other missions</button>
           </div>
         </div>

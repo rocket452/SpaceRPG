@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import type { Crew, HollowSunRaid } from '../../game/hollowSun/HollowSunRaid';
-import { LEVELS, SCRIPT } from '../../game/hollowSun/raidData';
-import { fitted, rollRewards, takeReward } from '../../game/hollowSun/raidRewards';
+import { LEVELS } from '../../game/raid/crewData';
+import type { Crew, RaidBattle } from '../../game/raid/RaidBattle';
+import { fitted, rollRewards, takeReward } from '../../game/raid/raidRewards';
 import { GEAR, RARITY } from '../../game/zone/zoneData';
 import { clock, ROLE_ICONS } from './RaidHud';
+import type { RaidKit } from './raidKit';
 
 interface RaidResultProps {
-  raid: HollowSunRaid;
+  raid: RaidBattle<any, any>;
+  kit: RaidKit;
   /** The time is a new record. */
   fastest: boolean;
   onAgain: () => void;
@@ -14,24 +16,9 @@ interface RaidResultProps {
   onLeave: () => void;
 }
 
-/** The most useful thing to do better next time. */
-function lesson(raid: HollowSunRaid): string {
-  const { player, counts } = raid;
-  const { tally } = player;
-  const role = player.kit.role;
-  if (counts.missed > 1) return 'Starfall was missed several times. Three ships in the blue circle are enough, so be one of them.';
-  if (tally.avoidable > tally.taken * 0.45 && tally.avoidable > 1500) return 'Most of your damage came from marked ground. Leave the coloured shapes first, everything else can wait.';
-  if (counts.fed > 2) return 'Motes mended Caldrith several times. The Storm of the Javelin and the Challenge of the Bulwark deal with them quickly.';
-  if (counts.interrupted < 2) return 'Break a face while it is getting ready to attack. That stuns Caldrith and keeps the side open longer.';
-  if (role === 'tank' && tally.perfect < 2) return 'Brace when the closing ring turns white. The hit then goes back to Caldrith.';
-  if (role === 'dps' && tally.breaks < 2) return 'Fire the Breaker at the face that is called, then keep your charge for the open side.';
-  if (role === 'healer' && tally.lost > 0) return 'Keep yourself alive first. Sanctuary halves the damage for everybody in it, including you.';
-  return raid.stage === 'won' ? 'Well flown. Try the next difficulty, or another role.' : 'Hide behind a moon as soon as the light breaks out, its shadow keeps moving.';
-}
-
-export const RaidResult: React.FC<RaidResultProps> = ({ raid, fastest, onAgain, onRoles, onLeave }) => {
+export const RaidResult: React.FC<RaidResultProps> = ({ raid, kit, fastest, onAgain, onRoles, onLeave }) => {
   const won = raid.stage === 'won';
-  const [rewards] = useState(() => (won ? rollRewards(raid.difficulty).map((piece) => ({ piece, now: fitted(piece) })) : []));
+  const [rewards] = useState(() => (won ? rollRewards(raid.difficulty, kit.reward).map((piece) => ({ piece, now: fitted(piece) })) : []));
   const [taken, setTaken] = useState<number | null>(null);
   const top = { dealt: Math.max(1, ...raid.crew.map((c) => c.tally.dealt)), healed: Math.max(1, ...raid.crew.map((c) => c.tally.healed)) };
   const row = (c: Crew) => {
@@ -58,14 +45,14 @@ export const RaidResult: React.FC<RaidResultProps> = ({ raid, fastest, onAgain, 
       <div className="w-full max-w-2xl space-y-4 rounded-2xl border border-slate-700 bg-[#0d0b16]/95 p-5 text-slate-100">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
-            <h2 className="text-2xl font-bold" style={{ color: won ? '#ffd98a' : '#ff9a8a' }}>{won ? 'The sun is free' : 'The crew was lost'}</h2>
+            <h2 className="text-2xl font-bold" style={{ color: won ? '#ffd98a' : '#ff9a8a' }}>{won ? kit.won : 'The crew was lost'}</h2>
             <p className="text-sm text-slate-300">
               {won ? `${LEVELS[raid.difficulty].name}, ${clock(raid.elapsed)}${fastest ? ', your fastest yet' : ''}`
-                : `Caldrith had ${((100 * raid.boss.hull) / raid.boss.maxHull).toFixed(0)}% of its hull left, in phase ${raid.phase + 1} of ${SCRIPT.length}, after ${clock(raid.elapsed)}`}
+                : `${kit.boss} had ${((100 * raid.boss.hull) / raid.boss.maxHull).toFixed(0)}% of its hull left, in phase ${raid.phase + 1} of ${kit.phases}, after ${clock(raid.elapsed)}`}
             </p>
           </div>
           <div className="text-right text-xs text-slate-300">
-            <div>Faces broken: {raid.counts.breaks}. Attacks stopped: {raid.counts.interrupted}</div>
+            {kit.facts(raid).map((fact) => <div key={fact}>{fact}</div>)}
             {raid.player.kit.role === 'tank' && <div>Perfect braces: {raid.player.tally.perfect}</div>}
           </div>
         </div>
@@ -77,7 +64,7 @@ export const RaidResult: React.FC<RaidResultProps> = ({ raid, fastest, onAgain, 
 
         {won && (
           <div>
-            <div className="mb-1.5 text-sm font-semibold text-amber-200">{taken === null ? 'Choose one Sunforged part. It works in Haven Reach and in this raid.' : `${GEAR[rewards[taken].piece.slot].name} fitted.`}</div>
+            <div className="mb-1.5 text-sm font-semibold text-amber-200">{taken === null ? `Choose one ${kit.reward} part. It works in Haven Reach and in every raid.` : `${GEAR[rewards[taken].piece.slot].name} fitted.`}</div>
             <div className="grid grid-cols-3 gap-2">
               {rewards.map(({ piece, now }, i) => (
                 <button key={piece.slot} disabled={taken !== null} onClick={() => { takeReward(piece); setTaken(i); }}
@@ -90,7 +77,7 @@ export const RaidResult: React.FC<RaidResultProps> = ({ raid, fastest, onAgain, 
             </div>
           </div>
         )}
-        <p className="rounded-lg bg-white/5 px-3 py-2 text-sm text-slate-200">{lesson(raid)}</p>
+        <p className="rounded-lg bg-white/5 px-3 py-2 text-sm text-slate-200">{kit.lesson(raid)}</p>
 
         <div className="flex flex-wrap justify-end gap-2">
           <button onClick={onLeave} className="rounded-lg px-4 py-2 text-sm text-slate-300 hover:text-white">Other missions</button>

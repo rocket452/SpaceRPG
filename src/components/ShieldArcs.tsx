@@ -32,12 +32,14 @@ interface ShieldArcsProps {
   marked?: ShieldArcKey;
   /** Scorch on each side, which makes the next hit there worse. */
   scorch?: Partial<Record<ShieldArcKey, number>>;
+  /** Fixed colours for the sides, for a raid in which their colour matters. */
+  tints?: Partial<Record<ShieldArcKey, string>>;
   /** Where the enemy is, in degrees clockwise from the nose. */
   toward?: number;
 }
 
 /** The four shield sides around the ship, nose up, each with its own strength. A side shrinks to its middle as it weakens. */
-export const ShieldArcs: React.FC<ShieldArcsProps> = ({ ship, className, small, marked, scorch, toward }) => {
+export const ShieldArcs: React.FC<ShieldArcsProps> = ({ ship, className, small, marked, scorch, tints, toward }) => {
   const seen = useRef<{ id: string; value: Record<string, number>; hit: Record<string, number> }>({ id: '', value: {}, hit: {} });
   const now = performance.now();
   if (seen.current.id !== ship.id) seen.current = { id: ship.id, value: {}, hit: {} };
@@ -55,7 +57,7 @@ export const ShieldArcs: React.FC<ShieldArcsProps> = ({ ship, className, small, 
         value[key] = current;
         const flash = Math.max(0, 1 - (now - (hit[key] ?? -FLASH)) / FLASH);
         const down = share <= 0.05;
-        const color = shieldColor(share);
+        const color = tints?.[key] ?? shieldColor(share);
         return (
           <g key={key}>
             <g transform={`rotate(${turn})`} fill="none" strokeLinecap="round">
@@ -70,7 +72,7 @@ export const ShieldArcs: React.FC<ShieldArcsProps> = ({ ship, className, small, 
               {marked === key && <path d="M -10 -34 L 0 -49 L 10 -34 Z" fill="#ffffff" />}
             </g>
             {!small && (
-              <text x={at[0]} y={at[1]} dy="0.36em" textAnchor="middle" fontSize={14} fontWeight={700} fill={down ? '#ff8a7a' : share > 0.6 ? '#ffffff' : color}
+              <text x={at[0]} y={at[1]} dy="0.36em" textAnchor="middle" fontSize={14} fontWeight={700} fill={down ? '#ff8a7a' : share > 0.6 ? '#ffffff' : shieldColor(share)}
                 className="tabular-nums">{Math.round(current)}</text>
             )}
           </g>

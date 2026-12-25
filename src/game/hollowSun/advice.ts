@@ -1,16 +1,9 @@
 /** The one thing that the player should do now. Shown in the middle of the screen. */
+import { SIDE_NAME, SIDES, SKILL } from '../raid/crewData';
+import type { Advice } from '../raid/RaidBattle';
+import { bearing, CENTRE, gap, sideToward, wrap } from '../raid/space';
 import type { HollowSunRaid } from './HollowSunRaid';
-import { FACE_NAME, POWERS, RAID, SIDE_NAME, SIDES, SKILL } from './raidData';
-import { bearing, CENTRE, gap, sideToward, wrap } from './space';
-
-export interface Advice {
-  text: string;
-  color: string;
-  /** Seconds that are left for it. */
-  left?: number;
-  /** Something bad happens otherwise. */
-  urgent?: boolean;
-}
+import { FACE_NAME, POWERS, RAID } from './sunData';
 
 const SAFE = '#8fd0ff';
 
@@ -68,7 +61,7 @@ export function advise(raid: HollowSunRaid): Advice | null {
   if (kit.role === 'healer' ? !raid.alive().some((c) => c !== player && gap(c.ship.position, me) < SKILL.tether.reach) : far > SKILL.gunReach) {
     return { text: kit.role === 'healer' ? 'Too far away to heal. Fly to the others' : 'Too far away for your guns. Fly closer', color: '#ffd76a' };
   }
-  if (raid.motes.some((m) => m.flying && gap(m.ship.position, CENTRE) < 60) && kit.role !== 'healer') return { text: kit.role === 'tank' ? 'Challenge pulls the motes to you' : 'Shoot the motes before they arrive', color: POWERS.motes.color };
+  if (raid.minions.some((m) => m.flying && gap(m.ship.position, CENTRE) < 60) && kit.role !== 'healer') return { text: kit.role === 'tank' ? 'Challenge pulls the motes to you' : 'Shoot the motes before they arrive', color: POWERS.motes.color };
   const open = SIDES.find((side) => raid.faces[side].broken && raid.faces[side].left > 1);
   if (open) {
     if (sideToward(raid.boss, me) !== open) return kit.role === 'dps' ? { text: `The ${FACE_NAME[open]} side is open. Get in front of it`, color: '#ffd76a', left: raid.faces[open].left } : null;

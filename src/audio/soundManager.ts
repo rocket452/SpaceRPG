@@ -305,6 +305,44 @@ class SoundManager {
     this.playGlide('sine', 220, 70, 0.3, 0.4);
   }
 
+  /** One note of the storm singer. Gold rises, violet falls, so that the two can be told apart by ear. */
+  public playTone(gold: boolean, quiet: boolean) {
+    const volume = quiet ? 0.05 : 0.13;
+    const [from, to] = gold ? [262, 415] : [277, 165];
+    this.playGlide('sine', from, to, volume * 1.5, 1.1);
+    this.playGlide('triangle', from * 1.5, to * 1.5, volume * 0.45, 0.9, 0.05);
+    this.playGlide('sine', from / 2, to / 2, volume, 1.3);
+  }
+
+  /** A wave caught with the right side. Each one in a row is a step higher. */
+  public playCatch(streak: number) {
+    const note = [523.3, 587.3, 659.3, 784, 880, 1046.5][Math.min(5, streak)];
+    this.playNotes([[note, 0], [note * 1.5, 0.05]], 0.09, 0.32);
+  }
+
+  public playDiscord() {
+    this.playGlide('sawtooth', 196, 92, 0.1, 0.4);
+    this.playGlide('sawtooth', 207, 98, 0.1, 0.4);
+  }
+
+  public playSnap() {
+    this.playGlide('triangle', 420, 58, 0.34, 0.2);
+    this.playNoise(0.16, 0.3);
+  }
+
+  /** Something huge comes out of the clouds. */
+  public playBreach() {
+    this.playGlide('sine', 48, 120, 0.4, 0.7);
+    this.playGlide('sine', 130, 34, 0.42, 1.3, 0.25);
+    this.playNoise(1.3, 0.34);
+  }
+
+  public playThunder() {
+    this.playNoise(0.14, 0.4);
+    this.playGlide('sine', 92, 28, 0.4, 1.5, 0.05);
+    this.playNoise(1.7, 0.2);
+  }
+
   /** A low roar for as long as the light burns. */
   public playEclipse(seconds: number) {
     this.playGlide('sawtooth', 55, 82, 0.09, seconds);

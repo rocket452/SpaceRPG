@@ -110,7 +110,9 @@ export type ModelType =
   | 'raid_vesper'
   | 'raid_javelin'
   | 'raid_mote'
-  | 'boss_caldrith';
+  | 'boss_caldrith'
+  | 'boss_ondrith'
+  | 'raid_echo';
 
 export type CarrierDesignId =
   | 'transtellar'
@@ -225,6 +227,8 @@ export interface ShipEntity {
 
   // MMO Boss Raid Role
   raidRole?: 'tank' | 'dps' | 'support' | 'boss' | 'generator';
+  /** Its shield plates are gold in front and behind, violet left and right, see singingStorm/. */
+  twoTone?: boolean;
 
   /** Set on the common mobs of the hunting zone. */
   mob?: MobState;
@@ -380,5 +384,6 @@ export interface Mission {
   isSiegeMode?: boolean;
   isBossRaidMode?: boolean;
   isHuntingZone?: boolean;
-  isHollowSun?: boolean;
+  /** A raid with rules and screens of its own. */
+  raid?: 'hollowSun' | 'singingStorm';
 }

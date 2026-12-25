@@ -7,6 +7,11 @@ import { approach, fxMaterial, InstancePool, NOISE } from './shared';
 export const ARCS: ShieldArcKey[] = ['front', 'port', 'back', 'starboard'];
 /** Height of the bubble against its width. */
 const FLATTEN = 0.62;
+/** Ondrith is long and flat: width and height of its bubble against its length. */
+const LONG = [0.6, 0.24];
+export const isLong = (ship: ShipEntity) => !!ship.twoTone && ship.raidRole === 'boss';
+/** Width, height and length of the bubble as shares of its radius. */
+export const shieldForm = (ship: ShipEntity): [number, number, number] => (isLong(ship) ? [LONG[0], LONG[1], 1] : [1, FLATTEN, 1]);
 /** At or below this share a side counts as gone. The engine lets shots through at the same value. */
 const GONE = 0.05;
 const HITS = 4;
@@ -17,12 +22,12 @@ const vertex = /* glsl */ `
 attribute vec3 bary;
 attribute vec4 c0, c1, c2;     // the three cell centres of this triangle, with a random number each
 attribute vec4 a0;             // centre, radius
-attribute vec4 a1;             // sine and cosine of the heading, 1 for a raid boss, seed
+attribute vec4 a1;             // sine and cosine of the heading, kind, seed
 attribute vec4 a2, a3, a4;     // per side: strength 0-1, struck 0-1, how much of it stands 0-1
 attribute vec4 a5, a6, a7, a8; // hits: direction times force, age plus the side
 varying vec3 vBary, vAt, vNormal2, vWorld;
 flat varying vec4 vC0, vC1, vC2, vLevel, vStruck, vUp, vH0, vH1, vH2, vH3;
-flat varying vec2 vKind;       // 1 for a raid boss, seed
+flat varying vec2 vKind;       // kind, see KIND, and seed
 vec3 turn(vec3 p) { return vec3(p.x * a1.y + p.z * a1.x, p.y, p.z * a1.y - p.x * a1.x); }
 void main() {
   vBary = bary; vC0 = c0; vC1 = c1; vC2 = c2;
@@ -30,8 +35,9 @@ void main() {
   vH0 = a5; vH1 = a6; vH2 = a7; vH3 = a8;
   vKind = a1.zw;
   vAt = position;
-  vNormal2 = turn(normalize(position / vec3(1.0, ${FLATTEN}, 1.0)));
-  vWorld = a0.xyz + turn(position * vec3(1.0, ${FLATTEN}, 1.0)) * a0.w;
+  vec3 form = a1.z > 2.5 ? vec3(${LONG[0].toFixed(2)}, ${LONG[1].toFixed(2)}, 1.0) : vec3(1.0, ${FLATTEN}, 1.0);
+  vNormal2 = turn(normalize(position / form));
+  vWorld = a0.xyz + turn(position * form) * a0.w;
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }`;
 
@@ -82,10 +88,12 @@ void main() {
 
   vec3 c = mix(vec3(0.94, 0.06, 0.05), vec3(0.98, 0.42, 0.03), smoothstep(0.28, 0.32, level));
   c = mix(c, vec3(0.04, 0.5, 0.95), smoothstep(0.58, 0.62, level));
-  if (vKind.x > 0.5) c = side == 0 ? vec3(1.0, 0.44, 0.03) : side == 1 ? vec3(1.0, 0.09, 0.05) : side == 2 ? vec3(0.44, 0.16, 1.0) : vec3(0.03, 0.5, 1.0);
+  bool caldrith = vKind.x > 0.5 && vKind.x < 1.5, tones = vKind.x > 1.5;
+  if (tones) c = side == 0 || side == 2 ? vec3(1.0, 0.47, 0.02) : vec3(0.40, 0.13, 1.0);
+  if (caldrith) c = side == 0 ? vec3(1.0, 0.44, 0.03) : side == 1 ? vec3(1.0, 0.09, 0.05) : side == 2 ? vec3(0.44, 0.16, 1.0) : vec3(0.03, 0.5, 1.0);
   float full = mix(0.35, 1.0, smoothstep(cell.w - 0.12, cell.w + 0.02, level * 1.35)); // weak sides have dead cells
   float unsteady = level < 0.3 ? 0.55 + 0.45 * step(0.35, hash2(vec2(cell.w * 91.0, floor(uTime * 14.0)))) : 1.0;
-  c *= 1.0 + 0.9 * (1.0 - smoothstep(0.55, 0.62, level)) * (1.0 - vKind.x);                              // warnings stand out
+  c *= 1.0 + 0.9 * (1.0 - smoothstep(0.55, 0.62, level)) * (vKind.x > 0.5 ? 0.0 : 1.0);                              // warnings stand out
 
   vec3 eye = normalize(cameraPosition - vWorld);
   float rim = pow(1.0 - abs(dot(normalize(vNormal2), eye)), 2.6);
@@ -98,10 +106,12 @@ void main() {
   float idle = (0.02 + 0.07 * belt + 0.16 * rim + 0.1 * glow + line * (0.05 + 0.16 * belt + 0.12 * rim)) * full * shimmer;
   idle = (idle + frame * 0.42) * unsteady * (gl_FrontFacing ? 1.0 : 0.6);
   vec2 e = hit(vH0, cell.xyz, at, side) + hit(vH1, cell.xyz, at, side) + hit(vH2, cell.xyz, at, side) + hit(vH3, cell.xyz, at, side);
+  // Ondrith itself should be seen, so its plates hardly show until they are hit
+  if (vKind.x > 2.5) idle *= 0.3;
   float flash = struck * (0.06 + 0.22 * rim + line * 0.32 + frame * 0.6) * (gl_FrontFacing ? 1.0 : 0.5);
   vec3 bright = mix(c, vec3(1.0), 0.35);
   vec3 col = c * (idle * 1.5 + flash * 1.6) + c * e.y * 1.3 + mix(c, bright, 0.5) * e.x * (0.6 + line * 1.9) + bright * fresh * (0.5 + line * 1.6);
-  gl_FragColor = vec4(col * there * (1.0 - 0.45 * vKind.x), 0.0);
+  gl_FragColor = vec4(col * there * (vKind.x > 2.5 ? 0.5 : caldrith ? 0.55 : tones ? 0.62 : 1.0), 0.0);
 }`;
 
 /** Sphere of triangles whose shader draws one six-sided cell around every corner. */
@@ -130,6 +140,9 @@ function honeycombSphere(detail: number): THREE.BufferGeometry {
   sphere.dispose();
   return geometry;
 }
+
+/** 0: colour by strength. 1: the four colours of Caldrith. 2: gold and violet. 3: the same around Ondrith. */
+const kindOf = (ship: ShipEntity) => (ship.shipClass.modelType === 'boss_caldrith' ? 1 : isLong(ship) ? 3 : ship.twoTone ? 2 : 0);
 
 interface Hit {
   id: string;
@@ -229,8 +242,9 @@ export class Shields {
       }
       const dx = impact.position.x - ship.position.x;
       const dz = impact.position.z - ship.position.z;
-      const x = dx * cos - dz * sin;
-      const y = (impact.position.y - ship.position.y) / FLATTEN;
+      const [wide, high] = shieldForm(ship);
+      const x = (dx * cos - dz * sin) / wide;
+      const y = (impact.position.y - ship.position.y) / high;
       const z = dx * sin + dz * cos;
       const length = Math.hypot(x, y, z) || 1;
       hit.x = x / length;
@@ -244,7 +258,7 @@ export class Shields {
     let i = this.pool.next();
     const put = (...values: number[]) => values.forEach((value) => (d[i++] = value));
     put(ship.position.x, ship.position.y, ship.position.z, ShipModelBuilder.getShieldRadius(ship.shipClass.modelType));
-    put(Math.sin(ship.rotation.y), Math.cos(ship.rotation.y), +(ship.shipClass.modelType === 'boss_caldrith'), bubble.seed);
+    put(Math.sin(ship.rotation.y), Math.cos(ship.rotation.y), kindOf(ship), bubble.seed);
     put(...bubble.shares);
     put(...bubble.struck);
     put(...bubble.standing);

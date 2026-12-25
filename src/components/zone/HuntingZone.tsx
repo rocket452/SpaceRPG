@@ -260,7 +260,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
           onLaunch={launch}
           onStartOver={startOver}
           onLeave={() => setShowMissions(true)}
-          onRaid={() => onSelectMission(MISSIONS.find((m) => m.isHollowSun)!)}
+          onRaid={() => onSelectMission(MISSIONS.find((m) => m.raid === 'singingStorm')!)}
         />
       )}
       {showMissions && (
