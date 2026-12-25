@@ -15,7 +15,7 @@ import {
 import { contractDef, contractXp, GearPiece, refillContracts, ZoneProgress } from './zoneProgress';
 import { burstBell, flyBell } from './bells';
 import { flyMender } from './menders';
-import { Pack, PACK_TUNING } from './packs';
+import { contact, Pack } from './packs';
 import { Trial, TRIAL, trialCamp } from './trial';
 import { buildMob, classOf, buildPilotShip, damageAt, defenceAt, MobState, setMobLevel, strengthen } from './zoneShips';
 
@@ -98,7 +98,7 @@ const SMALL_TALK = [
   'Fly through a mender’s line and your shields get the juice.',
   'Haulers can’t turn while they charge. Go around the back.',
   'My hold is full of silk again.',
-  'Let the skiffs rush past, then shoot them in the engines.',
+  'Leave the marked lane and let the skiffs rush past, then shoot them.',
   'Get the Pack Leader and the rest go to pieces.',
   'Good hunting out there.',
   'Bells trail after you in a heap. Then one of them bursts.',
@@ -1222,12 +1222,13 @@ export class HuntingZoneController {
   /** Attack runs that would hit the player as things stand: where they come from, in degrees clockwise from the nose. */
   incoming(): { from: number; side: ShieldArcKey; left: number }[] {
     const { ship } = this.me;
-    return this.mobs.flatMap(({ mob }) => {
+    return this.mobs.flatMap((foe) => {
+      const { mob } = foe;
       const cast = mob!.def.pack && mob!.cast;
       if (!cast || mob!.prey !== ship.id) return [];
       const dx = ship.position.x - cast.x;
       const dz = ship.position.z - cast.z;
-      if (Math.abs(dx * Math.cos(cast.angle) - dz * Math.sin(cast.angle)) > PACK_TUNING.run.reach) return [];
+      if (Math.abs(dx * Math.cos(cast.angle) - dz * Math.sin(cast.angle)) > contact(foe, ship)) return [];
       const side = SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, { x: cast.x, y: 0, z: cast.z });
       return [{ from: (-wrap(Math.atan2(-dx, -dz) - ship.rotation.y) * 180) / Math.PI, side, left: cast.left }];
     });
@@ -1269,7 +1270,7 @@ export class HuntingZoneController {
     if (!mob || mob.mode !== 'fight') return null;
     if (mob.def.pack) {
       if (mob.vent > 0) return { good: true, text: 'Burnt out, no shields: shoot it now' };
-      if (mob.cast || mob.run) return { good: false, text: 'It is about to rush past you' };
+      if (mob.cast || mob.run) return { good: false, text: 'It is about to ram you' };
       return { good: false, text: mob.def.pack.leads ? 'It sends the skiffs. Without it the pack falls apart' : 'Circling. It opens up after an attack run' };
     }
     if (mob.def.swell) {

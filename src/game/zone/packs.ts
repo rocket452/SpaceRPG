@@ -1,12 +1,14 @@
 /**
  * How a pack of skiffs fights. It circles its prey, and every few seconds some of it make an attack run: a lane is
- * marked on the ground, then the skiff shoots down it. A run burns out its engines and takes its shields with them, for
- * longer if it missed, so the moment after a run is the moment to shoot. A Pack Leader sends two at once from opposite sides, the first of
+ * marked on the ground, then the skiff shoots down it. It crashes into the first shield that it touches, or rushes past.
+ * A run burns out its engines and takes its shields with them, for longer if it missed, so the moment after a run is the
+ * moment to shoot. A Pack Leader sends two at once from opposite sides, the first of
  * them at the weakest shield, and when it dies the whole pack falls apart for a while.
  */
 import { soundManager } from '../../audio/soundManager';
 import type { ShieldArcKey, ShipEntity } from '../../types';
 import { ShipFlightController } from '../ShipFlightController';
+import { ShipModelBuilder } from '../shipModelBuilder';
 import type { SpaceCombatEngine } from '../spaceCombatEngine';
 import type { HuntingZoneController, Pilot } from './HuntingZoneController';
 import { burnOut, drifting } from './zoneShips';
@@ -29,11 +31,10 @@ export const PACK_TUNING = {
     /** Seconds that the lane is shown, and its width. */
     warn: 3, width: 9,
     speed: 52,
-    /** How far past its prey a run goes. */
+    /** How far past its prey a run goes when it misses. */
     beyond: 14,
     /** How much of the prey's own flight a run allows for. Nothing would never hit a moving ship, 1 always. */
-    lead: 0.35,
-    reach: 7.5,
+    lead: 0.2,
     color: '#ff8a3c',
   },
   /** Seconds that a skiff is burnt out, without engines and shields, after a hit, after a miss, and when the leader dies. */
@@ -46,6 +47,10 @@ const clamp = (v: number, low: number, high: number) => Math.min(high, Math.max(
 const bearing = (from: { x: number; z: number }, to: { x: number; z: number }) => Math.atan2(to.x - from.x, to.z - from.z);
 /** Where a side of a ship points, seen from its nose. +X is on the left. */
 const POINTS: Record<ShieldArcKey, number> = { front: 0, port: Math.PI / 2, back: Math.PI, starboard: -Math.PI / 2 };
+
+/** Between the middles of the two ships when a run strikes: the hull of the runner touches the shield that the player sees. */
+export const contact = (runner: ShipEntity, struck: ShipEntity) =>
+  ShipModelBuilder.getShieldRadius(struck.shipClass.modelType) + ShipModelBuilder.getHullRadius(runner.shipClass.modelType);
 
 export class Pack {
   private wait = T.first;
@@ -170,7 +175,7 @@ export class Pack {
       cast.left -= dt;
       if (cast.left > 0) return;
       mob.cast = null;
-      mob.run = { angle: cast.angle, left: cast.length, struck: [], at: prey.ship.id };
+      mob.run = { angle: cast.angle, left: cast.length, at: prey.ship.id };
       engine.emitEffect({ kind: 'burst', shipId: ship.id });
       return;
     }
@@ -197,7 +202,7 @@ export class Pack {
   private dash(dt: number, engine: SpaceCombatEngine, ship: ShipEntity, power: number) {
     const mob = ship.mob!;
     const run = mob.run!;
-    const { speed, reach } = T.run;
+    const { speed } = T.run;
     const flight = ShipFlightController.getFlightState(ship);
     ship.shipClass.maxSpeed = speed;
     ship.rotation.y = run.angle;
@@ -207,18 +212,16 @@ export class Pack {
     flight.linearVelocity.x = Math.sin(run.angle) * speed;
     flight.linearVelocity.z = Math.cos(run.angle) * speed;
     run.left -= speed * dt;
-    this.zone.pilots.forEach((pilot) => {
-      const { ship: struck } = pilot;
-      if (struck.isDestroyed || pilot.safe || run.struck.includes(struck.id)) return;
-      if (Math.hypot(struck.position.x - ship.position.x, struck.position.z - ship.position.z) > reach) return;
-      run.struck.push(struck.id);
+    const hit = this.zone.pilots.find((pilot) => !pilot.ship.isDestroyed && !pilot.safe
+      && Math.hypot(pilot.ship.position.x - ship.position.x, pilot.ship.position.z - ship.position.z) <= contact(ship, pilot.ship));
+    if (!hit && run.left > 0) return;
+    if (hit) {
       const damage = mob.def.pack!.damage * power;
-      engine.applyDamage(ship, struck, damage, 'mob_blast');
-      engine.emitEffect({ kind: 'sparks', position: { ...struck.position }, color: T.run.color, count: 18, surface: 'energy' });
-      if (pilot === this.zone.player) this.zone.say(struck.position, `-${Math.round(damage)}`, 'hurt');
-    });
-    if (run.left > 0) return;
-    const hit = run.struck.length > 0;
+      engine.applyDamage(ship, hit.ship, damage, 'mob_blast');
+      const at = { x: (ship.position.x * 2 + hit.ship.position.x) / 3, y: 0, z: (ship.position.z * 2 + hit.ship.position.z) / 3 };
+      engine.emitEffect({ kind: 'sparks', position: at, color: T.run.color, count: 18, surface: 'energy' });
+      if (hit === this.zone.player) this.zone.say(hit.ship.position, `-${Math.round(damage)}`, 'hurt');
+    }
     this.stopRun(ship);
     burnOut(ship, hit ? T.spent.hit : T.spent.miss);
     mob.attackIn = 1;

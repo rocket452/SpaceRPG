@@ -564,6 +564,8 @@ export class ShipCollisionHandler {
 
     // Ordinary mobs of the hunting zone never block the way: they are nudged aside, without damage
     if (shipA.mob || shipB.mob) {
+      // An attack run goes straight: it strikes the shield or rushes past (zone/packs.ts)
+      if (shipA.mob?.run || shipB.mob?.run) return false;
       const [mob, sign] = shipB.mob ? [shipB, 1] : [shipA, -1];
       const push = (minDist - dist) * Math.min(1, 5 * delta) * sign;
       mob.position.x += nx * push;

@@ -52,7 +52,7 @@ export interface MobState {
   /** The line through which a Mender Drone repairs, see menders.ts. */
   link: Link | null;
   /** An attack run that is under way: metres left, whom it hit and whom it was meant for. */
-  run: { angle: number; left: number; struck: string[]; at: string } | null;
+  run: { angle: number; left: number; at: string } | null;
   /** What its four sides had left when it burnt out. */
   kept: number[];
   /** When it made its last one, and when it was last hurt. */
