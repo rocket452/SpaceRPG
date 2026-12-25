@@ -23,12 +23,12 @@ const KEYS: [string, string][] = [
   ['Hold right mouse', 'turn to the mouse'],
   ['Tab', 'pick a target'],
   ['Space', 'fire what points at the enemy'],
-  ['1 2 3', 'fire one gun'],
+  ['1 to 5', 'fire one weapon'],
   ['E', 'ship skill'],
   ['Q', 'special'],
-  ['T', 'choose the part to knock out'],
   ['Arrow keys', 'recharge that shield side'],
   ['M', 'map'],
+  ['I', 'inventory'],
   ['P', 'pause'],
 ];
 
@@ -120,7 +120,7 @@ export const ShipSelect: React.FC<ShipSelectProps> = ({ progress, onClose, onLau
                 onBlur={() => setSure(false)}
                 className={`rounded-lg px-3 py-2 text-sm ${sure ? 'bg-red-900/70 text-red-100' : 'text-slate-400 hover:text-slate-200'}`}
               >
-                {sure ? 'Delete level and gear?' : 'Start over'}
+                {sure ? 'Delete level, gear and weapons?' : 'Start over'}
               </button>
             )}
             <button onClick={() => onLaunch(chosen)} className="rounded-xl bg-cyan-300 px-8 py-3 text-lg font-bold text-slate-950 hover:bg-cyan-200">

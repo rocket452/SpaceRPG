@@ -25,7 +25,8 @@ export const ZONE_TUNING = {
   chainMax: 5,
   lootReach: 34,
   gearChance: 0.1,
-  /** One in so many siege ships is a loaded one: it fires twice, and carries gear for sure. */
+  weaponChance: 0.1,          // per pod, like gear. Which one depends on who carried it, see `carries`
+  /** One in so many siege ships is a loaded one: it fires twice, and carries gear and a good weapon for sure. */
   loaded: { chance: 0.12, hull: 1.2, xp: 1.8, credits: 2.5, again: 3.2, swing: 0.9 },
   /** Growth per level above the first. */
   mob: { hull: 0.17, damage: 0.13, xp: 0.12 },
@@ -102,6 +103,8 @@ export interface MobDef {
   /** Seconds that a chain lasts after it is destroyed. */
   chain?: number;
   drop: string;
+  /** The weapons that it can leave behind, see YARD_WEAPONS. */
+  carries: string[];
   tip: string;
 }
 
@@ -110,7 +113,7 @@ export const MOBS: Record<MobKind, MobDef> = {
     name: 'Drift Ray', model: 'mob_ray', hostile: false, creature: true,
     hull: 192, shield: 0, xp: 20, speed: 15, turn: 55, aggro: 0, distance: 15,
     attack: { damage: 16, cooldown: 2.3, range: 26, color: '#7df0e0' },
-    drop: 'Ray Silk', tip: 'Grazes in herds. Leaves you alone until you shoot.',
+    drop: 'Ray Silk', carries: ['beam', 'pulse'], tip: 'Grazes in herds. Leaves you alone until you shoot.',
   },
   skiff: {
     name: 'Scrap Skiff', model: 'mob_skiff', hostile: true, creature: false,
@@ -119,7 +122,7 @@ export const MOBS: Record<MobKind, MobDef> = {
     pack: { damage: 60 },
     parts: { engines: 'cannot ram you', weapons: 'cannot shoot', shields: 'has no shields and takes a third more damage' },
     attack: { damage: 12, cooldown: 3.2, range: 46, color: '#ffa24d', pulse: 2 },
-    drop: 'Scrap Plating', tip: 'Rams you down a marked lane. Get out of it: after a miss it is burnt out for longer, without shields. Shoot.',
+    drop: 'Scrap Plating', carries: ['pulse', 'beam'], tip: 'Rams you down a marked lane. Get out of it: after a miss it is burnt out for longer, without shields. Shoot.',
   },
   leader: {
     name: 'Pack Leader', model: 'mob_leader', hostile: true, creature: false,
@@ -129,7 +132,7 @@ export const MOBS: Record<MobKind, MobDef> = {
     parts: { engines: 'cannot fly', weapons: 'cannot send its skiffs', shields: 'has no shields and takes a third more damage' },
     attack: { damage: 15, cooldown: 3.4, range: 50, color: '#ff6b4a' },
     pods: 2, chain: 30,
-    drop: 'Pack Banner', tip: 'Sends its skiffs at you from both sides. Without it the pack falls apart.',
+    drop: 'Pack Banner', carries: ['lance', 'jam'], tip: 'Sends its skiffs at you from both sides. Without it the pack falls apart.',
   },
   hauler: {
     name: 'Slag Hauler', model: 'mob_hauler', hostile: true, creature: false,
@@ -141,7 +144,7 @@ export const MOBS: Record<MobKind, MobDef> = {
     attack: { damage: 20, cooldown: 3.4, range: 48, color: '#ff6b4a' },
     cast: { name: 'Slag Shot', shape: 'lane', damage: 110, time: 5.5, cooldown: 4, length: 64, width: 11, within: 50, color: '#ff7a2e' },
     pods: 3, chain: 45,
-    drop: 'Slag Core', tip: 'Strong in front, open at the back. It cannot turn while it charges, so fly around behind it.',
+    drop: 'Slag Core', carries: ['battery', 'stall'], tip: 'Strong in front, open at the back. It cannot turn while it charges, so fly around behind it.',
   },
   mender: {
     name: 'Mender Drone', model: 'mob_mender', hostile: true, creature: false,
@@ -149,7 +152,7 @@ export const MOBS: Record<MobKind, MobDef> = {
     sides: { front: 84, port: 84, starboard: 84, back: 84 }, weak: 2,
     parts: { engines: 'cannot fly', weapons: 'cannot repair', shields: 'has no shields and takes a third more damage' },
     mend: { heal: 13, time: 10, rest: 3.5, reach: 66, across: 2.3, wide: 5, touch: 0.3, feeds: 0.5, spent: 7 },
-    drop: 'Mender Circuit', tip: 'Repairs the others through a line. Fly through the line, and your shields get it instead.',
+    drop: 'Mender Circuit', carries: ['breaker', 'drain'], tip: 'Repairs the others through a line. Fly through the line, and your shields get it instead.',
   },
   jelly: {
     name: 'Ember Bell', model: 'mob_jelly', hostile: true, creature: true,
@@ -157,7 +160,7 @@ export const MOBS: Record<MobKind, MobDef> = {
     cripples: 'shields',
     swell: { chase: 5.5, burns: 0.45, spent: 7, sated: 1.5 },
     cast: { name: 'Swelling', shape: 'circle', damage: 115, time: 6.5, cooldown: 2.5, length: 17, width: 17, within: 38, color: '#ff5fa8' },
-    drop: 'Ember Core', tip: 'Swells up, follows you and bursts. Fly on: the others trail behind you and get caught in it.',
+    drop: 'Ember Core', carries: ['lance', 'breaker'], tip: 'Swells up, follows you and bursts. Fly on: the others trail behind you and get caught in it.',
   },
 };
 

@@ -2,8 +2,8 @@
  * The shipyard: hulls with hardpoints, the weapons that fit on them, and the ships that the player built.
  *
  * Guns break the shield of a side, torpedoes do the work behind it: a shield stops nearly all of a torpedo, but on the
- * bare hull it hits hard and knocks out the part that it is made for. Guns of a built ship knock nothing out themselves,
- * unlike those of the fixed ships in Haven Reach, which have no torpedoes. Otherwise nobody would need any.
+ * bare hull it hits hard and knocks out the part that it is made for. Guns knock nothing out themselves, otherwise
+ * nobody would need torpedoes. In Haven Reach the weapons are found and kept in a hold, see arsenal.ts.
  */
 import type { Weapon, WeaponType } from '../../types';
 import type { Part } from './parts';
@@ -62,7 +62,7 @@ export const HULLS: Hull[] = [
       { id: 'left', name: 'Left side', short: 'Left', size: 'light', facing: LEFT, at: [2, 0.36, 0.2] },
       { id: 'bow', name: 'Bow', short: 'Bow', size: 'heavy', facing: 0, at: [0, 0.36, 3.1] },
       { id: 'right', name: 'Right side', short: 'Right', size: 'light', facing: -LEFT, at: [-2, 0.36, 0.2] },
-      { id: 'stern', name: 'Stern', short: 'Rear', size: 'light', facing: Math.PI, at: [0, 0.36, -2.9] },
+      { id: 'stern', name: 'Turret', short: 'Turret', size: 'light', facing: 0, turret: true, at: [0, 0.36, -2.9] },
     ],
   },
 ];
@@ -84,6 +84,8 @@ export interface YardWeapon {
   arc: number;
   pulses?: number;
   thickness?: number;
+  /** Factor for its range, for good finds. */
+  reach?: number;
   /** A torpedo, and the part that it knocks out. */
   disables?: Part;
 }
@@ -127,8 +129,14 @@ export const fits = (mount: Hardpoint, weapon: YardWeapon) => mount.size === 'he
 export const arcOn = (mount: Hardpoint, weapon: YardWeapon) => (mount.turret ? 360 : weapon.arc);
 export const damageOn = (mount: Hardpoint, weapon: YardWeapon) => Math.round(weapon.damage * (mount.turret ? TURRET.damage : 1));
 
+/** A weapon on its hardpoint. */
+export interface Fitted {
+  mount: Hardpoint;
+  weapon: YardWeapon;
+}
+
 /** What is mounted, in the order of the number keys. */
-export const fitted = (build: Build): { mount: Hardpoint; weapon: YardWeapon }[] =>
+export const fitted = (build: Build): Fitted[] =>
   hullOf(build.classId).mounts.flatMap((mount) => {
     const weapon = yardWeapon(build.mounts[mount.id]);
     return weapon && fits(mount, weapon) ? [{ mount, weapon }] : [];
@@ -140,22 +148,23 @@ export function toWeapon(mount: Hardpoint, weapon: YardWeapon, ranges: number): 
     id: `${mount.id}_${weapon.id}`, name: disables && !mount.facing ? weapon.name : `${mount.short} ${weapon.short}`, type, color, cooldown, thickness,
     firingArc: mount.turret ? 'broadside_360' : `mount_${mount.id}`,
     arcAngleDegrees: arcOn(mount, weapon), localFacingAngle: mount.facing, mountAt: mount.at, model: weapon.id,
-    baseDamage: damageOn(mount, weapon), currentCooldown: 0, energyCost: 0, range: Math.round(ranges * (disables ? TORPEDO.reach : 1)),
+    baseDamage: damageOn(mount, weapon), currentCooldown: 0, energyCost: 0, range: Math.round(ranges * (disables ? TORPEDO.reach : 1) * (weapon.reach ?? 1)),
     isTorpedo: !!disables, isPulse: !!pulses, pulseCount: pulses, soundName: disables ? 'torpedo' : 'phaser',
     ...(disables && { disables, guided: TORPEDO.guided }),
   };
 }
 
 /** The hull with these weapons, as a ship that the rules of Haven Reach can fly. */
-export function shipOf(build: Build): ZoneShip {
-  const base = zoneShipFor(build.classId);
-  return { ...base, title: build.name, fitted: fitted(build).map(({ mount, weapon }) => toWeapon(mount, weapon, base.ranges)) };
+export function shipWith(classId: string, title: string, weapons: Fitted[]): ZoneShip {
+  const base = zoneShipFor(classId);
+  return { ...base, title, fitted: weapons.map(({ mount, weapon }) => toWeapon(mount, weapon, base.ranges)) };
 }
+export const shipOf = (build: Build): ZoneShip => shipWith(build.classId, build.name, fitted(build));
 
 const off = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 /** Damage per second of all guns that reach straight ahead, left, right and back. Torpedoes do not count. */
-export function firepower(build: Build): { front: number; left: number; right: number; back: number } {
-  const towards = (way: number) => fitted(build)
+export function firepower(weapons: Fitted[]): { front: number; left: number; right: number; back: number } {
+  const towards = (way: number) => weapons
     .filter(({ mount, weapon }) => !weapon.disables && (mount.turret || off(mount.facing, way) <= (weapon.arc * Math.PI) / 360))
     .reduce((sum, { mount, weapon }) => sum + damageOn(mount, weapon) / weapon.cooldown, 0);
   return { front: towards(0), left: towards(LEFT), right: towards(-LEFT), back: towards(Math.PI) };
@@ -173,9 +182,11 @@ const FIRST: Build[] = [
   { id: 'first_solace', name: 'Lantern', classId: 'sanctuary_support', mounts: { left: 'beam', bow: 'drain', right: 'beam', stern: 'beam' } },
 ];
 
+export const firstMounts = (classId: string): Build['mounts'] => (FIRST.find((b) => b.classId === classId) ?? FIRST[0]).mounts;
+
 /** A new ship of a hull comes with the weapons of the first one, so that it can fly at once. */
 export function newBuild(classId: string, others: Build[]): Build {
-  const { mounts } = FIRST.find((b) => b.classId === classId)!;
+  const mounts = firstMounts(classId);
   let nr = 2;
   const name = (n: number) => `${zoneShipFor(classId).title} ${n}`;
   while (others.some((b) => b.name === name(nr))) nr++;

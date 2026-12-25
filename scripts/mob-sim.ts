@@ -2,7 +2,7 @@
  * One ship against one common mob, without graphics: how long it takes, how safe it is and what flying well is worth.
  *
  *   npx tsx scripts/mob-sim.ts [fights] [Meridian|Wisp|Solace|all] [level] [loaded]
- *   PART=weapons npx tsx ...     what crippling hits aim at: engines (usual), weapons, shields or none
+ *   PART=weapons npx tsx ...     what the torpedo knocks out: engines, weapons, shields, or none for a gun in its place
  *
  * "careless" flies up, stops, points its nose and shoots. "dodger" also leaves marked ground. "flanker" flies round
  * behind the enemy while it cannot turn. Each fight starts whole. The last column is how many fights in a row,
@@ -14,7 +14,7 @@ import { ZONE_SHIPS, zoneShipFor } from '../src/game/zone/zoneData';
 import { newProgress } from '../src/game/zone/zoneProgress';
 import { setMobLevel } from '../src/game/zone/zoneShips';
 import type { ShipEntity } from '../src/types';
-import { aimAtPart, countKnocks, knocks, trigger } from './trigger';
+import { choosePart, countKnocks, knocks, trigger } from './trigger';
 
 (globalThis as any).window ??= {}; // the sound manager looks for an audio context
 
@@ -32,7 +32,7 @@ function open(classId: string, level: number, loaded: boolean) {
   const zone = new HuntingZoneController({ ...newProgress(classId), level });
   (zone as any).gainXp = () => {}; // a new level repairs the ship, which would hide the damage
   const engine = zone.createEngine();
-  aimAtPart(zone);
+  choosePart(zone);
   // Only the enemy of this fight, and nobody who helps
   const foe = zone.mobs.find((m) => m.mob!.kind === 'hauler')!;
   zone.mobs.splice(0, zone.mobs.length, foe);

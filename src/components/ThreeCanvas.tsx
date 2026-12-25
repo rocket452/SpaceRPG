@@ -715,10 +715,12 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       let shipGroup = shipMeshesRef.current.get(ship.id);
       const currentDesign = ship.carrierDesign || ship.shipClass.carrierDesign || 'solaris';
 
-      if (!shipGroup || shipGroup.parent !== scene || shipGroup.userData.carrierDesign !== currentDesign) {
+      const refitted = !!shipGroup && shipGroup.userData.refits !== ship.refits;
+      if (!shipGroup || shipGroup.parent !== scene || shipGroup.userData.carrierDesign !== currentDesign || refitted) {
         if (shipGroup && shipGroup.parent) {
           shipGroup.parent.remove(shipGroup);
         }
+        if (refitted) disposeObject3D(shipGroup!);
         // Create 3D low-poly / model mesh
         shipGroup = ShipModelBuilder.createShipMesh(
           ship.shipClass.modelType,
@@ -727,7 +729,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
           currentDesign
         );
         mountWeapons(shipGroup, ship.weapons);
-        shipGroup.userData = { ...shipGroup.userData, shipId: ship.id, carrierDesign: currentDesign };
+        shipGroup.userData = { ...shipGroup.userData, shipId: ship.id, carrierDesign: currentDesign, refits: ship.refits };
 
         const isStation = ship.shipClass.modelType === 'station';
         if (isStation) {

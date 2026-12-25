@@ -218,6 +218,8 @@ export interface ShipEntity {
   
   // Combat
   weapons: Weapon[];
+  /** Counts up when the weapons were changed in flight, so that the view builds the ship again. */
+  refits?: number;
   abilities: Ability[];
   targetId: string | null;
   targetedSubsystem: SubsystemType | null;

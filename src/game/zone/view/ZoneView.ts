@@ -122,7 +122,7 @@ export class ZoneView implements MapView {
   }
 
   /**
-   * Shows where to be: in front of a gap in the shields of the target, where the next hit knocks out a part, or else
+   * Shows where to be: in front of a gap in the shields of the target, where hits go into the hull and torpedoes knock out a part, or else
    * behind the siege ship that the player fights. Brighter while it cannot turn.
    */
   private drawBehind(target: ShipEntity | undefined) {
@@ -251,10 +251,10 @@ export class ZoneView implements MapView {
     const count = Math.min(PODS, loot.length);
     for (let i = 0; i < count; i++) {
       const pod = loot[i];
-      const size = (pod.gear ? 1.25 : 0.8) * Math.min(1, pod.age * 3);
+      const size = (pod.weapon ? 1.7 : pod.gear ? 1.25 : 0.8) * Math.min(1, pod.age * 3);
       this.matrix.makeRotationY(time * 2 + i).scale(new THREE.Vector3(size, size * 1.4, size)).setPosition(pod.x, 0.4 + Math.sin(time * 3 + i) * 0.35, pod.z);
       this.pods.setMatrixAt(i, this.matrix);
-      this.pods.setColorAt(i, this.tint.set(pod.gear ? pod.color : '#ffd98a').multiplyScalar(1.5));
+      this.pods.setColorAt(i, this.tint.set(pod.gear || pod.weapon ? pod.color : '#ffd98a').multiplyScalar(1.5));
     }
     this.pods.count = count;
     this.pods.instanceMatrix.needsUpdate = true;

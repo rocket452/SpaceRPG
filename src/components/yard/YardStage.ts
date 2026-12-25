@@ -5,7 +5,7 @@ import { A } from '../../game/auroraFleet';
 import { Kit, type V } from '../../game/lowPolyKit';
 import { ShipModelBuilder } from '../../game/shipModelBuilder';
 import { mountWeapons } from '../../game/weaponModels';
-import { arcOn, type Build, fitted, hullOf, toWeapon } from '../../game/zone/shipyard';
+import { arcOn, type Fitted, hullOf, toWeapon } from '../../game/zone/shipyard';
 import { zoneShipFor } from '../../game/zone/zoneData';
 import { classOf } from '../../game/zone/zoneShips';
 
@@ -35,7 +35,9 @@ export class YardStage {
   private readonly camera = new THREE.PerspectiveCamera(32, 1, 0.5, 120);
   private ship: THREE.Object3D | null = null;
   private arcs = new THREE.Group();
-  private build: Build | null = null;
+  /** The hull, and what stands on it. */
+  private classId = '';
+  private built = '';
   private frame = 0;
   private readonly view = { yaw: Math.PI, pitch: 0.95, far: 27 };
   private readonly watch: ResizeObserver;
@@ -87,30 +89,32 @@ export class YardStage {
     });
   }
 
-  show(build: Build, chosen: string) {
-    if (this.build?.classId !== build.classId) this.view.far = build.classId === 'vector_dragoon' ? 23 : 26; // the Wisp is small
-    if (this.build !== build) {
+  show(classId: string, weapons: Fitted[], chosen: string) {
+    if (this.classId !== classId) this.view.far = classId === 'vector_dragoon' ? 23 : 26; // the Wisp is small
+    this.classId = classId;
+    const built = [classId, ...weapons.map(({ mount, weapon }) => `${mount.id}:${weapon.id}`)].join();
+    if (this.built !== built) {
       if (this.ship) {
         this.scene.remove(this.ship);
         dispose(this.ship);
       }
-      const setup = zoneShipFor(build.classId);
+      const setup = zoneShipFor(classId);
       const { modelType, faction } = classOf(setup);
       this.ship = ShipModelBuilder.createShipMesh(modelType, faction);
-      mountWeapons(this.ship, fitted(build).map(({ mount, weapon }) => toWeapon(mount, weapon, setup.ranges)));
+      mountWeapons(this.ship, weapons.map(({ mount, weapon }) => toWeapon(mount, weapon, setup.ranges)));
       this.ship.traverse((part) => { if (part.userData.thrust) part.userData.thrust.value = 0; }); // it is parked
       this.scene.add(this.ship);
-      this.build = build;
+      this.built = built;
     }
     dispose(this.arcs);
     this.arcs.clear();
-    fitted(build).forEach(({ mount, weapon }) => {
+    weapons.forEach(({ mount, weapon }) => {
       const on = mount.id === chosen;
       const length = (arcOn(mount, weapon) * Math.PI) / 180;
-      const arc = createSector(4.6, on ? REACH : REACH - 0.5, 1.5 * Math.PI + mount.facing - length / 2, length, new THREE.Color(weapon.color).getHex());
+      const arc = createSector(4.6, (on ? REACH : REACH - 0.5) * (weapon.reach ?? 1), 1.5 * Math.PI + mount.facing - length / 2, length, new THREE.Color(weapon.color).getHex());
       const { uFill, uEdge } = (arc.material as THREE.ShaderMaterial).uniforms;
-      uFill.value = on ? 0.5 : mount.turret ? 0 : 0.1;
-      uEdge.value = on ? 0.9 : mount.turret ? 0.12 : 0.22;
+      uFill.value = on ? 0.5 : mount.turret ? 0 : 0.2;
+      uEdge.value = on ? 0.9 : mount.turret ? 0.14 : 0.4;
       arc.rotation.x = -Math.PI / 2;
       arc.position.y = on ? -1.5 : -1.6;
       this.arcs.add(arc);
@@ -126,9 +130,9 @@ export class YardStage {
   }
 
   private draw() {
-    const { renderer, camera, host, view, build } = this;
+    const { renderer, camera, host, view, classId } = this;
     const { clientWidth: width, clientHeight: height } = host;
-    if (!width || !height || !build) return;
+    if (!width || !height || !classId) return;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
@@ -138,7 +142,7 @@ export class YardStage {
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     renderer.render(this.scene, camera);
-    hullOf(build.classId).mounts.forEach(({ id, at }) => {
+    hullOf(classId).mounts.forEach(({ id, at }) => {
       const spot = new THREE.Vector3(at[0], at[1] + 0.4, at[2]).project(camera);
       this.place(id, ((spot.x + 1) / 2) * width, ((1 - spot.y) / 2) * height);
     });

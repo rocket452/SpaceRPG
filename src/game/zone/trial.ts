@@ -4,7 +4,7 @@ import type { Camp, MobKind } from './zoneData';
 
 export interface Trial {
   classId: string;
-  /** A ship from the shipyard, in place of the usual one of its class. */
+  /** A ship from the shipyard. Without one, the ship has the loadout of the progress that the arena was opened with. */
   build?: Build;
   /** One of LINEUPS. */
   lineup: string;

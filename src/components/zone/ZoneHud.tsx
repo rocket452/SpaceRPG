@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Crosshair, Gauge, Map as MapIcon, Rocket, Shield, Volume2, VolumeX, X } from 'lucide-react';
+import { Crosshair, Gauge, Map as MapIcon, Package, Rocket, Shield, Volume2, VolumeX, X } from 'lucide-react';
 import { setCourse } from '../../game/helm';
 import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import type { ShipEntity } from '../../types';
@@ -22,6 +22,7 @@ interface ZoneHudProps {
   onToggleMap?: () => void;
   onToggleMute: () => void;
   onShips?: () => void;
+  onHold?: () => void;
   /** One gun, or every gun that points at an enemy. */
   onFire: (gun?: number) => void;
   onSkillDown: () => void;
@@ -34,29 +35,26 @@ const PART_ICONS: Record<Part, typeof Gauge> = { engines: Gauge, weapons: Crossh
 /** What it means for the own ship that a part is knocked out. */
 const HURT: Record<Part, string> = { engines: 'Engines hit: slow', weapons: 'Weapons hit: slow reload', shields: 'Shields hit: no recharge' };
 
-/** The parts of the target: which one the next shot through a gap knocks out, and which ones are down. */
-const PartPicker: React.FC<{ zone: HuntingZoneController; mob: ShipEntity }> = ({ zone, mob }) => {
+/** The parts of the target: which ones are down, and which ones the player has a torpedo for. */
+const Parts: React.FC<{ zone: HuntingZoneController; mob: ShipEntity }> = ({ zone, mob }) => {
   const { def, parts } = mob.mob!;
-  // On a ship from the shipyard the torpedoes decide, so there is nothing to pick
-  const picks = !!zone.player.part;
-  if (!picks && !zone.torpedoes.length) return null;
+  const { torpedoes } = zone;
+  if (!torpedoes.length) return null;
   return (
-    <div className="pointer-events-auto mt-2.5 flex items-center gap-1.5">
+    <div className="pointer-events-auto mt-2.5 flex gap-1.5">
       {PARTS.map((part) => {
         const Icon = PART_ICONS[part];
         const left = parts.down[part];
-        const chosen = zone.player.part === part;
-        const torpedo = zone.torpedoes.some((w) => w.disables === part);
+        const torpedo = torpedoes.find((w) => w.disables === part);
         return (
-          <button key={part} onPointerDown={() => zone.pickPart(part)} aria-pressed={chosen} disabled={!picks} title={picks || torpedo ? `Knock out its ${part}: it ${def.parts![part]} for ${PART_TUNING.down} s${picks ? ' (T)' : ''}` : `You have no torpedo for its ${part}`}
-            className={`relative flex h-7 flex-1 items-center justify-center gap-1 overflow-hidden rounded-md border text-xs font-semibold ${chosen ? 'border-amber-300 bg-[#4a3a12] text-amber-100' : `border-slate-600 bg-black/40 text-slate-300 ${picks ? 'hover:border-slate-400' : torpedo || left > 0 ? '' : 'opacity-45'}`}`}>
+          <div key={part} title={torpedo ? `A torpedo on the bare hull knocks out its ${part}: it ${def.parts![part]} for ${PART_TUNING.down} s` : `You have no torpedo for its ${part}`}
+            className={`relative flex h-7 flex-1 items-center justify-center gap-1 overflow-hidden rounded-md border border-slate-600 bg-black/40 text-xs font-semibold text-slate-300 ${torpedo || left > 0 ? '' : 'opacity-45'}`}>
             {left > 0 && <span className="absolute inset-y-0 left-0 bg-emerald-600/60" style={{ width: percent(left, PART_TUNING.down) }} />}
             <Icon size={13} className="relative shrink-0" />
             <span className="relative whitespace-nowrap tabular-nums">{left > 0 ? `Down ${Math.ceil(left)}` : PART_NAMES[part]}</span>
-          </button>
+          </div>
         );
       })}
-      {picks && <span className="w-3 text-center text-xs text-slate-400">T</span>}
     </div>
   );
 };
@@ -132,7 +130,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
           </div>
           </div>
           </div>
-          {mob?.mob!.def.parts && <PartPicker zone={zone} mob={mob} />}
+          {mob?.mob!.def.parts && <Parts zone={zone} mob={mob} />}
         </div>
       )}
       {zone.hint && !zone.banner && !ship.isDestroyed && (
@@ -145,9 +143,13 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
 
       {/* Map and contracts */}
       {!test && <div className="absolute right-3 top-3 flex w-60 flex-col items-end gap-2">
-        <div className="flex w-full items-center justify-between">
+        <div className="flex w-max min-w-full items-center justify-between gap-2">
           <span className="rounded-lg bg-[#071621]/80 px-2.5 py-1.5 text-sm font-semibold text-white">{place}</span>
           <div className="pointer-events-auto flex gap-1">
+            <button onClick={props.onHold} title="Inventory (I)" aria-label="Inventory" className={`${icon} relative`}>
+              <Package size={16} />
+              {p.weapons.some((w) => w.fresh) && <i className="absolute right-1 top-1 h-2 w-2 rounded-full bg-amber-300" />}
+            </button>
             <button onClick={props.onShips} title="Change ship" aria-label="Change ship" className={icon}><Rocket size={16} /></button>
             <button onClick={props.onToggleMap} title="Map (M)" aria-label="Map" className={icon}><MapIcon size={16} /></button>
             <button onClick={props.onToggleMute} title={isMuted ? 'Sound on' : 'Sound off'} aria-label={isMuted ? 'Sound on' : 'Sound off'} className={icon}>
@@ -156,7 +158,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
           </div>
         </div>
         <div className="pointer-events-auto rounded-full border border-slate-500/70">
-          <ZoneMap zone={zone} size={180} onFly={(x, z) => setCourse(ship, x, z)} />
+          <ZoneMap zone={zone} size={window.innerHeight < 660 ? 150 : 180} onFly={(x, z) => setCourse(ship, x, z)} />
         </div>
         <div className={`${PANEL} w-full space-y-2.5 p-3`}>
           <div className="text-sm font-bold text-emerald-200">Contracts</div>
@@ -180,7 +182,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
       </div>}
 
       {/* What happened */}
-      {!test && <div className="absolute bottom-3 left-3 w-[270px] max-[1260px]:bottom-[232px]">
+      {!test && <div className="absolute bottom-3 left-3 w-[270px] max-[1500px]:bottom-[232px]">
         {chatOpen && (
           <div className="flex h-36 flex-col justify-end overflow-hidden text-[13px] leading-snug [mask-image:linear-gradient(transparent,#000_30%)] [text-shadow:0_1px_2px_#000,0_0_3px_#000]" aria-live="off">
             {zone.chat.slice(-8).map((line) => (

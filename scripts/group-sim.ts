@@ -2,7 +2,7 @@
  * One ship against a group, without graphics.
  *
  *   npx tsx scripts/group-sim.ts pack|bells|mender [fights] [Meridian|Wisp|Solace|all] [level] [others]
- *   PART=weapons npx tsx ...     what crippling hits aim at: engines (usual), weapons, shields or none
+ *   PART=weapons npx tsx ...     what the torpedo knocks out: engines, weapons, shields, or none for a gun in its place
  *
  * pack: a Pack Leader and `others` skiffs. bells: `others` Ember Bells and one more. mender: a Mender Drone and
  * `others` skiffs, 9 puts a Pack Leader with one skiff in front of it.
@@ -19,7 +19,7 @@ import { MobKind, ZONE_SHIPS } from '../src/game/zone/zoneData';
 import { newProgress } from '../src/game/zone/zoneProgress';
 import { buildMob, setMobLevel } from '../src/game/zone/zoneShips';
 import type { ShipEntity } from '../src/types';
-import { aimAtPart, countKnocks, knocks, trigger } from './trigger';
+import { choosePart, countKnocks, knocks, trigger } from './trigger';
 
 (globalThis as any).window ??= {}; // the sound manager looks for an audio context
 
@@ -41,7 +41,7 @@ function open(kind: Kind, classId: string, level: number, others: number) {
   const zone = new HuntingZoneController({ ...newProgress(classId), level });
   (zone as any).gainXp = () => {}; // a new level repairs the ship, which would hide the damage
   const engine = zone.createEngine();
-  aimAtPart(zone);
+  choosePart(zone);
   const wanted: MobKind[] = kind === 'bells' ? Array(others + 1).fill('jelly')
     : kind === 'pack' ? ['leader', ...Array(others).fill('skiff')]
     : others === 9 ? ['leader', 'skiff', 'mender'] : [...Array(others).fill('skiff'), 'mender'];

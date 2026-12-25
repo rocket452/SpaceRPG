@@ -1,6 +1,7 @@
 import type { SpaceCombatEngine } from '../src/game/spaceCombatEngine';
 import type { AimedGun } from '../src/game/gunnery';
 import type { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
+import { loadout } from '../src/game/zone/arsenal';
 import type { Part } from '../src/game/zone/parts';
 
 /** Knocked-out parts since the last call: of the enemies, and of the pilot's own ship. */
@@ -16,10 +17,14 @@ export function countKnocks(zone: HuntingZoneController) {
   knocks.taken += fresh(zone.player.hurt);
 }
 
-/** The part that the pilot aims at: PART=weapons before the command, "none" plays without crippling hits. */
-export function aimAtPart(zone: HuntingZoneController) {
-  const { PART = 'engines' } = process.env;
-  zone.player.part = PART === 'none' ? undefined : (PART as Part);
+/** The torpedoes on board: PART=weapons before the command makes them all knock out that part, "none" takes them away. */
+export function choosePart(zone: HuntingZoneController) {
+  const { PART } = process.env;
+  const kind = { engines: 'stall', weapons: 'jam', shields: 'drain' }[PART ?? ''];
+  if (!PART) return;
+  const { progress } = zone;
+  loadout(progress).filter(({ weapon }) => weapon.disables).forEach(({ item }) => (item.kind = kind ?? 'pulse'));
+  zone.refit();
 }
 
 /**

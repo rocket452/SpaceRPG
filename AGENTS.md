@@ -104,20 +104,20 @@ After changing shared code, run the simulations of both raids. On normal, good p
 
 `src/game/zone/` is Haven Reach, an open map for hunting common mobs; `?zone` in the address opens it directly. It has its own screen in `src/components/zone/` with ship select, controls and display. It runs on one computer: there is no server, and the other captains are flown by the game.
 
-The combat test (`?test`, `components/zone/CombatTest.tsx`) is an empty arena with the same rules: three lists choose the ship, the enemy and the number, `R` or Reset starts again. It is a `HuntingZoneController` with a `Trial` (`trial.ts`): one camp, no captains, outpost, loot or XP, and it never touches the saved progress. Add new enemies to `LINEUPS` there. Keyboard and gamepad are shared with Haven Reach in `useZoneControls.ts`.
+The combat test (`?test`, `components/zone/CombatTest.tsx`) is an empty arena with the same rules: three lists choose the ship, the enemy and the number, `R` or Reset starts again. It is a `HuntingZoneController` with a `Trial` (`trial.ts`): one camp, no captains, outpost, loot or XP, and it never touches the saved progress. Its ships carry what the player mounted in Haven Reach, at level 1. Add new enemies to `LINEUPS` there. Keyboard and gamepad are shared with Haven Reach in `useZoneControls.ts`.
 
 - `zoneData.ts` holds every number: ships, mobs, camps, contracts, gear and `ZONE_TUNING`.
 - `HuntingZoneController.ts` holds the rules: mobs, captains, experience, loot and contracts. `view/` draws the map.
 - Progress is kept in the browser's local storage (`zoneProgress.ts`).
 - Common enemies follow one rule: one habit you can see, one answer to it that is about where to fly, and a clear payoff. Ignoring the habit costs time and shields, hardly ever the ship. Aim for about 30 seconds when flown well and 45 when not.
-- The Slag Hauler is the first one built like that (`siege` and `sides` in `MOBS`, `siege()` in the controller): four shield sides with a bare back, and a rhythm of lining up, charging and cooling down in which it can only turn during the first. Hull hits from behind do 50% more, and enough of them while it charges make the shot blow up inside. It always fights alone. One in eight is a loaded one that fires twice and carries gear.
+- The Slag Hauler is the first one built like that (`siege` and `sides` in `MOBS`, `siege()` in the controller): four shield sides with a bare back, and a rhythm of lining up, charging and cooling down in which it can only turn during the first. Hull hits from behind do 50% more, and enough of them while it charges make the shot blow up inside. It always fights alone. One in eight is a loaded one that fires twice and carries gear and a weapon that is not common.
 - Skiffs fight as a pack (`packs.ts`, one `Pack` for each camp, numbers in `PACK_TUNING`): they circle, and take turns at an attack run down a marked lane. A run strikes when the skiff touches the shield that the player sees (`contact`), and the skiff crashes there; otherwise it goes straight past. Ship collisions leave it alone during a run. After a run they are burnt out, without engines and shields, and for much longer if they missed; that is when to shoot, and `Tab` picks them first. A Pack Leader sends two at once from opposite sides, the first at the weakest shield. When it dies the others are burnt out too. The warning over the guns and the orange marks on the shield ring come from `incoming()`.
 - Ember Bells (`bells.ts`, numbers in `MobDef.swell`): one at a time swells, follows its prey and bursts in a ring. The others trail behind the ship, so a ship that keeps flying leaves them in the ring: the burst burns them and leaves them and the Bell itself limp. A Bell that hits a ship is limp only for a moment. The ring turns green when it would hit other mobs and not you.
 - Mender Drones (`menders.ts`, numbers in `MobDef.mend`) repair one friend at a time through a line on the ground. A ship that flies through the line takes the repair for its weakest shield side and shorts the drone out. The drone goes to a place where the line passes near its prey, and does nothing once it is alone.
-- Crippling hits (`parts.ts`, numbers in `PART_TUNING`): a side without a shield, broken or bare from the start, is a gap. The next aimed shot through it knocks out the part that the player chose (`T`, or the buttons in the target panel): engines, weapons or shields. Each side gives one such hit. What a part means for an enemy is written in `MobDef.parts` and has to be true in its rules (`isDown`); creatures have no parts. Splash, chains and mines never knock anything out, and nothing is knocked out of an enemy that is burnt out already. The amber ground shows the nearest gap of the target.
+- Crippling hits (`parts.ts`, numbers in `PART_TUNING`): a side without a shield, broken or bare from the start, is a gap. A torpedo that goes through it to the hull knocks out the part that it is made for: engines, weapons or shields. Guns never do. What a part means for an enemy is written in `MobDef.parts` and has to be true in its rules (`isDown`); creatures have no parts. Nothing is knocked out of an enemy that is burnt out already. The amber ground shows the nearest gap of the target.
 - The other way round, an announced attack that gets through a shield (`smash()`) knocks out what `MobDef.cripples` says (only strong enemies have it: Slag Haulers, Pack Leaders and Ember Bells, not the skiffs), for 6 seconds and only in part: slower engines, slower reload or no recharge. The player never loses control. Pilots who leave marked ground hardly ever see it.
 - `npx tsx scripts/rules-check.ts` checks what the simulators do not show, such as that a hit takes shield from one side only. Run it after every change to `hurtMob` or `parts.ts`, and add a check for each new rule.
-- No part should be the best against everything. Compare them with `PART=none|engines|weapons|shields` in front of the two fight simulators below.
+- No part should be the best against everything. Compare them with `PART=none|engines|weapons|shields` (which torpedo is on board) in front of the two fight simulators below.
 - All of them follow one pattern: a habit you can see, one answer about where to fly, then the enemy is open (`mob.vent > 0`: no shields, cannot fly, takes `weak` times the damage). `burnOut` and `drifting` in `zoneShips.ts` do that part. `zone.alert()` gives the one line above the weapons, `zone.advice()` the line below the target. Ignoring the habit costs time and shields, but should still win at least 95 of 100 fights (only a Wisp that never moves loses to the largest packs); check with the simulators below.
 
 The hunt should stay relaxed: common mobs, small packs, one announced attack at a time against a ship. After changing numbers or rules, check the pace:
@@ -126,19 +126,31 @@ The hunt should stay relaxed: common mobs, small packs, one announced attack at 
     npx tsx scripts/mob-sim.ts 40 Wisp 1      # one Slag Hauler: fights, ship, level; add "loaded" for the rare one
     npx tsx scripts/group-sim.ts pack 16 Wisp 1 2     # one group: pack, bells or mender, then fights, ship, level, others besides the first
 
-Expect 8 to 16 seconds per kill (up to 19 for the Solace, which deals less but heals), level 4 to 6 after 10 minutes and at most one lost ship. A Wisp that never moves out of the way may lose a few more.
+The zone simulator mounts better weapons as it finds them. Expect 8 to 16 seconds per kill (up to 19 for the Solace, which deals less but heals), level 4 to 6 after 10 minutes and at most one lost ship. A Wisp that never moves out of the way may lose a few more.
 
 Grazing Shoals and Ember Drift are kept open on purpose: few muted rocks, crystals only in the beds listed under `OPEN` and never in the colours of the mobs, one name per pack.
 
 The player's ship turns only when the player steers (A and D, holding the right mouse button, or a gamepad) or has clicked a spot to fly to. It never keeps turning by itself after that, apart from the short run-out of a heavy ship. Attacking never turns or moves it: `aim` tells the player why no gun reaches the target.
 
+### Weapons in Haven Reach
+
+The player's ship is a hull with hardpoints from the shipyard, and its weapons are items (`zone/arsenal.ts`). All of them are in one hold (`progress.weapons`), and every hull has its own loadout of them (`progress.loadouts`).
+
+- Each hull gets standard weapons the first time it flies (`outfit`). They cannot be sold, so no ship ends up unarmed for good.
+- `MobDef.carries` says which weapons an enemy can leave behind, `ZONE_TUNING.weaponChance` how often. The first two come early (kills 2 and 8), loaded enemies always have one. The rules check wants every weapon to be carried by somebody.
+- A find has a damage bonus from the level of the enemy and its rarity, and one trait (`TRAITS`) for each step of rarity. `weaponOf` puts both into a `YardWeapon`, so the shipyard code works with finds as well.
+- The inventory (`I`, `components/zone/Inventory.tsx`) stops the time. Weapons change between fights only (`canRefit`). `refit()` gives them to the ship in flight, and `ship.refits` tells `ThreeCanvas` to build the ship and its arcs again.
+- The dock, the cards and the dragging are shared with the shipyard (`components/yard/WeaponDock.tsx`). A click on a card does the same as a drag, and a finger still scrolls the list.
+- Weapons from the shipyard do not come to Haven Reach, otherwise nobody would need finds.
+- Computer pilots and the raids still use the fixed weapons of `ZONE_SHIPS`.
+
 ## Shipyard
 
 `?yard` opens the shipyard (`components/yard/`): the player chooses a hull, puts weapons on its hardpoints and takes the ship on a test flight, which is the combat test with that ship. Built ships also stand in the list of the combat test. They are kept in the browser (`spacerpg.shipyard.v1`, at most six).
 
-- `zone/shipyard.ts` holds every number: hulls with their hardpoints (size, facing, place, turret or not), weapons, torpedoes, and `AGAINST` (how a weapon does against shields and hulls). `shipOf(build)` turns a build into a `ZoneShip` with `fitted` weapons. Haven Reach and the raids still use the usual ships.
+- `zone/shipyard.ts` holds every number: hulls with their hardpoints (size, facing, place, turret or not), weapons, torpedoes, and `AGAINST` (how a weapon does against shields and hulls). `shipOf(build)` turns a build into a `ZoneShip` with `fitted` weapons, `shipWith` does it with any list of weapons.
 - The order of the hardpoints of a hull is the order of the number keys, from left to right.
-- Built ships cripple through torpedoes only. Guns open a side, and the torpedo that hits the hull there knocks out its own part: Stall the engines, Jam the weapons, Drain the shields. A shield takes a tenth of a torpedo and nothing breaks. Do not give guns that effect too, or ships without torpedoes get it for free. The names are our own; keep it that way.
+- Ships cripple through torpedoes only. Guns open a side, and the torpedo that hits the hull there knocks out its own part: Stall the engines, Jam the weapons, Drain the shields. A shield takes a tenth of a torpedo and nothing breaks. Do not give guns that effect too, or ships without torpedoes get it for free. The names are our own; keep it that way.
 - The key for all guns holds torpedoes back while a shield is in the way (`AimedGun.held`), the number key of the torpedo fires it anyway.
 - `weaponModels.ts` builds the weapons that show on the hull. A new weapon needs a shape there and a line in `YARD_WEAPONS`.
 - Sectors lie flat on the ground, so the middle of an arc is `3π/2 + localFacingAngle`; +X of a ship is its left side. The rules check compares what is drawn with where the weapon shoots.

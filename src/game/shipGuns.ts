@@ -27,6 +27,7 @@ export const bears = (ship: ShipEntity, target: { position: ShipEntity['position
 
 /** What the pilot has to do so that a gun reaches the target. */
 export function whyNoGun(ship: ShipEntity, target: ShipEntity, guns = ship.weapons.filter(isGun)): string | null {
+  if (!guns.length) return 'No weapon mounted';
   const far = Math.hypot(target.position.x - ship.position.x, target.position.z - ship.position.z);
   const near = guns.filter((w) => far <= w.range - 1);
   if (!near.length) return 'Too far away, fly closer';

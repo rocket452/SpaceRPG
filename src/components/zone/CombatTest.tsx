@@ -5,7 +5,7 @@ import { HuntingZoneController } from '../../game/zone/HuntingZoneController';
 import { type Build, loadBuilds } from '../../game/zone/shipyard';
 import { LINEUPS, Trial, TRIAL } from '../../game/zone/trial';
 import { ZONE_SHIPS, zoneShipFor } from '../../game/zone/zoneData';
-import { newProgress } from '../../game/zone/zoneProgress';
+import { loadProgress, newProgress } from '../../game/zone/zoneProgress';
 import type { Mission } from '../../types';
 import { PANEL } from '../hudParts';
 import { MissionSelectModal } from '../MissionSelectModal';
@@ -52,7 +52,9 @@ export const CombatTest: React.FC<CombatTestProps> = ({ mission, onSelectMission
   const [, redraw] = useState(0);
   // Every choice and every reset is a new fight
   const hunt = useMemo(() => {
-    const zone = new HuntingZoneController(newProgress(trial.classId), trial);
+    // At level 1, but with the weapons that the player mounted in Haven Reach
+    const { weapons = [], loadouts = {} } = loadProgress() ?? {};
+    const zone = new HuntingZoneController({ ...newProgress(trial.classId), weapons, loadouts }, trial);
     return { zone, engine: zone.createEngine() };
   }, [trial, round]);
   const { zone, engine } = hunt;
@@ -93,7 +95,7 @@ export const CombatTest: React.FC<CombatTestProps> = ({ mission, onSelectMission
         </button>
       </div>
       <Choice label="Your ship" value={trial.build?.id ?? trial.classId} onChange={board} groups={[
-        ['Usual ships', ZONE_SHIPS.map((s) => [s.classId, `${s.title} (${s.role})`])],
+        ['From Haven Reach', ZONE_SHIPS.map((s) => [s.classId, `${s.title} (${s.role})`])],
         ['From your shipyard', builds.map((b) => [b.id, `${b.name} (${zoneShipFor(b.classId).title})`])],
       ]} />
       <Choice label="Enemy" value={trial.lineup} onChange={(lineup) => change({ lineup })} options={LINEUPS.map((l) => [l.id, l.name])} />
