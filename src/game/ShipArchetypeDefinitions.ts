@@ -382,8 +382,8 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
     faction: 'borg',
     modelType: 'boss_leviathan',
     assetModelPath: '',
-    description: 'Colossal stationary siege fortress armed with tank-buster disruptor batteries and a devastating targeted Obliteration Beam.',
-    maxHull: 9000,
+    description: 'Colossal stationary siege fortress armed with tank-buster disruptor batteries and a targeted Obliteration Beam. Four shield generators on its hull each feed one shield side.',
+    maxHull: 30000,
     maxShieldPerArc: 1500, // 4 x 1500 = 6000 total shields
     mass: 999999,
     turnRate: 0,

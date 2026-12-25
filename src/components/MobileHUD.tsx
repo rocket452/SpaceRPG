@@ -288,7 +288,11 @@ export const MobileHUD: React.FC<MobileHUDProps> = ({
                     : 'bg-red-500/25 text-red-200'
                 }`}
               >
-                {engine.bossRaidController.targetedAttack.isIntercepted ? 'TANK BLOCKING' : 'HIDE BEHIND TANK!'}{' '}
+                {engine.bossRaidController.targetedAttack.isIntercepted
+                  ? 'TANK BLOCKING'
+                  : engine.bossRaidController.beamTarget.id === player.id
+                  ? 'HIDE BEHIND TANK!'
+                  : 'BEAM CHARGING'}{' '}
                 {engine.bossRaidController.targetedAttack.chargeTimer.toFixed(1)}s
               </span>
             ) : (

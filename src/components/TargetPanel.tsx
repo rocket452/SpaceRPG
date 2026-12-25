@@ -58,7 +58,7 @@ export const TargetPanel: React.FC<TargetPanelProps> = ({
       bearingLabel = 'AFT';
     }
 
-    // Which target quadrant player is facing
+    // Which target quadrant player is facing, named like SpaceCombatEngine.calculateShieldArcHit names it
     const dxT = playerPos.x - target.position.x;
     const dzT = playerPos.z - target.position.z;
     const angleToPlayer = Math.atan2(dxT, dzT);
@@ -69,9 +69,9 @@ export const TargetPanel: React.FC<TargetPanelProps> = ({
     if (targetRelDeg >= -45 && targetRelDeg <= 45) {
       targetHitQuadrant = 'FORE';
     } else if (targetRelDeg > 45 && targetRelDeg < 135) {
-      targetHitQuadrant = 'PORT';
-    } else if (targetRelDeg > -135 && targetRelDeg < -45) {
       targetHitQuadrant = 'STARBOARD';
+    } else if (targetRelDeg > -135 && targetRelDeg < -45) {
+      targetHitQuadrant = 'PORT';
     } else {
       targetHitQuadrant = 'AFT';
     }
@@ -115,6 +115,9 @@ export const TargetPanel: React.FC<TargetPanelProps> = ({
       : targetHitQuadrant === 'STARBOARD'
       ? starboard
       : aft;
+
+  // Raid shield generators have no shield of their own
+  const isGenerator = target.raidRole === 'generator';
 
   const isAllyTarget = (target.team || (target.isPlayer ? 'alpha' : 'beta')) === playerTeam;
 
@@ -206,6 +209,11 @@ export const TargetPanel: React.FC<TargetPanelProps> = ({
             />
           </div>
         </div>
+      ) : isGenerator ? (
+        <div className="p-2 rounded-lg border border-amber-500/60 bg-amber-500/10 text-[10px] font-mono mb-3 flex items-center justify-between text-amber-200">
+          <span>FEEDS ONE SHIELD SIDE</span>
+          <span className="font-black text-amber-300">WEAK TO CHARGED PLASMA</span>
+        </div>
       ) : (
         /* Facing Quadrant Highlight Readout for Starbases & Ships */
         <div
@@ -249,43 +257,47 @@ export const TargetPanel: React.FC<TargetPanelProps> = ({
           </div>
         </div>
 
-        {/* FORE Quadrant */}
-        <div className="absolute top-0 inset-x-2 flex flex-col items-center z-20">
-          <span className={`text-[9px] font-mono font-bold ${fore.textClass}`}>
-            FORE: {fore.percent}%
-          </span>
-          <div className="w-28 h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-700 mt-0.5">
-            <div className={`h-full transition-all duration-300 ${fore.colorClass}`} style={{ width: `${fore.percent}%` }} />
-          </div>
-        </div>
+        {!isGenerator && (
+          <>
+            {/* FORE Quadrant */}
+            <div className="absolute top-0 inset-x-2 flex flex-col items-center z-20">
+              <span className={`text-[9px] font-mono font-bold ${fore.textClass}`}>
+                FORE: {fore.percent}%
+              </span>
+              <div className="w-28 h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-700 mt-0.5">
+                <div className={`h-full transition-all duration-300 ${fore.colorClass}`} style={{ width: `${fore.percent}%` }} />
+              </div>
+            </div>
 
-        {/* PORT Quadrant */}
-        <div className="absolute left-0 top-1/2 -translate-y-1/2 flex flex-col items-start z-20 w-16">
-          <span className={`text-[8px] font-mono font-bold ${port.textClass}`}>PORT</span>
-          <span className={`text-[9px] font-mono font-bold ${port.textClass}`}>{port.percent}%</span>
-          <div className="w-14 h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-700 mt-0.5">
-            <div className={`h-full transition-all duration-300 ${port.colorClass}`} style={{ width: `${port.percent}%` }} />
-          </div>
-        </div>
+            {/* PORT Quadrant */}
+            <div className="absolute left-0 top-1/2 -translate-y-1/2 flex flex-col items-start z-20 w-16">
+              <span className={`text-[8px] font-mono font-bold ${port.textClass}`}>PORT</span>
+              <span className={`text-[9px] font-mono font-bold ${port.textClass}`}>{port.percent}%</span>
+              <div className="w-14 h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-700 mt-0.5">
+                <div className={`h-full transition-all duration-300 ${port.colorClass}`} style={{ width: `${port.percent}%` }} />
+              </div>
+            </div>
 
-        {/* STARBOARD Quadrant */}
-        <div className="absolute right-0 top-1/2 -translate-y-1/2 flex flex-col items-end z-20 w-16">
-          <span className={`text-[8px] font-mono font-bold ${starboard.textClass}`}>STARBOARD</span>
-          <span className={`text-[9px] font-mono font-bold ${starboard.textClass}`}>{starboard.percent}%</span>
-          <div className="w-14 h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-700 mt-0.5">
-            <div className={`h-full transition-all duration-300 ${starboard.colorClass}`} style={{ width: `${starboard.percent}%` }} />
-          </div>
-        </div>
+            {/* STARBOARD Quadrant */}
+            <div className="absolute right-0 top-1/2 -translate-y-1/2 flex flex-col items-end z-20 w-16">
+              <span className={`text-[8px] font-mono font-bold ${starboard.textClass}`}>STARBOARD</span>
+              <span className={`text-[9px] font-mono font-bold ${starboard.textClass}`}>{starboard.percent}%</span>
+              <div className="w-14 h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-700 mt-0.5">
+                <div className={`h-full transition-all duration-300 ${starboard.colorClass}`} style={{ width: `${starboard.percent}%` }} />
+              </div>
+            </div>
 
-        {/* AFT Quadrant */}
-        <div className="absolute bottom-0 inset-x-2 flex flex-col items-center z-20">
-          <div className="w-28 h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-700 mb-0.5">
-            <div className={`h-full transition-all duration-300 ${aft.colorClass}`} style={{ width: `${aft.percent}%` }} />
-          </div>
-          <span className={`text-[9px] font-mono font-bold ${aft.textClass}`}>
-            AFT: {aft.percent}%
-          </span>
-        </div>
+            {/* AFT Quadrant */}
+            <div className="absolute bottom-0 inset-x-2 flex flex-col items-center z-20">
+              <div className="w-28 h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-700 mb-0.5">
+                <div className={`h-full transition-all duration-300 ${aft.colorClass}`} style={{ width: `${aft.percent}%` }} />
+              </div>
+              <span className={`text-[9px] font-mono font-bold ${aft.textClass}`}>
+                AFT: {aft.percent}%
+              </span>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

@@ -1,10 +1,101 @@
-import { PowerPreset, ShipEntity } from '../types';
+import { PowerPreset, ShieldArcKey, ShipClass, ShipEntity } from '../types';
 import { soundManager } from '../audio/soundManager';
 import { DirectionalShieldSystem } from './DirectionalShieldSystem';
 import { ShipCollisionHandler } from './ShipCollisionHandler';
 import { SpaceCombatEngine } from './spaceCombatEngine';
 
 export type RaidRole = 'tank' | 'dps' | 'support';
+
+/** Numbers that set how hard the raid is. Run scripts/raid-sim.ts after changing them. */
+export const RAID_TUNING = {
+  beam: {
+    firstDelay: 9,
+    cooldown: 12.5,
+    chargeTime: 7,
+    /** A healthy ship survives one of these, but not a second stronger one. */
+    exposedDamage: 900,
+    blockedDamage: 500,
+    /** The tank blocks when it is this close to the line from the boss to its target. */
+    coverWidth: 15,
+    /** Seconds without a broken generator before the beam starts to gain power, and the gain per second. */
+    powerGrace: 40,
+    powerGrowth: 0.02,
+    /** Every beam that gets through makes the next ones stronger, every block takes some of that away. */
+    powerPerHit: 0.35,
+    powerPerBlock: 0.15,
+  },
+  generator: {
+    hull: 1000,
+    /** Distance from the centre of the boss. */
+    distance: 22,
+    openTime: 20,
+    rebuildTime: 35,
+    /** Share of the damage that lands from anything lighter than a plasma ball or a mine. */
+    lightWeaponShare: 0.35,
+  },
+  fire: {
+    firstDelay: 18,
+    interval: 16,
+    repairsNeeded: 2,
+    /** Hull damage per second, rising for as long as the fire burns. */
+    startDamage: 20,
+    damageGrowth: 4,
+    maxDamage: 80,
+  },
+  /** The support ship's own phaser, so that it heals more than it fights. */
+  supportPhaserDamage: 7,
+};
+
+export type GeneratorState = 'online' | 'open' | 'rebuilding';
+
+/** Feeds one shield side of the boss. Breaking it opens that side for a while. */
+export interface ShieldGenerator {
+  arc: ShieldArcKey;
+  ship: ShipEntity;
+  state: GeneratorState;
+  /** Seconds left in the open or rebuilding state. */
+  timer: number;
+}
+
+export interface ReactorFire {
+  shipId: string;
+  repairsLeft: number;
+  burnTime: number;
+}
+
+/** Bearing of each shield side from the bow, matching SpaceCombatEngine.calculateShieldArcHit. */
+const ARC_BEARING: Record<ShieldArcKey, number> = {
+  front: 0,
+  starboard: Math.PI / 2,
+  back: Math.PI,
+  port: -Math.PI / 2,
+};
+
+const GENERATOR_NAMES: Record<ShieldArcKey, string> = {
+  front: 'Fore',
+  starboard: 'Starboard',
+  back: 'Aft',
+  port: 'Port',
+};
+
+const GENERATOR_CLASS: ShipClass = {
+  id: 'boss_shield_generator',
+  name: 'Shield Generator',
+  faction: 'borg',
+  description: 'Feeds one shield side of the Omega Leviathan. Charged plasma cracks it, lighter weapons barely scratch it.',
+  maxHull: RAID_TUNING.generator.hull,
+  maxShieldPerArc: 0,
+  turnRate: 0,
+  maxSpeed: 0,
+  acceleration: 0,
+  weaponSlots: [],
+  modelType: 'shield_generator',
+  defaultPower: { weapons: 0, shields: 0, engines: 0, auxiliary: 0 },
+};
+
+const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const isAlive = (s: ShipEntity) => !s.isDestroyed && s.hull > 0;
 
 export interface BossTargetedAttackState {
   state: 'idle' | 'charging' | 'firing_flash';
@@ -32,6 +123,15 @@ export class BossRaidModeController {
   public readonly bossHeading = Math.PI;
 
   public targetedAttack: BossTargetedAttackState;
+  public generators: ShieldGenerator[];
+  public fire: ReactorFire | null = null;
+
+  private timeSinceBreak: number = 0;
+  private hitPower: number = 0;
+  private fireTimer: number = RAID_TUNING.fire.firstDelay;
+  private lastBeamTargetId: string | null = null;
+  // Where the Dragoon autopilot is attacking from
+  private dpsStation: { arc: ShieldArcKey; offset: number; radius: number } | null = null;
 
   constructor(
     tankShip: ShipEntity,
@@ -51,9 +151,9 @@ export class BossRaidModeController {
 
     this.targetedAttack = {
       state: 'idle',
-      cooldownTimer: 7.5,
+      cooldownTimer: RAID_TUNING.beam.firstDelay,
       chargeTimer: 0,
-      maxChargeTime: 4.5,
+      maxChargeTime: RAID_TUNING.beam.chargeTime,
       impactFlashTimer: 0,
       targetShipId: supportShip.id,
       isIntercepted: false,
@@ -62,11 +162,71 @@ export class BossRaidModeController {
       beamName: 'OBLITERATION BEAM',
     };
 
+    this.supportShip.weapons.forEach((w) => {
+      if (!w.isHealShield && !w.isHealHull) w.baseDamage = RAID_TUNING.supportPhaserDamage;
+    });
+    this.generators = (Object.keys(ARC_BEARING) as ShieldArcKey[]).map((arc) => ({
+      arc,
+      ship: this.createGeneratorShip(arc),
+      state: 'online',
+      timer: 0,
+    }));
+
     this.evaluateInterception();
   }
 
   public getPartyShips(): ShipEntity[] {
     return [this.tankShip, this.dpsShip, this.supportShip];
+  }
+
+  public getSurvivors(): ShipEntity[] {
+    return this.getPartyShips().filter(isAlive);
+  }
+
+  /** The ship the Obliteration Beam is aimed at. */
+  public get beamTarget(): ShipEntity {
+    return this.getPartyShips().find((s) => s.id === this.targetedAttack.targetShipId) || this.supportShip;
+  }
+
+  /** 1 is normal strength. Grows while no generator gets broken. */
+  public get beamPower(): number {
+    const { powerGrace, powerGrowth } = RAID_TUNING.beam;
+    return 1 + this.hitPower + Math.max(0, this.timeSinceBreak - powerGrace) * powerGrowth;
+  }
+
+  /** True once the crew has gone too long without breaking a generator. */
+  public get isBeamGrowing(): boolean {
+    return this.timeSinceBreak > RAID_TUNING.beam.powerGrace;
+  }
+
+  private createGeneratorShip(arc: ShieldArcKey): ShipEntity {
+    const heading = this.bossHeading + ARC_BEARING[arc];
+    const none = () => ({ current: 0, max: 0 });
+    return {
+      id: `raid_generator_${arc}`,
+      name: `${GENERATOR_NAMES[arc]} Shield Generator`,
+      isPlayer: false,
+      team: this.bossShip.team,
+      faction: GENERATOR_CLASS.faction,
+      shipClass: GENERATOR_CLASS,
+      raidRole: 'generator',
+      isMinion: true, // keeps the standard enemy AI and healing beams away from it
+      position: { ...this.pointAround(heading, RAID_TUNING.generator.distance), y: 0 },
+      rotation: { x: 0, y: heading, z: 0 },
+      speed: 0,
+      targetSpeed: 0,
+      hull: GENERATOR_CLASS.maxHull,
+      maxHull: GENERATOR_CLASS.maxHull,
+      shields: { front: none(), starboard: none(), back: none(), port: none() },
+      subsystems: { weapons: 100, shields: 100, engines: 100, auxiliary: 100 },
+      power: { ...GENERATOR_CLASS.defaultPower },
+      powerPreset: 'balanced',
+      weapons: [],
+      abilities: [],
+      targetId: null,
+      targetedSubsystem: null,
+      isDestroyed: false,
+    };
   }
 
   public update(delta: number, engine: SpaceCombatEngine): void {
@@ -86,15 +246,17 @@ export class BossRaidModeController {
       return;
     }
 
-    const livingParty = this.getPartyShips().filter((s) => !s.isDestroyed && s.hull > 0);
-    if (livingParty.length === 0 || engine.player.isDestroyed) {
+    // Losing your own ship is not the end: the app hands you the next survivor
+    if (this.getSurvivors().length === 0) {
       this.matchResult = 'defeat';
       this.targetedAttack.state = 'idle';
       return;
     }
 
     // 2. Keep Boss strictly stationary & execute Boss AI
+    this.updateGenerators(delta, engine);
     this.updateBossAI(delta, engine);
+    this.updateFire(delta, engine);
 
     // 3. Execute Allied Party AI for non-player ships
     if (!this.tankShip.isPlayer && !this.tankShip.isDestroyed) {
@@ -109,51 +271,51 @@ export class BossRaidModeController {
   }
 
   /**
-   * Evaluates whether the Vanguard Tank ship sits cleanly along the line of sight
-   * between the Boss and the Sanctuary Support ship to intercept the Obliteration Beam.
+   * Evaluates whether the Vanguard Tank sits close enough to the line between the
+   * Boss and the beam's target to intercept the Obliteration Beam.
    */
   public evaluateInterception(): boolean {
     const bossPos = this.bossShip.position;
-    const supportPos = this.supportShip.position;
     const tankPos = this.tankShip.position;
+    const target = this.beamTarget;
 
-    const abX = supportPos.x - bossPos.x;
-    const abZ = supportPos.z - bossPos.z;
-    const abLenSq = abX * abX + abZ * abZ;
-    const abLen = Math.sqrt(abLenSq) || 1;
-    const ux = abX / abLen;
-    const uz = abZ / abLen;
-
-    // Compute recommended cover spot directly behind Tank away from Boss
-    const btX = tankPos.x - bossPos.x;
-    const btZ = tankPos.z - bossPos.z;
-    const btLen = Math.hypot(btX, btZ) || 1;
-    this.targetedAttack.coverSpot = {
-      x: tankPos.x + (btX / btLen) * 26,
-      y: 0,
-      z: tankPos.z + (btZ / btLen) * 26,
-    };
+    // Cover spot directly behind the Tank, away from the Boss
+    const tankBearing = this.bearingOf(tankPos);
+    const distBossToTank = this.distanceFromBoss(tankPos);
+    this.targetedAttack.coverSpot = { ...this.pointAround(tankBearing, distBossToTank + 26), y: 0 };
 
     this.targetedAttack.isIntercepted = false;
     this.targetedAttack.interceptPoint = {
-      x: supportPos.x,
-      y: supportPos.y + 0.4,
-      z: supportPos.z,
+      x: target.position.x,
+      y: target.position.y + 0.4,
+      z: target.position.z,
     };
 
-    if (this.tankShip.isDestroyed || this.tankShip.hull <= 0 || this.supportShip.isDestroyed) {
-      return false;
+    if (!isAlive(this.tankShip) || !isAlive(target)) return false;
+
+    // Aimed at the Tank itself, its bow takes the hit
+    if (target.id === this.tankShip.id) {
+      this.targetedAttack.isIntercepted = true;
+      this.targetedAttack.interceptPoint = { ...this.pointAround(tankBearing, distBossToTank - 7.5), y: tankPos.y + 0.4 };
+      return true;
     }
 
-    const t = ((tankPos.x - bossPos.x) * abX + (tankPos.z - bossPos.z) * abZ) / Math.max(1, abLenSq);
-    const closestX = bossPos.x + abX * t;
-    const closestZ = bossPos.z + abZ * t;
+    const abX = target.position.x - bossPos.x;
+    const abZ = target.position.z - bossPos.z;
+    const abLen = Math.hypot(abX, abZ) || 1;
+    const ux = abX / abLen;
+    const uz = abZ / abLen;
+    const along = (tankPos.x - bossPos.x) * ux + (tankPos.z - bossPos.z) * uz;
+    const closestX = bossPos.x + ux * along;
+    const closestZ = bossPos.z + uz * along;
     const perpDist = Math.hypot(tankPos.x - closestX, tankPos.z - closestZ);
 
-    const distBossToTank = Math.hypot(tankPos.x - bossPos.x, tankPos.z - bossPos.z);
-
-    // Tank must be strictly between Boss and Support and within generous shield intercept corridor (15m)
-    if (t > 0.05 && t < 0.985 && distBossToTank < abLen - 2.0 && perpDist <= 15.0) {
+    if (
+      along > abLen * 0.05 &&
+      along < abLen * 0.985 &&
+      distBossToTank < abLen - 2.0 &&
+      perpDist <= RAID_TUNING.beam.coverWidth
+    ) {
       this.targetedAttack.isIntercepted = true;
       this.targetedAttack.interceptPoint = {
         x: closestX - ux * 7.5,
@@ -164,6 +326,161 @@ export class BossRaidModeController {
     }
 
     return false;
+  }
+
+  // ---------------------------------------------------------------- Shield generators
+
+  public damageGenerator(
+    ship: ShipEntity,
+    rawDamage: number,
+    weaponType: string,
+    shooter: ShipEntity,
+    engine: SpaceCombatEngine,
+    impactPos?: { x: number; y: number; z: number }
+  ): void {
+    const generator = this.generators.find((g) => g.ship.id === ship.id);
+    if (!generator || generator.state !== 'online') return;
+
+    const damage = rawDamage * (weaponType.includes('torpedo') ? 1 : RAID_TUNING.generator.lightWeaponShare);
+    ship.hull = Math.max(0, ship.hull - damage);
+    engine.createImpactSparks(impactPos || ship.position, '#67e8f9', 14);
+    soundManager.playHullImpact();
+    engine.addLog(
+      `${ship.name} took ${Math.round(damage)} damage (${Math.round(ship.hull)}/${ship.maxHull})`,
+      'damage_hull',
+      Math.round(damage),
+      shooter.isPlayer ? 'player' : 'system'
+    );
+    if (ship.hull <= 0) this.breakGenerator(generator, engine);
+  }
+
+  private breakGenerator(generator: ShieldGenerator, engine: SpaceCombatEngine): void {
+    const { openTime } = RAID_TUNING.generator;
+    generator.state = 'open';
+    generator.timer = openTime;
+    this.timeSinceBreak = 0;
+    this.bossShip.shields[generator.arc].current = 0;
+    delete this.bossShip.shieldTargets; // a shield transfer in progress would refill the open side
+    engine.destroyShip(
+      generator.ship,
+      `SHIELD DOWN! ${GENERATOR_NAMES[generator.arc]} side of ${this.bossShip.name} is open for ${openTime}s. Hit it with plasma!`
+    );
+    if (engine.player.targetId === generator.ship.id) engine.player.targetId = this.bossShip.id;
+  }
+
+  private updateGenerators(delta: number, engine: SpaceCombatEngine): void {
+    this.timeSinceBreak += delta;
+
+    this.generators.forEach((g) => {
+      if (g.state === 'online') return;
+      const side = this.bossShip.shields[g.arc];
+      g.timer -= delta;
+
+      if (g.state === 'open') {
+        side.current = 0;
+        if (g.timer <= 0) {
+          g.state = 'rebuilding';
+          g.timer = RAID_TUNING.generator.rebuildTime;
+          side.current = side.max;
+          engine.addLog(`${GENERATOR_NAMES[g.arc]} shield of ${this.bossShip.name} is back up.`, 'system');
+        }
+      } else if (g.timer <= 0) {
+        g.state = 'online';
+        g.timer = 0;
+        g.ship.hull = g.ship.maxHull;
+        g.ship.isDestroyed = false;
+        engine.addLog(`${g.ship.name} rebuilt.`, 'system');
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------- Reactor fire
+
+  private updateFire(delta: number, engine: SpaceCombatEngine): void {
+    const { interval, repairsNeeded, startDamage, damageGrowth, maxDamage } = RAID_TUNING.fire;
+
+    // Only the Support can put a fire out, so there are none without it
+    if (!isAlive(this.supportShip)) {
+      this.fire = null;
+      return;
+    }
+
+    if (!this.fire) {
+      this.fireTimer -= delta;
+      if (this.fireTimer > 0) return;
+      this.fireTimer = interval;
+      const candidates = [this.tankShip, this.dpsShip].filter(isAlive);
+      const victim = candidates[Math.floor(Math.random() * candidates.length)];
+      if (!victim) return;
+      this.fire = { shipId: victim.id, repairsLeft: repairsNeeded, burnTime: 0 };
+      soundManager.playErrorAlert?.();
+      engine.addLog(
+        `REACTOR FIRE on ${victim.name}! Repair its hull ${repairsNeeded} times to put it out!`,
+        'system'
+      );
+      return;
+    }
+
+    const ship = this.getPartyShips().find((s) => s.id === this.fire!.shipId)!;
+    if (!isAlive(ship)) {
+      this.fire = null;
+      return;
+    }
+
+    this.fire.burnTime += delta;
+    ship.hull = Math.max(0, ship.hull - Math.min(maxDamage, startDamage + damageGrowth * this.fire.burnTime) * delta);
+    if (Math.random() < delta * 40) this.spawnFlame(ship, engine);
+
+    if (ship.hull <= 0) {
+      this.fire = null;
+      engine.destroyShip(ship, `DESTROYED: ${ship.name} burned up in a reactor fire!`);
+    }
+  }
+
+  /** Called by the engine for every hull repair on a party ship. */
+  public onHullRepaired(ship: ShipEntity, engine: SpaceCombatEngine): void {
+    if (this.fire?.shipId !== ship.id) return;
+    this.fire.repairsLeft--;
+    if (this.fire.repairsLeft > 0) return;
+    this.fire = null;
+    engine.addLog(`FIRE OUT! ${ship.name} is safe.`, 'heal');
+  }
+
+  private spawnFlame(ship: ShipEntity, engine: SpaceCombatEngine): void {
+    const spread = () => (Math.random() - 0.5) * 5;
+    const life = 0.5 + Math.random() * 0.5;
+    engine.particles.push({
+      id: `reactor_fire_${Date.now()}_${Math.random()}`,
+      position: { x: ship.position.x + spread(), y: ship.position.y + 0.8, z: ship.position.z + spread() },
+      velocity: { x: spread() * 0.4, y: 5 + Math.random() * 4, z: spread() * 0.4 },
+      color: Math.random() < 0.5 ? '#fb923c' : '#ef4444',
+      size: 0.6 + Math.random() * 0.8,
+      lifetime: life,
+      maxLifetime: life,
+    });
+  }
+
+  // ---------------------------------------------------------------- Boss
+
+  private pickBeamTarget(): ShipEntity | null {
+    const exposed = [this.supportShip, this.dpsShip].filter(isAlive);
+    return (
+      exposed.find((s) => s.id !== this.lastBeamTargetId) ||
+      exposed[0] ||
+      (isAlive(this.tankShip) ? this.tankShip : null)
+    );
+  }
+
+  /** Who the beam goes for next, so that players can get into place before the lock-on. */
+  public get nextBeamTarget(): ShipEntity | null {
+    return this.upcomingBeamTarget(Infinity);
+  }
+
+  /** Who the beam is locked onto, or will be within the given number of seconds. */
+  private upcomingBeamTarget(within: number): ShipEntity | null {
+    const { state, cooldownTimer } = this.targetedAttack;
+    if (state === 'charging') return this.beamTarget;
+    return state === 'idle' && cooldownTimer < within ? this.pickBeamTarget() : null;
   }
 
   private updateBossAI(delta: number, engine: SpaceCombatEngine): void {
@@ -185,7 +502,8 @@ export class BossRaidModeController {
     ];
     const hasCriticalArc = arcs.some((a) => a.current < a.max * 0.2);
     const hasHealthyArc = arcs.some((a) => a.current > a.max * 0.65);
-    if (hasCriticalArc && hasHealthyArc) {
+    const hasOpenSide = this.generators.some((g) => g.state === 'open');
+    if (hasCriticalArc && hasHealthyArc && !hasOpenSide) {
       DirectionalShieldSystem.equalizeShields(this.bossShip.shields, this.bossShip);
     }
 
@@ -217,23 +535,27 @@ export class BossRaidModeController {
       });
     }
 
-    // Targeted Obliteration Beam mechanic against Support Ship
-    if (this.supportShip.isDestroyed || this.supportShip.hull <= 0) {
+    // Obliteration Beam: a different ship each time, so the Tank has to move to block it
+    if (this.targetedAttack.state === 'charging' && !isAlive(this.beamTarget)) {
       this.targetedAttack.state = 'idle';
-      this.evaluateInterception();
-      return;
+      this.targetedAttack.cooldownTimer = 3;
     }
 
     if (this.targetedAttack.state === 'idle') {
       this.evaluateInterception();
       this.targetedAttack.cooldownTimer -= delta;
-      if (this.targetedAttack.cooldownTimer <= 0) {
+      const target = this.targetedAttack.cooldownTimer <= 0 ? this.pickBeamTarget() : null;
+      if (target) {
         this.targetedAttack.state = 'charging';
         this.targetedAttack.chargeTimer = this.targetedAttack.maxChargeTime;
+        this.targetedAttack.targetShipId = target.id;
+        this.lastBeamTargetId = target.id;
         this.evaluateInterception();
         soundManager.playErrorAlert?.();
         engine.addLog(
-          `BOSS LOCK-ON: ${this.bossShip.name} charging OBLITERATION BEAM on ${this.supportShip.name}! Hide behind ${this.tankShip.name}!`,
+          target.id === this.tankShip.id
+            ? `BOSS LOCK-ON: ${this.bossShip.name} charging OBLITERATION BEAM on ${target.name}!`
+            : `BOSS LOCK-ON: ${this.bossShip.name} charging OBLITERATION BEAM on ${target.name}! Get behind ${this.tankShip.name}!`,
           'system'
         );
       }
@@ -248,73 +570,91 @@ export class BossRaidModeController {
       this.targetedAttack.impactFlashTimer -= delta;
       if (this.targetedAttack.impactFlashTimer <= 0) {
         this.targetedAttack.state = 'idle';
-        this.targetedAttack.cooldownTimer = 13.5;
+        this.targetedAttack.cooldownTimer = RAID_TUNING.beam.cooldown;
       }
     }
   }
 
   private executeObliterationBeam(engine: SpaceCombatEngine): void {
-    const intercepted = this.evaluateInterception();
-    const muzzlePos = {
-      x: this.bossShip.position.x,
-      y: this.bossShip.position.y + 0.5,
-      z: this.bossShip.position.z - 14.0,
-    };
+    const { exposedDamage, blockedDamage, powerPerHit, powerPerBlock } = RAID_TUNING.beam;
+    const target = this.beamTarget;
+    const blocked = this.evaluateInterception();
+    const victim = blocked ? this.tankShip : target;
+    const damage = Math.round((blocked ? blockedDamage : exposedDamage) * this.beamPower);
+    const color = blocked ? '#10b981' : '#ef4444';
+    const impactPos = { ...this.targetedAttack.interceptPoint };
+    const beamId = `boss_obliteration_${Date.now()}`;
 
-    if (intercepted && !this.tankShip.isDestroyed) {
-      const impactPos = { ...this.targetedAttack.interceptPoint };
-      const beamId = `boss_obliteration_intercepted_${Date.now()}`;
-      engine.beamEffects.push({
-        id: beamId,
-        shooterId: this.bossShip.id,
-        targetId: this.tankShip.id,
-        firingArc: 'broadside_360',
-        sourcePos: muzzlePos,
-        targetPos: impactPos,
-        color: '#10b981',
-        thickness: 3.4,
-        duration: 1.5,
-        maxDuration: 1.5,
-      });
+    engine.beamEffects.push({
+      id: beamId,
+      shooterId: this.bossShip.id,
+      targetId: victim.id,
+      firingArc: 'broadside_360',
+      sourcePos: { ...this.pointAround(this.bearingOf(victim.position), 14), y: this.bossShip.position.y + 0.5 },
+      targetPos: impactPos,
+      color,
+      thickness: blocked ? 3.4 : 3.8,
+      duration: 1.5,
+      maxDuration: 1.5,
+    });
+    engine.createImpactSparks(impactPos, color, blocked ? 24 : 30);
 
-      engine.createImpactSparks(impactPos, '#10b981', 24);
-      engine.applyDamage(this.bossShip, this.tankShip, 240, 'disruptor_beam', impactPos, 1.5, beamId);
-      soundManager.playShieldHit();
-      engine.addLog(
-        `BEAM INTERCEPTED! ${this.tankShip.name} blocked the Obliteration Beam for ${this.supportShip.name}!`,
-        'ability',
-        240,
-        'player'
-      );
-    } else {
-      const impactPos = { ...this.supportShip.position };
-      const beamId = `boss_obliteration_direct_${Date.now()}`;
-      engine.beamEffects.push({
-        id: beamId,
-        shooterId: this.bossShip.id,
-        targetId: this.supportShip.id,
-        firingArc: 'broadside_360',
-        sourcePos: muzzlePos,
-        targetPos: impactPos,
-        color: '#ef4444',
-        thickness: 3.8,
-        duration: 1.5,
-        maxDuration: 1.5,
-      });
+    // Its own damage type: shields and hull take it at full strength
+    engine.applyDamage(this.bossShip, victim, damage, 'obliteration_beam', impactPos, 1.5, beamId);
+    this.hitPower = Math.max(0, this.hitPower + (blocked ? -powerPerBlock : powerPerHit));
 
-      engine.createImpactSparks(impactPos, '#ef4444', 30);
-      engine.applyDamage(this.bossShip, this.supportShip, 780, 'torpedo_photon', impactPos, 1.5, beamId);
+    if (!blocked) {
       soundManager.playHullImpact();
       engine.addLog(
-        `CRITICAL EXPOSURE! Obliteration Beam struck ${this.supportShip.name} directly (780 damage)! Stay behind ${this.tankShip.name}!`,
+        `DIRECT HIT! Obliteration Beam struck ${target.name} for ${damage}! Get behind ${this.tankShip.name} next time!`,
         'damage_hull',
-        780,
-        this.supportShip.isPlayer ? 'enemy' : 'system'
+        damage,
+        target.isPlayer ? 'enemy' : 'system'
+      );
+    } else if (target.id !== this.tankShip.id) {
+      soundManager.playShieldHit();
+      engine.addLog(
+        `BEAM INTERCEPTED! ${this.tankShip.name} blocked the Obliteration Beam for ${target.name}!`,
+        'ability',
+        damage,
+        'player'
       );
     }
 
     this.targetedAttack.state = 'firing_flash';
     this.targetedAttack.impactFlashTimer = 1.5;
+  }
+
+  // ---------------------------------------------------------------- Autopilots
+
+  private bearingOf(p: { x: number; z: number }): number {
+    return Math.atan2(p.x - this.bossAnchor.x, p.z - this.bossAnchor.z);
+  }
+
+  private distanceFromBoss(p: { x: number; z: number }): number {
+    return Math.hypot(p.x - this.bossAnchor.x, p.z - this.bossAnchor.z);
+  }
+
+  /** Direction from the boss, in world space, that a shield side covers. */
+  public sideBearing(arc: ShieldArcKey): number {
+    return this.bossHeading + ARC_BEARING[arc];
+  }
+
+  private pointAround(bearing: number, radius: number): { x: number; z: number } {
+    return {
+      x: this.bossAnchor.x + Math.sin(bearing) * radius,
+      z: this.bossAnchor.z + Math.cos(bearing) * radius,
+    };
+  }
+
+  /** Next point on the way round the boss, so that the route never cuts through its hull. */
+  private orbitPoint(ship: ShipEntity, bearing: number, radius: number): { x: number; z: number } {
+    const here = this.bearingOf(ship.position);
+    return this.pointAround(here + clamp(wrapAngle(bearing - here), -0.7, 0.7), radius);
+  }
+
+  private setPower(ship: ShipEntity, preset: PowerPreset, engine: SpaceCombatEngine): void {
+    if (ship.powerPreset !== preset) engine.setPowerPreset(ship, preset);
   }
 
   private steerShipToward(
@@ -323,32 +663,34 @@ export class BossRaidModeController {
     faceTarget: { x: number; z: number },
     engine: SpaceCombatEngine,
     desiredSpeedRatio: number,
-    standoffStopRadius: number = 6.0
+    standoffStopRadius: number = 6.0,
+    shipClearance: number = 24.0
   ): void {
     const dx = dest.x - ship.position.x;
     const dz = dest.z - ship.position.z;
     const distToDest = Math.hypot(dx, dz);
 
     let desiredHeading = Math.atan2(faceTarget.x - ship.position.x, faceTarget.z - ship.position.z);
+    // A ship holding position keeps its nose on the target, only a moving one swerves
     if (distToDest > standoffStopRadius) {
       desiredHeading = Math.atan2(dx, dz);
+
+      const { adjustedHeading: shipAvoidHeading } = ShipCollisionHandler.calculateShipAvoidanceHeading(
+        ship,
+        [engine.player, ...engine.enemies],
+        desiredHeading,
+        shipClearance
+      );
+      desiredHeading = shipAvoidHeading;
+
+      const { adjustedHeading } = ShipCollisionHandler.calculateAsteroidAvoidanceHeading(
+        ship,
+        engine.asteroids,
+        desiredHeading,
+        36.0
+      );
+      desiredHeading = adjustedHeading;
     }
-
-    const { adjustedHeading: shipAvoidHeading } = ShipCollisionHandler.calculateShipAvoidanceHeading(
-      ship,
-      [engine.player, ...engine.enemies],
-      desiredHeading,
-      24.0
-    );
-    desiredHeading = shipAvoidHeading;
-
-    const { adjustedHeading } = ShipCollisionHandler.calculateAsteroidAvoidanceHeading(
-      ship,
-      engine.asteroids,
-      desiredHeading,
-      36.0
-    );
-    desiredHeading = adjustedHeading;
 
     const angleDiff = Math.atan2(
       Math.sin(desiredHeading - ship.rotation.y),
@@ -365,7 +707,9 @@ export class BossRaidModeController {
       ship.targetSpeed = 0;
     } else {
       const slowFactor = Math.min(1.0, distToDest / 25.0);
-      ship.targetSpeed = ship.shipClass.maxSpeed * desiredSpeedRatio * Math.max(0.35, slowFactor);
+      // Turn first, then go, or a ship facing the boss runs into it
+      const turnFactor = clamp(Math.cos(angleDiff), 0.1, 1);
+      ship.targetSpeed = ship.shipClass.maxSpeed * desiredSpeedRatio * Math.max(0.35, slowFactor) * turnFactor;
     }
   }
 
@@ -377,10 +721,8 @@ export class BossRaidModeController {
     // Power management: use balanced (keeps weapons firing while regenerating shields) or full weapons when shields healthy
     const arcs = [tank.shields.front, tank.shields.starboard, tank.shields.back, tank.shields.port];
     const minArcRatio = Math.min(...arcs.map((a) => (a.max > 0 ? a.current / a.max : 1)));
-    const desiredPower: PowerPreset = minArcRatio < 0.65 ? 'balanced' : 'weapons';
-    if (tank.powerPreset !== desiredPower) {
-      engine.setPowerPreset(tank, desiredPower);
-    }
+    const mustBlock = this.targetedAttack.state === 'charging' && !this.targetedAttack.isIntercepted;
+    this.setPower(tank, mustBlock ? 'engines' : minArcRatio < 0.65 ? 'balanced' : 'weapons', engine);
 
     // Defensive tank abilities
     if (minArcRatio < 0.45) {
@@ -400,24 +742,28 @@ export class BossRaidModeController {
     const faw = tank.abilities.find((a) => a.id === 'fire_at_will' && a.currentCooldown <= 0);
     if (faw) engine.useAbility(tank, 'fire_at_will');
 
-    // Position Vanguard Tank between Boss and Support (~48m south of Boss along Boss -> Support ray)
-    let holdX = 0;
-    let holdZ = 56;
-    if (!this.supportShip.isDestroyed) {
-      const bToSx = this.supportShip.position.x - this.bossShip.position.x;
-      const bToSz = this.supportShip.position.z - this.bossShip.position.z;
-      const len = Math.hypot(bToSx, bToSz) || 1;
-      const tankStandOff = Math.min(54, Math.max(36, len * 0.55));
-      holdX = this.bossShip.position.x + (bToSx / len) * tankStandOff;
-      holdZ = this.bossShip.position.z + (bToSz / len) * tankStandOff;
+    // Hold position, then get between the Boss and the beam's target. This ship turns so slowly that it
+    // has to set off before the lock-on.
+    const target = this.upcomingBeamTarget(6);
+    const ward = target && target.id !== tank.id ? target : null;
+    const ownRadius = this.distanceFromBoss(tank.position);
+    let bearing = this.bearingOf(tank.position);
+    let radius = 42;
+    if (ward) {
+      radius = clamp(this.distanceFromBoss(ward.position) - 12, 32, 42);
+      const offLine = wrapAngle(this.bearingOf(ward.position) - bearing);
+      // A heavy ship slides a long way, so brake in time instead of drifting past the line
+      const stoppingDistance = (tank.speed * tank.speed) / 9;
+      if (Math.abs(offLine) * ownRadius > Math.max(4, stoppingDistance)) bearing += offLine;
+      else radius = ownRadius;
     }
 
     this.steerShipToward(
       tank,
-      { x: holdX, z: holdZ },
+      this.orbitPoint(tank, bearing, radius),
       this.bossShip.position,
       engine,
-      this.targetedAttack.state === 'charging' ? 0.95 : 0.7,
+      mustBlock ? 1.4 : 0.7,
       5.5
     );
 
@@ -436,13 +782,97 @@ export class BossRaidModeController {
   }
 
   private updateDpsAI(delta: number, engine: SpaceCombatEngine): void {
-    this.dpsShip.waypoint = null;
-    // Keep Dragoon flanking outward away from the central Boss <-> Tank/Support cover lane
-    const dState = (this.dpsShip as any).dragoonAIState;
-    if (dState && Math.abs(this.dpsShip.position.x - this.bossShip.position.x) < 28 && this.dpsShip.position.z < this.bossShip.position.z) {
-      dState.strafeSign = this.dpsShip.position.x <= this.bossShip.position.x ? -1 : 1;
+    const dps = this.dpsShip;
+    const plasma = dps.weapons.find((w) => w.isTorpedo);
+    const phaserIdx = dps.weapons.findIndex((w) => !w.isTorpedo);
+    const charge = dps.plasmaCharge;
+    dps.waypoint = null;
+
+    // Next in line for the beam: finish the shot and run for the Tank's cover
+    const beamTarget = this.upcomingBeamTarget(5);
+    if (beamTarget?.id === dps.id && isAlive(this.tankShip) && !(charge?.isCharging && this.targetedAttack.state === 'idle')) {
+      if (charge?.isCharging) engine.releasePlasmaCharge(dps, this.bossShip);
+      this.setPower(dps, 'engines', engine);
+      const tankBearing = this.bearingOf(this.tankShip.position);
+      const tankRadius = this.distanceFromBoss(this.tankShip.position);
+      const offset = wrapAngle(this.bearingOf(dps.position) - tankBearing);
+      // Follow the Tank's shadow, beside the Support hiding there. A human Tank gets the last stretch left to it
+      // and has to move across to block.
+      const gap = this.tankShip.isPlayer ? 0.6 : 0.17;
+      const inPlace =
+        Math.abs(offset) < (this.tankShip.isPlayer ? gap : 10 / tankRadius) &&
+        this.distanceFromBoss(dps.position) > tankRadius + 10;
+      const goal = tankBearing + (offset < 0 ? -gap : gap);
+      this.steerShipToward(
+        dps,
+        inPlace ? dps.position : this.orbitPoint(dps, goal, tankRadius + 20),
+        this.bossShip.position,
+        engine,
+        1.4,
+        3,
+        14
+      );
+      this.dpsStation = null;
+      return;
     }
-    engine.updateDragoonAI(this.dpsShip, delta, this.bossShip, []);
+
+    // Shoot into an open side, otherwise break the generator closest to the Tank's cover
+    const open = this.generators.find((g) => g.state === 'open' && g.timer > 3);
+    const here = this.bearingOf(dps.position);
+    const home = this.bearingOf(isAlive(this.tankShip) ? this.tankShip.position : dps.position);
+    const sideAngle = (g: ShieldGenerator) => Math.abs(wrapAngle(this.bossHeading + ARC_BEARING[g.arc] - home));
+    const online = this.generators
+      .filter((g) => g.state === 'online')
+      .sort((a, b) => sideAngle(a) - sideAngle(b));
+    // Finish the one it has started on
+    const side = open || online.find((g) => g.arc === this.dpsStation?.arc) || online[0];
+    const target = open || !side ? this.bossShip : side.ship;
+    dps.targetId = target.id;
+
+    // Shift position on that side after every shot
+    const arc = side ? side.arc : 'front';
+    if (!this.dpsStation || this.dpsStation.arc !== arc) this.dpsStation = this.newStation(arc);
+    const bearing = this.bossHeading + ARC_BEARING[arc] + this.dpsStation.offset;
+    const onSide = Math.abs(wrapAngle(bearing - here)) < 0.3;
+    this.setPower(dps, 'weapons', engine); // the plasma only reloads with power in the weapons
+
+    const aim = Math.atan2(target.position.x - dps.position.x, target.position.z - dps.position.z);
+    const aimError = Math.abs(wrapAngle(aim - dps.rotation.y));
+
+    this.steerShipToward(
+      dps,
+      onSide ? this.pointAround(bearing, this.dpsStation.radius) : this.orbitPoint(dps, bearing, this.dpsStation.radius),
+      target.position,
+      engine,
+      1.2,
+      // Close enough: stop and line up the shot
+      charge?.isCharging || (onSide && plasma && plasma.currentCooldown <= 0) ? 40 : 6
+    );
+
+    if (phaserIdx >= 0 && dps.weapons[phaserIdx].currentCooldown <= 0) engine.fireWeapon(dps, phaserIdx, target);
+
+    if (charge?.isCharging) {
+      if ((charge.chargeTime >= 1.5 && aimError < 0.2) || charge.chargeTime >= 1.85) {
+        engine.releasePlasmaCharge(dps, target);
+        this.dpsStation = this.newStation(arc);
+      }
+    } else if (onSide && aimError < 0.5 && plasma && plasma.currentCooldown <= 0) {
+      engine.startPlasmaCharge(dps);
+    }
+  }
+
+  /** A spot to shoot one side of the boss from, clear of the Tank and the Support behind it. */
+  private newStation(arc: ShieldArcKey) {
+    const radius = 55 + Math.random() * 20;
+    const tankBearing = this.bearingOf(this.tankShip.position);
+    const tankOffset = wrapAngle(tankBearing - this.bossHeading - ARC_BEARING[arc]);
+    if (!isAlive(this.tankShip) || Math.abs(tankOffset) > 1.1) {
+      return { arc, offset: (Math.random() - 0.5) * 0.8, radius };
+    }
+    // Stay on the side of the Tank it is already on, unless that leaves no room on this side of the boss
+    let side = wrapAngle(this.bearingOf(this.dpsShip.position) - tankBearing) < 0 ? -1 : 1;
+    if (side * tankOffset > 0.3) side = -side;
+    return { arc, offset: clamp(tankOffset + side * (0.4 + Math.random() * 0.2), -0.65, 0.65), radius };
   }
 
   private updateSupportAI(delta: number, engine: SpaceCombatEngine): void {
@@ -522,14 +952,16 @@ export class BossRaidModeController {
       }
     }
 
-    // 2. Nanite Hull Repair Beam (prioritize lowest in-range hull ratio, favoring player when close)
+    // 2. Nanite Hull Repair Beam (a burning ship first, then lowest in-range hull ratio, favoring player when close)
     const hullBeamIdx = sup.weapons.findIndex((w) => w.isHealHull || w.type === 'hull_repair_beam');
     if (hullBeamIdx >= 0 && sup.weapons[hullBeamIdx].currentCooldown <= 0) {
       const beamRange = sup.weapons[hullBeamIdx].range || 220;
       const hullCandidates = livingAllies
         .filter((a) => Math.hypot(a.position.x - sup.position.x, a.position.z - sup.position.z) <= beamRange)
-        .filter((a) => a.hull < a.maxHull * 0.99)
+        .filter((a) => a.hull < a.maxHull * 0.99 || a.id === this.fire?.shipId)
         .sort((a, b) => {
+          if (a.id === this.fire?.shipId) return -1;
+          if (b.id === this.fire?.shipId) return 1;
           const ratioA = a.hull / Math.max(1, a.maxHull);
           const ratioB = b.hull / Math.max(1, b.maxHull);
           if (Math.abs(ratioA - ratioB) > 0.05) return ratioA - ratioB;

@@ -335,12 +335,12 @@ export const MISSIONS: Mission[] = [
   {
     id: 'mission_boss_raid',
     title: 'MMO Boss Raid: Omega Leviathan',
-    description: 'Holy-Trinity MMO Raid: Pilot Vanguard (Tank), Dragoon (DPS), or Sanctuary (Support). The stationary Boss locks regular fire onto the Tank and periodically charges an Obliteration Beam on the Support—hide behind the Tank to intercept it!',
+    description: 'Holy-Trinity MMO Raid: Pilot Vanguard (Tank), Dragoon (DPS), or Sanctuary (Support). The stationary Boss fires on the Tank, charges its Obliteration Beam on a different ship each time and sets allies on fire. If your ship is lost, you carry on in a surviving one.',
     difficulty: 'Admiral',
     objectives: [
-      'Vanguard (Tank) holds stationary Boss fire while Dragoon (DPS) burns Boss HP',
-      'Sanctuary (Support) restores allied shields and hull HP',
-      'Position Support directly behind Tank to intercept the Boss Obliteration Beam',
+      'Vanguard (Tank): move between the Boss and its next beam target to block the Obliteration Beam',
+      'Dragoon (DPS): break a shield generator with charged plasma, then hit the open side for 20 seconds',
+      'Sanctuary (Support): repair burning allies twice to put the fire out, and keep hulls topped up',
       'Destroy the Omega Leviathan Dreadnought'
     ],
     isBossRaidMode: true,

@@ -173,11 +173,15 @@ export default function App() {
         bossShip.targetId = tankShip.id;
 
         const engine = new SpaceCombatEngine(playerEntity, otherEntities);
-        engine.bossRaidController = new BossRaidModeController(tankShip, dpsShip, supportShip, bossShip);
+        const raid = new BossRaidModeController(tankShip, dpsShip, supportShip, bossShip);
+        engine.bossRaidController = raid;
+        engine.enemies.push(...raid.generators.map((g) => g.ship));
 
-        // Keep central raid combat lane & cover shadow zone free of asteroids
+        // Keep the raid lane and the space around the boss, where the Dragoon attacks from, free of asteroids
         engine.asteroids = engine.asteroids.filter(
-          (a) => Math.abs(a.position.x) > 55 || a.position.z < -25 || a.position.z > 140
+          (a) =>
+            (Math.abs(a.position.x) > 55 || a.position.z < -25 || a.position.z > 140) &&
+            Math.hypot(a.position.x - bossShip.position.x, a.position.z - bossShip.position.z) > 90
         );
 
         engine.addLog(
@@ -185,7 +189,7 @@ export default function App() {
           'system'
         );
         engine.addLog(
-          `RAID MECHANIC: Boss targets Vanguard exclusively — Support must hide behind Vanguard when Obliteration Beam charges!`,
+          `RAID ORDERS: Break shield generators to open the boss, put out fires, and get behind the Vanguard when the Obliteration Beam locks on!`,
           'ability'
         );
 
@@ -290,6 +294,9 @@ export default function App() {
 
     // Transform target ship into player while preserving class-specific abilities
     targetShip.isPlayer = true;
+    // A plasma charge the computer had started would overheat in your hands
+    delete targetShip.plasmaCharge;
+    targetShip.targetAngularVelocity = 0; // or it keeps on with the turn the computer was making
     targetShip.abilities =
       targetShip.abilities && targetShip.abilities.length > 0
         ? targetShip.abilities
@@ -338,7 +345,12 @@ export default function App() {
       setTick((t) => t + 1);
 
       const engine = engineRef.current;
-      if (!engine || engine.player.isDestroyed) return;
+      if (!engine) return;
+
+      // Raid: when your ship goes down you carry on in a surviving one
+      const survivor = engine.player.isDestroyed ? engine.bossRaidController?.getSurvivors()[0] : undefined;
+      if (survivor) handleTakeControlOfShip(survivor.id);
+      if (engine.player.isDestroyed) return;
 
       const player = engine.player;
       const keys = pressedKeysRef.current;
@@ -401,7 +413,7 @@ export default function App() {
     }, 33);
 
     return () => clearInterval(interval);
-  }, [autoFire]);
+  }, [autoFire, handleTakeControlOfShip]);
 
   // Keyboard Navigation & Tactical Hotkey Controls
   useEffect(() => {
@@ -934,10 +946,12 @@ export default function App() {
           <div className="absolute inset-0 z-40 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center">
             <Skull className="w-16 h-16 text-red-500 mb-2 animate-pulse" />
             <h2 className="text-3xl font-black uppercase text-red-500 tracking-widest mb-1">
-              SHIP DESTROYED - HULL BREACHED
+              {engine.bossRaidController ? 'ALL THREE SHIPS LOST' : 'SHIP DESTROYED - HULL BREACHED'}
             </h2>
             <p className="text-sm text-slate-300 mb-6 max-w-md">
-              Your starship was destroyed after shield arc failure. Redistribute power and equalize shields in next engagement.
+              {engine.bossRaidController
+                ? `The Omega Leviathan had ${Math.ceil((engine.bossRaidController.bossShip.hull / engine.bossRaidController.bossShip.maxHull) * 100)}% hull left. Block every beam, break its shield generators and put out fires fast.`
+                : 'Your starship was destroyed after shield arc failure. Redistribute power and equalize shields in next engagement.'}
             </p>
             <button
               onClick={() => initEngine(currentShipClass, currentMission, raidRole)}

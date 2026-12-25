@@ -97,7 +97,8 @@ export type ModelType =
   | 'sphere'
   | 'station'
   | 'support'
-  | 'boss_leviathan';
+  | 'boss_leviathan'
+  | 'shield_generator';
 
 export type CarrierDesignId =
   | 'transtellar'
@@ -209,7 +210,7 @@ export interface ShipEntity {
   iFrameTimer?: number;
 
   // MMO Boss Raid Role
-  raidRole?: 'tank' | 'dps' | 'support' | 'boss';
+  raidRole?: 'tank' | 'dps' | 'support' | 'boss' | 'generator';
 }
 
 export interface DroneStatus {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Shield, Crosshair, HeartHandshake, Swords, AlertTriangle, ShieldCheck, Navigation } from 'lucide-react';
+import { Shield, Crosshair, HeartHandshake, Swords, AlertTriangle, ShieldCheck, Navigation, Flame } from 'lucide-react';
 import { BossRaidModeController } from '../game/BossRaidModeController';
 import { ShipEntity } from '../types';
 
@@ -18,7 +18,7 @@ export const BossRaidHUD: React.FC<BossRaidHUDProps> = ({
   onSelectTarget,
   onTakeControlOfShip,
 }) => {
-  const { bossShip, tankShip, dpsShip, supportShip, targetedAttack } = raidController;
+  const { bossShip, tankShip, dpsShip, supportShip, targetedAttack, generators, fire } = raidController;
 
   const getTotalShield = (ship: ShipEntity) => {
     const cur =
@@ -48,7 +48,20 @@ export const BossRaidHUD: React.FC<BossRaidHUDProps> = ({
     { ship: supportShip, roleLabel: 'SUPPORT', icon: HeartHandshake, accent: 'emerald' as const },
   ];
 
-  const isPlayerSupport = playerShipId === supportShip.id;
+  const roleOf = (ship: ShipEntity) => partyEntries.find((p) => p.ship.id === ship.id)?.roleLabel ?? '';
+
+  // Who the beam is after, and what that means for the ship you are flying
+  const beamTarget = isCharging ? raidController.beamTarget : raidController.nextBeamTarget;
+  const beamPowerPct = Math.round(raidController.beamPower * 100);
+  const beamAdvice = () => {
+    if (!beamTarget) return '';
+    if (beamTarget.id === tankShip.id) return playerShipId === tankShip.id ? 'BRACE!' : 'TANK TARGETED';
+    if (targetedAttack.isIntercepted) return playerShipId === tankShip.id ? 'BLOCKING - HOLD' : 'TANK BLOCKING';
+    if (tankShip.isDestroyed) return 'NO TANK TO BLOCK';
+    if (playerShipId === beamTarget.id) return 'GET BEHIND THE TANK!';
+    if (playerShipId === tankShip.id) return `BLOCK FOR ${roleOf(beamTarget)}!`;
+    return `${roleOf(beamTarget)} EXPOSED`;
+  };
 
   return (
     <div className="pointer-events-none flex flex-col items-center gap-1.5 w-full max-w-[540px]">
@@ -63,11 +76,11 @@ export const BossRaidHUD: React.FC<BossRaidHUDProps> = ({
           </div>
           <div className="flex items-center gap-2 text-[10px] font-mono tabular-nums shrink-0">
             <span className="text-cyan-300">
-              SHIELD {bossShield.cur}/{bossShield.max}
+              SHIELD {bossShield.pct}%
             </span>
             <span className="text-slate-600">|</span>
             <span className="text-red-300 font-bold">
-              HULL {Math.round(bossShip.hull)}/{bossShip.maxHull} ({bossHullPct}%)
+              HULL {Math.round(bossShip.hull)} ({bossHullPct}%)
             </span>
           </div>
         </div>
@@ -80,26 +93,70 @@ export const BossRaidHUD: React.FC<BossRaidHUDProps> = ({
               style={{ width: `${bossHullPct}%` }}
             />
           </div>
-          <div className="grid grid-cols-4 gap-1 text-[9px] font-mono tabular-nums text-slate-400">
+          {/* The four shield sides, each with the generator that feeds it */}
+          <div className="grid grid-cols-4 gap-1 text-[10px] font-mono tabular-nums">
             {(['front', 'port', 'starboard', 'back'] as const).map((arcKey) => {
               const arc = bossShip.shields[arcKey];
               const pct = arc.max > 0 ? Math.round((arc.current / arc.max) * 100) : 0;
+              const generator = generators.find((g) => g.arc === arcKey)!;
+              const isOpen = generator.state === 'open';
+              const isOnline = generator.state === 'online';
+              const isTargeted = selectedTargetId === generator.ship.id;
+              const genPct = Math.round((generator.ship.hull / generator.ship.maxHull) * 100);
               return (
-                <div key={arcKey} className="flex items-center gap-1">
-                  <span className="uppercase text-[8px] w-4 text-slate-500">
-                    {arcKey === 'front' ? 'F' : arcKey === 'back' ? 'A' : arcKey === 'port' ? 'P' : 'S'}
-                  </span>
-                  <div className="flex-1 h-1 bg-slate-900 rounded-full overflow-hidden">
+                <button
+                  key={arcKey}
+                  onClick={() => onSelectTarget(isOnline ? generator.ship.id : bossShip.id)}
+                  title={isOnline ? `Target the ${generator.ship.name}` : `Target ${bossShip.name}`}
+                  className={`rounded border px-1 py-0.5 text-left transition ${
+                    isOpen
+                      ? 'border-amber-400 bg-amber-500/20'
+                      : isTargeted
+                      ? 'border-cyan-400 bg-slate-900'
+                      : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-bold text-slate-300">
+                      {arcKey === 'front' ? 'FORE' : arcKey === 'back' ? 'AFT' : arcKey === 'port' ? 'PORT' : 'STBD'}
+                    </span>
+                    <span
+                      className={isOpen ? 'font-black text-amber-300' : isOnline ? 'text-cyan-300' : 'text-slate-500'}
+                    >
+                      {isOpen
+                        ? `OPEN ${Math.ceil(generator.timer)}s`
+                        : isOnline
+                        ? `GEN ${genPct}%`
+                        : `BACK ${Math.ceil(generator.timer)}s`}
+                    </span>
+                  </div>
+                  <div className="h-1 mt-0.5 bg-slate-950 rounded-full overflow-hidden">
                     <div
-                      className={`h-full ${pct <= 5 ? 'bg-red-700' : pct < 35 ? 'bg-amber-400' : 'bg-cyan-400'}`}
+                      className={`h-full ${pct < 35 ? 'bg-amber-400' : 'bg-cyan-400'}`}
                       style={{ width: `${pct}%` }}
                     />
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
         </div>
+
+        {/* Who the next beam goes for, so everyone can get into place */}
+        {!isCharging && beamTarget && (
+          <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
+            <span className="text-slate-400">
+              NEXT BEAM: <span className="font-bold text-red-300">{roleOf(beamTarget)}</span>
+              {targetedAttack.state === 'idle' && ` in ${Math.max(0, Math.ceil(targetedAttack.cooldownTimer))}s`}
+            </span>
+            {beamPowerPct > 100 && (
+              <span className="font-bold text-red-300">
+                BEAM POWER {beamPowerPct}%
+                {raidController.isBeamGrowing && ' - BREAK A GENERATOR'}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Obliteration Beam Targeted Attack Cast Bar */}
         {isCharging && (
@@ -118,7 +175,7 @@ export const BossRaidHUD: React.FC<BossRaidHUDProps> = ({
                   <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
                 )}
                 <span>
-                  {targetedAttack.beamName} &rarr; {supportShip.name}
+                  {beamPowerPct > 100 ? `${beamPowerPct}% ` : ''}BEAM &rarr; {beamTarget && roleOf(beamTarget)}
                 </span>
               </div>
               <div className="flex items-center gap-2 tabular-nums">
@@ -129,11 +186,7 @@ export const BossRaidHUD: React.FC<BossRaidHUDProps> = ({
                       : 'bg-red-500/20 text-red-300 border border-red-500/40'
                   }`}
                 >
-                  {targetedAttack.isIntercepted
-                    ? 'TANK INTERCEPTING'
-                    : isPlayerSupport
-                    ? 'HIDE BEHIND TANK!'
-                    : 'SUPPORT EXPOSED'}
+                  {beamAdvice()}
                 </span>
                 <span className="font-black text-xs">{Math.max(0, targetedAttack.chargeTimer).toFixed(1)}s</span>
               </div>
@@ -160,10 +213,13 @@ export const BossRaidHUD: React.FC<BossRaidHUDProps> = ({
           const shield = getTotalShield(ship);
 
           const isBossAggro = bossShip.targetId === ship.id && !isDead;
+          const isBurning = fire?.shipId === ship.id && !isDead;
           const isBeamLocked = isCharging && targetedAttack.targetShipId === ship.id && !isDead;
 
           const borderCls = isDead
             ? 'border-slate-800 bg-slate-950/75 opacity-60'
+            : isBurning
+            ? 'border-orange-500 bg-orange-950/80'
             : isPlayer
             ? 'border-cyan-400/80 bg-slate-900/95 ring-1 ring-cyan-400/30'
             : isSelected
@@ -191,12 +247,21 @@ export const BossRaidHUD: React.FC<BossRaidHUDProps> = ({
                   )}
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
+                  {isBurning && (
+                    <span
+                      className="text-[9px] font-mono font-black px-1 rounded bg-orange-500 text-slate-950 flex items-center gap-0.5"
+                      title={`On fire: ${fire!.repairsLeft} more hull repairs from the Support put it out`}
+                    >
+                      <Flame className="w-2.5 h-2.5" />
+                      REPAIR x{fire!.repairsLeft}
+                    </span>
+                  )}
                   {isBeamLocked && (
                     <span className="text-[8px] font-mono font-black px-1 rounded bg-red-600/80 text-white">
                       BEAM
                     </span>
                   )}
-                  {isBossAggro && !isBeamLocked && (
+                  {isBossAggro && !isBeamLocked && !isBurning && (
                     <span className="text-[8px] font-mono font-bold px-1 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
                       AGGRO
                     </span>

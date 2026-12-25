@@ -108,12 +108,20 @@ export class SpaceCombatEngine {
     const scaleRatio = 1.0 + r * 1.5; // 1.0x to 2.5x scale
     const radius = 0.5 + r * 0.75; // 0.5m to 1.25m physical radius
 
-    const heading = ship.rotation.y;
+    let heading = ship.rotation.y;
     const bowPos = {
       x: ship.position.x + Math.sin(heading) * 10,
       y: ship.position.y,
       z: ship.position.z + Math.cos(heading) * 10,
     };
+
+    // Shield generators are small, so a ball aimed at one inside the 45° bow cone flies straight to it
+    if (
+      target?.raidRole === 'generator' &&
+      SpaceCombatEngine.isInFiringArc(ship.position, heading, target.position, 'forward_45')
+    ) {
+      heading = Math.atan2(target.position.x - bowPos.x, target.position.z - bowPos.z);
+    }
 
     const velocity = {
       x: Math.sin(heading) * projectileSpeed,
@@ -393,6 +401,8 @@ export class SpaceCombatEngine {
 
       const candidateTeam = candidate.team || (candidate.isPlayer ? 'alpha' : 'beta');
       if (candidateTeam === shooterTeam) continue;
+      // Shield generators sit low on the boss: only a beam aimed at one hits it
+      if (candidate.raidRole === 'generator' && candidate.id !== intendedTarget.id) continue;
 
       const shieldRadius = ShipModelBuilder.getShieldRadius(candidate.shipClass?.modelType);
       const hullRadius = ShipModelBuilder.getHullRadius(candidate.shipClass?.modelType);
@@ -1588,6 +1598,7 @@ export class SpaceCombatEngine {
       const beforeHull = chosenAlly.hull;
       chosenAlly.hull = Math.min(chosenAlly.maxHull, chosenAlly.hull + healAmount);
       const repaired = Math.round(chosenAlly.hull - beforeHull);
+      this.bossRaidController?.onHullRepaired(chosenAlly, this);
       this.createImpactSparks(impactPos, '#10b981', 10);
       if (shooter.isPlayer || chosenAlly.isPlayer) {
         soundManager.playPowerPreset();
@@ -1751,6 +1762,11 @@ export class SpaceCombatEngine {
     const shooterTeam = shooter.team || (shooter.isPlayer ? 'alpha' : 'beta');
     const targetTeam = target.team || (target.isPlayer ? 'alpha' : 'beta');
     if (shooterTeam === targetTeam) return;
+
+    if (target.raidRole === 'generator') {
+      this.bossRaidController?.damageGenerator(target, rawDamage, weaponType, shooter, this, customImpactPos);
+      return;
+    }
 
     // Check Vector Burst 0.2s I-Frame Invulnerability
     if (target.iFrameTimer && target.iFrameTimer > 0) {
@@ -1975,13 +1991,16 @@ export class SpaceCombatEngine {
 
     // Check Ship Destruction
     if (target.hull <= 0 && !target.isDestroyed) {
-      target.isDestroyed = true;
-      target.hull = 0;
-      soundManager.playExplosion();
-
-      this.addLog(`DESTROYED: ${target.name} exploded! Kinetic shockwave detected.`, 'kill');
-      this.createExplosionParticles(target.position, target.shipClass.modelType === 'cube' ? 60 : 35);
+      this.destroyShip(target, `DESTROYED: ${target.name} exploded! Kinetic shockwave detected.`);
     }
+  }
+
+  public destroyShip(ship: ShipEntity, message: string) {
+    ship.isDestroyed = true;
+    ship.hull = 0;
+    soundManager.playExplosion();
+    this.addLog(message, 'kill');
+    this.createExplosionParticles(ship.position, ship.shipClass.modelType === 'cube' ? 60 : 35);
   }
 
   // Subsystem targeting (Weapons, Shields, Engines, Aux)
@@ -2159,6 +2178,7 @@ export class SpaceCombatEngine {
           const prevHull = ally.hull;
           ally.hull = Math.min(ally.maxHull, ally.hull + 180);
           totalHullRestored += Math.round(ally.hull - prevHull);
+          this.bossRaidController?.onHullRepaired(ally, this);
           this.createImpactSparks(ally.position, '#38bdf8', 12);
 
           if (ally.id !== ship.id) {
@@ -3068,7 +3088,11 @@ export class SpaceCombatEngine {
 
       // Check collision against any hostile ship in straight flight trajectory
       const candidateTargets = allShips.filter(
-        (s) => s.id !== proj.ownerId && (s.team || (s.isPlayer ? 'alpha' : 'beta')) !== projOwnerTeam
+        (s) =>
+          s.id !== proj.ownerId &&
+          (s.team || (s.isPlayer ? 'alpha' : 'beta')) !== projOwnerTeam &&
+          // Plasma balls hit a shield generator in their path, pulses only when aimed at it
+          (s.raidRole !== 'generator' || proj.isTorpedo || proj.targetId === s.id)
       );
 
       let hitOccurred = false;

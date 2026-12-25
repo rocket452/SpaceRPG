@@ -308,6 +308,9 @@ export class ShipModelBuilder {
       case 'boss_leviathan':
         this.buildVoxelBossLeviathan(group, materials);
         break;
+      case 'shield_generator':
+        this.buildShieldGenerator(group);
+        return group;
       default:
         this.buildVoxelCruiser(group, materials);
     }
@@ -1248,6 +1251,37 @@ export class ShipModelBuilder {
     this.addVoxel(group, 0, 0.8, -12.8, 4.2, 2.4, 1.2, crimsonCoreMat);
   }
 
+  // Boss shield generator: a glowing crystal held by three armoured claws. +Z faces away from the boss.
+  private static buildShieldGenerator(group: THREE.Group) {
+    const armorMat = new THREE.MeshStandardMaterial({ color: 0x3b3654, roughness: 0.5, metalness: 0.5, flatShading: true });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.4, metalness: 0.4, flatShading: true });
+    const crystalMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
+    const haloMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.35, depthWrite: false });
+
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(1.5), crystalMat);
+    crystal.scale.set(1, 1.7, 1);
+    group.add(crystal);
+    const halo = new THREE.Mesh(new THREE.OctahedronGeometry(2.1), haloMat);
+    halo.scale.set(1, 1.6, 1);
+    group.add(halo);
+
+    for (let i = 0; i < 3; i++) {
+      const claw = new THREE.Group();
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 4.6), armorMat);
+      arm.position.set(0, 2.9, -0.6);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.9, 4), trimMat);
+      tip.rotation.x = Math.PI / 2;
+      tip.position.set(0, 2.9, 2.6);
+      claw.add(arm, tip);
+      claw.rotation.z = Math.PI + (i * Math.PI * 2) / 3;
+      group.add(claw);
+    }
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 2.4, 1.8, 6), armorMat);
+    base.rotation.x = Math.PI / 2;
+    base.position.z = -3.2;
+    group.add(base);
+  }
+
   // Navigation lights, green to starboard and red to port
   private static addVoxelNavLights(group: THREE.Group, modelType: ModelType) {
     const redMat = new THREE.MeshBasicMaterial({ color: 0xff0044 });
@@ -1310,6 +1344,8 @@ export class ShipModelBuilder {
     switch (modelType) {
       case 'boss_leviathan':
         return 21.0;
+      case 'shield_generator':
+        return 4.0;
       case 'station':
         return 10.5;
       case 'dreadnought':
@@ -1345,6 +1381,8 @@ export class ShipModelBuilder {
     switch (modelType) {
       case 'boss_leviathan':
         return 15.0;
+      case 'shield_generator':
+        return 4.0;
       case 'station':
         return 8.5;
       case 'dreadnought':

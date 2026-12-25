@@ -5,9 +5,11 @@ import { ShipEntity } from '../types';
 interface DragoonReticleHUDProps {
   ship: ShipEntity;
   targetEnemy: ShipEntity | null;
+  /** Sits above the weapon bar instead of at the top, where the raid display is. */
+  atBottom?: boolean;
 }
 
-export const DragoonReticleHUD: React.FC<DragoonReticleHUDProps> = ({ ship, targetEnemy }) => {
+export const DragoonReticleHUD: React.FC<DragoonReticleHUDProps> = ({ ship, targetEnemy, atBottom = false }) => {
   if (!ship || ship.isDestroyed) return null;
 
   const isDragoon = ship.shipClass.id.includes('dragoon') || ship.shipClass.id.includes('interceptor');
@@ -73,7 +75,11 @@ export const DragoonReticleHUD: React.FC<DragoonReticleHUDProps> = ({ ship, targ
       )}
 
       {/* Top-Center Tactical Dragoon HUD Panel - Positioned cleanly off the ship */}
-      <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 select-none">
+      <div
+        className={`pointer-events-none absolute ${
+          atBottom ? 'bottom-[140px]' : 'top-3'
+        } left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 select-none`}
+      >
         {/* Sleek Tactical HUD Bar */}
         <div className="flex items-center gap-3 px-4 py-2 bg-slate-950/90 border border-slate-800 rounded-xl shadow-2xl backdrop-blur-md">
           {/* Circular Charge Ring Gauge */}

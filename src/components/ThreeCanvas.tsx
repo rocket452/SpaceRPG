@@ -655,6 +655,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         const shieldRadius = ShipModelBuilder.getShieldRadius(ship.shipClass.modelType);
 
         const shieldVisualizer = ShipModelBuilder.createShieldArcVisualizer(shieldRadius);
+        shieldVisualizer.visible = Object.values(ship.shields).some((arc) => arc.max > 0);
         const sX = shipGroup.scale.x || 1.0;
         const sY = shipGroup.scale.y || 1.0;
         const sZ = shipGroup.scale.z || 1.0;
@@ -849,7 +850,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
           const arcMesh = shieldVisualizer.getObjectByName(`shield_arc_${key}`) as THREE.Mesh;
           if (arcMesh) {
             const arcData = ship.shields[key];
-            const ratio = arcData.current / arcData.max;
+            const ratio = arcData.max > 0 ? arcData.current / arcData.max : 0;
 
             const hasImpact = activeImpacts.some((imp) => imp.arc === key);
             const pulse = 0.85 + Math.sin(Date.now() * 0.03) * 0.15; // High frequency phaser impact shimmer
@@ -1227,6 +1228,50 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
     // 6. Render Boss Raid Obliteration Beam Telegraph & Tank Cover Shadow Zone
     updateBossRaidTelegraphInScene(scene, combatEngine);
+
+    // 7. Mark the sides of the raid boss that have lost their shield
+    updateBossOpenSidesInScene(scene, combatEngine);
+  };
+
+  const updateBossOpenSidesInScene = (scene: THREE.Scene, combatEngine: SpaceCombatEngine) => {
+    const raid = combatEngine.bossRaidController;
+    let wedges = scene.getObjectByName('boss_open_sides') as THREE.Group | undefined;
+    if (!raid) {
+      if (wedges) wedges.visible = false;
+      return;
+    }
+
+    if (!wedges) {
+      wedges = new THREE.Group();
+      wedges.name = 'boss_open_sides';
+      raid.generators.forEach((g) => {
+        // A quarter ring on the ground. Its angle 0 points along +X, a bearing of 0 along +Z.
+        const geo = new THREE.RingGeometry(26, 78, 32, 1, raid.sideBearing(g.arc) - (Math.PI * 3) / 4, Math.PI / 2);
+        geo.rotateX(-Math.PI / 2);
+        const wedge = new THREE.Mesh(
+          geo,
+          new THREE.MeshBasicMaterial({
+            color: 0xfbbf24,
+            side: THREE.DoubleSide,
+            transparent: true,
+            depthWrite: false,
+          })
+        );
+        wedge.name = `open_side_${g.arc}`;
+        wedges!.add(wedge);
+      });
+      scene.add(wedges);
+    }
+
+    wedges.visible = true;
+    wedges.position.set(raid.bossAnchor.x, 0.15, raid.bossAnchor.z);
+    raid.generators.forEach((g) => {
+      const wedge = wedges!.getObjectByName(`open_side_${g.arc}`) as THREE.Mesh;
+      wedge.visible = g.state === 'open' && !raid.bossShip.isDestroyed;
+      // Flickers faster in the last seconds before the shield returns
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() * (g.timer < 4 ? 0.02 : 0.005));
+      (wedge.material as THREE.MeshBasicMaterial).opacity = 0.1 + 0.1 * pulse;
+    });
   };
 
   const updateBossRaidTelegraphInScene = (scene: THREE.Scene, combatEngine: SpaceCombatEngine) => {
@@ -1257,7 +1302,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       lineMesh.name = 'telegraph_laser';
       overlay.add(lineMesh);
 
-      // 2. Impact Focal Orb (on Tank shield when covered, on Support when exposed)
+      // 2. Impact Focal Orb (on Tank shield when covered, on the target when exposed)
       const orbGeo = new THREE.SphereGeometry(2.2, 14, 14);
       const orbMat = new THREE.MeshBasicMaterial({
         color: 0xef4444,
@@ -1269,7 +1314,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       orbMesh.name = 'telegraph_orb';
       overlay.add(orbMesh);
 
-      // 3. Support Target Warning Ring on ground plane
+      // 3. Warning ring under the beam's target on ground plane
       const ringGeo = new THREE.RingGeometry(7.5, 9.2, 48);
       ringGeo.rotateX(-Math.PI / 2);
       const ringMat = new THREE.MeshBasicMaterial({
@@ -1280,7 +1325,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         blending: THREE.AdditiveBlending,
       });
       const ringMesh = new THREE.Mesh(ringGeo, ringMat);
-      ringMesh.name = 'support_warning_ring';
+      ringMesh.name = 'beam_warning_ring';
       overlay.add(ringMesh);
 
       // 4. Tank Shadow Safe-Cover Corridor strip behind Tank
@@ -1302,13 +1347,22 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
     overlay.visible = true;
 
-    const { bossShip, tankShip, supportShip, targetedAttack } = raid;
+    const { bossShip, tankShip, beamTarget, targetedAttack } = raid;
     const isCovered = targetedAttack.isIntercepted;
     const statusColor = isCovered ? 0x10b981 : 0xef4444;
     const pulse = 0.55 + 0.45 * Math.sin(performance.now() * 0.015);
     const chargeProgress = 1 - Math.max(0, targetedAttack.chargeTimer) / targetedAttack.maxChargeTime;
 
-    const bossMuzzle = new THREE.Vector3(bossShip.position.x, bossShip.position.y + 0.6, bossShip.position.z - 14.0);
+    // The beam leaves the side of the boss that faces its target
+    const toTarget = Math.atan2(
+      targetedAttack.interceptPoint.x - bossShip.position.x,
+      targetedAttack.interceptPoint.z - bossShip.position.z
+    );
+    const bossMuzzle = new THREE.Vector3(
+      bossShip.position.x + Math.sin(toTarget) * 14,
+      bossShip.position.y + 0.6,
+      bossShip.position.z + Math.cos(toTarget) * 14
+    );
     const targetPt = new THREE.Vector3(
       targetedAttack.interceptPoint.x,
       targetedAttack.interceptPoint.y + 0.4,
@@ -1339,11 +1393,11 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       mat.opacity = 0.4 + 0.4 * pulse;
     }
 
-    // Update Support Warning Ring
-    const ring = overlay.getObjectByName('support_warning_ring') as THREE.Mesh;
-    if (ring && !supportShip.isDestroyed) {
+    // Update Warning Ring
+    const ring = overlay.getObjectByName('beam_warning_ring') as THREE.Mesh;
+    if (ring && !beamTarget.isDestroyed) {
       ring.visible = true;
-      ring.position.set(supportShip.position.x, 0.35, supportShip.position.z);
+      ring.position.set(beamTarget.position.x, 0.35, beamTarget.position.z);
       ring.scale.setScalar(0.95 + 0.12 * pulse);
       const mat = ring.material as THREE.MeshBasicMaterial;
       mat.color.setHex(statusColor);
@@ -1832,7 +1886,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       className="relative w-full h-full cursor-crosshair overflow-hidden rounded-xl border border-slate-800 bg-black shadow-2xl select-none touch-none"
     >
       {/* Dragoon Charging HUD Reticle Widget */}
-      <DragoonReticleHUD ship={engine.player} targetEnemy={targetEnemy} />
+      <DragoonReticleHUD ship={engine.player} targetEnemy={targetEnemy} atBottom={!!engine.bossRaidController} />
 
       {cameraMode === 'target' && (
         <div className="absolute top-3 left-3 z-20 flex items-center gap-2 px-3 py-1.5 text-xs font-mono font-bold bg-slate-900/90 border border-cyan-500/50 rounded-lg text-cyan-300 shadow-xl backdrop-blur">

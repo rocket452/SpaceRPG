@@ -9,6 +9,14 @@ Starship combat game in React, TypeScript and Three.js, built with Vite. Fetch `
 
 There is no automated test suite. Run lint and build, then check the change in the running game.
 
+## Boss raid
+
+`src/game/BossRaidModeController.ts` runs the raid, and `RAID_TUNING` at the top holds its difficulty numbers. After changing either, check the balance:
+
+    npx tsx scripts/raid-sim.ts        # or: raid-sim.ts 8 autopilot
+
+The computer-flown crew should win nearly every time in 5 to 7 minutes with the support ship under 20% of the damage, and every row with an idle player should be a defeat.
+
 ## Skills
 
 Use the relevant skill in `.agents/skills/`:

@@ -530,6 +530,8 @@ export class ShipCollisionHandler {
     logCallback?: (msg: string, type?: 'system' | 'damage_shield' | 'damage_hull' | 'ability' | 'kill') => void
   ): boolean {
     if (shipA.isDestroyed || shipB.isDestroyed) return false;
+    // Shield generators are part of the boss, whose own hull does the colliding
+    if (shipA.raidRole === 'generator' || shipB.raidRole === 'generator') return false;
 
     // Allied drones/minions do not collide with friendly fleet or each other
     if (shipA.team && shipB.team && shipA.team === shipB.team) {
