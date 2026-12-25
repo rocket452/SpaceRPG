@@ -170,7 +170,7 @@ function buildPlanet(): THREE.Group {
 
 /** Dust that hangs in the air around the ship. It shows how fast you are flying. */
 function buildMotes(): THREE.Points {
-  const count = 700;
+  const count = 360;
   const at = new Float32Array(count * 3);
   for (let i = 0; i < count; i++) at.set([Math.random() * 220, Math.random() * 46 - 34, Math.random() * 220], i * 3);
   const geometry = new THREE.BufferGeometry();
@@ -194,7 +194,7 @@ function buildMotes(): THREE.Points {
       varying float vLight;
       void main() {
         float d = length(gl_PointCoord - 0.5);
-        gl_FragColor = vec4(vec3(0.62, 0.86, 0.95) * smoothstep(0.5, 0.1, d) * 0.5 * vLight, 1.0);
+        gl_FragColor = vec4(vec3(0.62, 0.86, 0.95) * smoothstep(0.5, 0.1, d) * 0.36 * vLight, 1.0);
       }`,
   }));
   points.frustumCulled = false;

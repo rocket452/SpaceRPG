@@ -37,6 +37,8 @@ The hunt should stay relaxed: common mobs, small packs, one announced attack at 
 
 Expect 3 to 12 seconds per kill, level 3 to 6 after 5 minutes and at most one lost ship.
 
+Grazing Shoals, the first area, is kept open on purpose: few muted rocks, crystals only in `SHOAL_BEDS`, one name per pack.
+
 The player's ship turns only when the player steers or has clicked a spot to fly to. Attacking never turns or moves it: `aim` tells the player why no gun reaches the target.
 
 ## Combat effects

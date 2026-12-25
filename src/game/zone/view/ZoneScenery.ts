@@ -13,17 +13,19 @@ interface Placed {
 }
 
 const ROCK: Record<AreaId, string[]> = {
-  shoals: ['#5d7f88', '#48707b', '#7b9a9c'],
+  shoals: ['#456670', '#3d5d68', '#4d6f78'],
   yard: ['#8a7a63', '#6e604f', '#a08d70'],
   ember: ['#6b4c74', '#57406a', '#84597a'],
   works: ['#4b444d', '#3a353f', '#5f5358'],
 };
 const PLAIN = ['#56697a', '#46586a', '#6b7c8a'];
 const CRYSTAL: Partial<Record<AreaId, string[]>> = {
-  shoals: ['#48f0d8', '#2ec4e0', '#9affea'],
+  shoals: ['#2b9d95', '#25839c', '#45aa9f'],
   ember: ['#ff6fc4', '#ffa04d', '#c76bff'],
   works: ['#ff7a30', '#ffb24a', '#ff5a2a'],
 };
+/** The first hunting ground is open water: few things, so that ships and herds stand out. Its crystals grow in these beds only. */
+const SHOAL_BEDS = [[72, 182], [-34, 158], [150, 262], [186, 148]];
 
 /** Everything that stands still: outpost, rocks, crystals, wrecks and foundries. */
 export class ZoneScenery {
@@ -36,6 +38,8 @@ export class ZoneScenery {
     const random = () => ((seed = (seed * 48271) % 2147483647) - 1) / 2147483646;
     const pick = <T,>(list: T[]) => list[Math.floor(random() * list.length)];
     const areaAt = (x: number, z: number) => AREAS.find((a) => Math.hypot(a.x - x, a.z - z) < a.radius * 1.2)?.id ?? null;
+    const inArea = (id: AreaId) => AREAS.find((a) => a.id === id)!;
+    const shoals = inArea('shoals');
     const somewhere = (from: number, to: number, spread = 1.2) => {
       if (random() < 0.2) {
         const turn = random() * Math.PI * 2;
@@ -60,13 +64,19 @@ export class ZoneScenery {
     for (let i = 0; i < 520; i++) {
       const at = somewhere(-58, -13);
       const size = 1.2 + 9 * random() ** 3 + (-at.y - 13) * 0.1;
-      if (at.y + size < -5 && Math.hypot(at.x, at.z) > 66) rocks.push({ ...at, size, area: areaAt(at.x, at.z) });
+      const area = areaAt(at.x, at.z);
+      if (area === 'shoals' && (size < 4.5 || i % 3)) continue;
+      if (at.y + size < -5 && Math.hypot(at.x, at.z) > 66) rocks.push({ ...at, size, area });
     }
     // A ring of big ones marks the edge
     for (let i = 0; i < 110; i++) {
       const turn = (i / 110) * Math.PI * 2 + random() * 0.05;
       const r = ZONE_TUNING.edge + 16 + random() * 70;
-      rocks.push({ x: Math.cos(turn) * r, y: -26 + random() * 44, z: Math.sin(turn) * r, size: 9 + random() * 17, area: null });
+      const rock: Placed = { x: Math.cos(turn) * r, y: -26 + random() * 44, z: Math.sin(turn) * r, size: 9 + random() * 17, area: null };
+      const beyondShoals = Math.hypot(rock.x - shoals.x, rock.z - shoals.z) < 460;
+      if (beyondShoals && i % 5) continue;
+      if (beyondShoals) rock.y = -34 + (rock.y + 26) * 0.35; // a low bank instead of a wall on the horizon
+      rocks.push(rock);
     }
     // Matt, so the simple lighting looks the same here and costs far less on something that fills the screen
     const white = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
@@ -76,12 +86,21 @@ export class ZoneScenery {
     });
 
     const crystals: Placed[] = [];
-    for (let i = 0; i < 900 && crystals.length < 230; i++) {
+    for (let i = 0, grown = 0; i < 900 && grown < 230; i++) {
       const at = somewhere(-36, -10, 1);
       const area = areaAt(at.x, at.z);
       const size = 2.5 + 8 * random() ** 2;
-      if (area && CRYSTAL[area] && at.y + size * 0.9 < -6) crystals.push({ ...at, size, area });
+      if (!area || !CRYSTAL[area] || at.y + size * 0.9 >= -6) continue;
+      grown++;
+      if (area !== 'shoals') crystals.push({ ...at, size, area });
     }
+    SHOAL_BEDS.forEach(([x, z], bed) => {
+      for (let i = 0; i < 5; i++) {
+        const turn = bed + i * 2.4;
+        const r = 3 + i * 2.6;
+        crystals.push({ x: x + Math.cos(turn) * r, y: -19 - i * 1.2, z: z + Math.sin(turn) * r, size: 9 - i * 1.1, area: 'shoals' });
+      }
+    });
     const shine = new THREE.MeshBasicMaterial({ vertexColors: true });
     this.group.add(copies(crystalGeometry(), shine, crystals, (p) => pick(CRYSTAL[p.area!]!), random, 0.25));
 
@@ -95,7 +114,6 @@ export class ZoneScenery {
       model.traverse((child) => { child.matrixAutoUpdate = false; child.updateMatrix(); });
       this.group.add(model);
     };
-    const inArea = (id: AreaId) => AREAS.find((a) => a.id === id)!;
     const yard = inArea('yard');
     for (let i = 0; i < 11; i++) {
       const turn = i * 2.4;
@@ -108,8 +126,7 @@ export class ZoneScenery {
       const r = works.radius * (0.2 + 0.8 * ((i * 0.41) % 1));
       stand(buildFoundry(), works.x + Math.cos(turn) * r, -9 - ((i * 5) % 14), works.z + Math.sin(turn) * r, i, 0, 1.1 + (i % 3) * 0.45);
     }
-    const shoals = inArea('shoals');
-    [0, 1].forEach((i) => stand(buildWreck(0), shoals.x - 60 + i * 130, -24, shoals.z + 40 - i * 90, i * 2 + 0.6, 0.3, 1.6));
+    stand(buildWreck(0), shoals.x - 60, -24, shoals.z + 40, 0.6, 0.3, 1.6);
 
     // A small light over every camp helps finding it
     const buoys = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), new THREE.MeshBasicMaterial({ color: 0xffffff }), CAMPS.length);

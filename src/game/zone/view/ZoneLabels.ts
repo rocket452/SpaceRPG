@@ -54,6 +54,13 @@ export class ZoneLabels {
         this.plate(camera, pilot.ship, `${pilot.level}  ${pilot.ship.name}`, '#7fd4ff', 7, me.targetId === pilot.ship.id, true, 1);
       }
     });
+    // One name for a whole pack: that of its nearest member
+    const first = new Map<object, { id: string; distance: number }>();
+    zone.mobs.forEach((ship) => {
+      const known = first.get(ship.mob!.camp);
+      const distance = away(ship);
+      if (!ship.isDestroyed && !(known && known.distance <= distance)) first.set(ship.mob!.camp, { id: ship.id, distance });
+    });
     zone.mobs.forEach((ship) => {
       if (ship.isDestroyed) return;
       const mob = ship.mob!;
@@ -63,8 +70,8 @@ export class ZoneLabels {
       if (distance > (chosen || fighting ? 160 : 78)) return;
       const color = mob.mode === 'return' ? '#8b98a8' : mob.def.hostile || fighting ? threatColor(mob.level, zone.progress.level) : '#ffe27a';
       const fade = chosen || fighting ? 1 : Math.min(1, (84 - distance) / 22) * 0.9;
-      const loud = chosen || fighting || hovered === ship.id;
-      this.plate(camera, ship, loud || distance < 52 ? `${mob.level}  ${ship.name}` : `${mob.level}`, color, 5.5, chosen, chosen || ship.hull < ship.maxHull, fade);
+      const named = chosen || hovered === ship.id || first.get(mob.camp)?.id === ship.id;
+      this.plate(camera, ship, named ? `${mob.level}  ${ship.name}` : '', color, 5.5, chosen, chosen || ship.hull < ship.maxHull, fade);
     });
 
     zone.floats.splice(0).forEach((f) => {
@@ -123,7 +130,7 @@ export class ZoneLabels {
       if (shield.max > 0) this.bar(at.x, y - 7, wide, 3, shield.current / shield.max, '#5cc8ff');
       y -= shield.max > 0 ? 18 : 13;
     }
-    this.text(name, at.x, y, chosen ? 14 : 12.5, color, chosen ? 700 : 600);
+    if (name) this.text(name, at.x, y, chosen ? 14 : 12.5, color, chosen ? 700 : 600);
     pen.globalAlpha = 1;
   }
 
