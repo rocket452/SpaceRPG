@@ -452,8 +452,8 @@ export class HuntingZoneController {
 
   /** The support ship's beam feeds its shields and jumps to other mobs in the fight. */
   private drain(engine: SpaceCombatEngine, pilot: Pilot, struck: ShipEntity, raw: number, dealt: number) {
-    const restored = DirectionalShieldSystem.restoreShields(pilot.ship, dealt * 0.55);
-    if (restored < 1) pilot.ship.hull = Math.min(pilot.ship.maxHull, pilot.ship.hull + dealt * 0.3);
+    const restored = DirectionalShieldSystem.restoreShields(pilot.ship, dealt * 0.3);
+    if (restored < 1) pilot.ship.hull = Math.min(pilot.ship.maxHull, pilot.ship.hull + dealt * 0.15);
     let from = struck;
     const done = new Set([struck.id]);
     for (let jump = 0; jump < 2; jump++) {

@@ -53,13 +53,8 @@ export const RAID_TUNING = {
     damageGrowth: 4,
     maxDamage: 80,
   },
-  /** The support ship. Its beams are in ShipArchetypeDefinitions.ts. */
-  support: {
-    /** Its own phaser, so that it heals more than it fights. */
-    phaserDamage: 7,
-    /** What the Aegis Wave gives here, against the one in Haven Reach. */
-    wave: 0.5,
-  },
+  /** The support ship's own phaser, so that it heals more than it fights. */
+  supportPhaserDamage: 7,
 };
 
 export type GeneratorState = 'online' | 'open' | 'rebuilding';
@@ -188,7 +183,7 @@ export class BossRaidModeController {
     };
 
     this.supportShip.weapons.forEach((w) => {
-      if (!w.isHealShield && !w.isHealHull) w.baseDamage = RAID_TUNING.support.phaserDamage;
+      if (!w.isHealShield && !w.isHealHull) w.baseDamage = RAID_TUNING.supportPhaserDamage;
     });
     this.generators = (Object.keys(ARC_BEARING) as ShieldArcKey[]).map((arc) => ({
       arc,

@@ -28,7 +28,7 @@ import { ShipCollisionHandler } from './ShipCollisionHandler';
 import { AsteroidObject } from './Asteroid';
 import { PowerManagementController } from './PowerManagementController';
 import { WeaponHardpoint } from './WeaponHardpoint';
-import { RAID_TUNING, type BossRaidModeController } from './BossRaidModeController';
+import { BossRaidModeController } from './BossRaidModeController';
 import type { RaidBattle } from './raid/RaidBattle';
 import type { HuntingZoneController } from './zone/HuntingZoneController';
 import type { Duel } from './duel/Duel';
@@ -2051,15 +2051,14 @@ export class SpaceCombatEngine {
             this.getDistance(ship.position, a.position) <= 220
         );
 
-        const strength = this.huntingZone ? 1 : RAID_TUNING.support.wave;
         this.emitEffect({ kind: 'healWave', position: { ...ship.position }, radius: 70 });
 
         let totalShieldRestored = 0;
         let totalHullRestored = 0;
         allies.forEach((ally) => {
-          totalShieldRestored += DirectionalShieldSystem.restoreShields(ally, 400 * strength);
+          totalShieldRestored += DirectionalShieldSystem.restoreShields(ally, 200);
           const prevHull = ally.hull;
-          ally.hull = Math.min(ally.maxHull, ally.hull + 180 * strength);
+          ally.hull = Math.min(ally.maxHull, ally.hull + 90);
           totalHullRestored += Math.round(ally.hull - prevHull);
           this.bossRaidController?.onHullRepaired(ally, this);
           this.emitEffect({ kind: 'mend', position: { ...ally.position }, color: '#34d399' });

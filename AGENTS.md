@@ -122,7 +122,7 @@ The hunt should stay relaxed: common mobs, small packs, one announced attack at 
     npx tsx scripts/mob-sim.ts 40 Wisp 1      # one Slag Hauler: fights, ship, level; add "loaded" for the rare one
     npx tsx scripts/group-sim.ts pack 16 Wisp 1 2     # one group: pack, bells or mender, then fights, ship, level, others besides the first
 
-Expect 8 to 16 seconds per kill, level 4 to 6 after 10 minutes and at most one lost ship. A Wisp that never moves out of the way may lose a few more.
+Expect 8 to 16 seconds per kill (up to 19 for the Solace, which deals less but heals), level 4 to 6 after 10 minutes and at most one lost ship. A Wisp that never moves out of the way may lose a few more.
 
 Grazing Shoals and Ember Drift are kept open on purpose: few muted rocks, crystals only in the beds listed under `OPEN` and never in the colours of the mobs, one name per pack.
 

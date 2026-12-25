@@ -283,9 +283,9 @@ export const ZONE_SHIPS: ZoneShip[] = [
     pitch: 'Its drain beam jumps between enemies and feeds your shields. Mend yourself or a captain nearby.',
     hull: 470, shield: 115, ranges: 54,
     weapons: {
-      support_shield_transfer_beam: { baseDamage: 44, cooldown: 5 },
-      support_hull_repair_beam: { baseDamage: 52, cooldown: 5 },
-      support_defensive_phaser: { baseDamage: 71, cooldown: 3.5, thickness: 1.8 },
+      support_shield_transfer_beam: { baseDamage: 24, cooldown: 5 },
+      support_hull_repair_beam: { baseDamage: 28, cooldown: 5 },
+      support_defensive_phaser: { baseDamage: 60, cooldown: 3.5, thickness: 1.8 },
     },
     skill: { name: 'Mend', hint: 'Repairs hull and shields, yours or a selected captain’s' },
     special: { ability: 'aegis_restoration_pulse', name: 'Aegis Wave', hint: 'Heals you and every captain in reach', cooldown: 18 },
