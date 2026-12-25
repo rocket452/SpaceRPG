@@ -70,7 +70,7 @@ export const RAID = {
   starfall: { radius: 14, damage: 3800, need: 3, miss: 1000 },
   motes: { count: [3, 4, 5], hull: 760, speed: 7.6, heal: 0.008, blast: 420 },
   hands: { time: 9, speed: 0.35, width: 3.4, damage: 1000 },
-  eclipse: { warning: 5, light: [11, 15], damage: 330, crackAt: 6, crackTime: 3.4, shade: 0.155 },
+  eclipse: { warning: 7, light: [11, 15], damage: 330, crackAt: 6, crackTime: 4.4, shade: 0.155 },
   moon: { radius: 11, orbit: 62, speed: 0.17 },
   collapse: { from: 112, to: 60, time: 80, burn: 290, power: 1.2, patience: 105, pulse: 440 },
   cores: { easy: 5, normal: 3, hard: 2 },

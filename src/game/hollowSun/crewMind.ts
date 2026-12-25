@@ -22,7 +22,7 @@ export interface Mind {
 }
 
 /** Places in the shadow of a moon: turned from its middle, and distance from Caldrith. */
-const SHADE = [[0.065, 80], [-0.065, 80], [-0.055, 91], [0.055, 91], [0, 101]];
+const SHADE = [[0.055, 87], [-0.055, 87], [-0.05, 97], [0.05, 97], [0, 106]];
 
 export const newMind = (): Mind => ({ react: 0.55, slip: 0.035, luck: new Map(), carry: null, show: 'front', showIn: 0, hits: 0, pause: 0.3, busy: 0 });
 

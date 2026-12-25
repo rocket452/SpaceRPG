@@ -534,8 +534,10 @@ export class HollowSunRaid {
   }
 
   private moveMoons(dt: number) {
+    // Slower while one of them breaks, or nobody could catch up with the other
+    const speed = RAID.moon.speed * (this.eclipse?.index === 1 ? 0.3 : 1);
     this.moons.forEach((m) => {
-      m.angle = wrap(m.angle + RAID.moon.speed * dt);
+      m.angle = wrap(m.angle + speed * dt);
       m.timer += dt;
       if (m.state === 'cracking' && m.timer > RAID.eclipse.crackTime) {
         m.state = 'gone';
@@ -1266,7 +1268,7 @@ export class HollowSunRaid {
     this.step = 0;
     this.laps = 0;
     this.enter('fight');
-    if (e.index === 0) Object.assign(this.moons[1], { state: 'whole', timer: 0, angle: wrap(this.moons[0].angle + 2.6) });
+    if (e.index === 0) Object.assign(this.moons[1], { state: 'whole', timer: 0, angle: wrap(this.moons[0].angle + 1.1) });
     this.boss.shields = perSide(() => ({ current: this.boss.shields.front.max, max: this.boss.shields.front.max }));
     if (e.index === 0) this.announce('Caldrith turns faster', 'Its attacks now come in pairs. A second moon has risen', '#ffcf70', 4);
     else this.announce('The sun is slipping out', 'The edge closes in. End it quickly', '#ff8a5c', 4);
