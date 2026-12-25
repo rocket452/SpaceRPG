@@ -1,7 +1,7 @@
 /** Rules of the open hunting map: camps of common mobs, levels, loot, contracts and the captains who share it. */
 import { soundManager } from '../../audio/soundManager';
 import type { Asteroid, ShieldArcKey, ShipEntity } from '../../types';
-import { flightOf, stopping } from '../flight';
+import { steerTo } from '../helm';
 import { whyNoGun } from '../shipGuns';
 import { runFlow, ShieldFlow, startFlow } from '../shieldFlow';
 import { AsteroidObject } from '../Asteroid';
@@ -198,46 +198,48 @@ export class HuntingZoneController {
     else if (!again) this.stopAttack();
   }
 
-  /** The spot that was clicked, until the ship is there. Only on such a flight does the ship turn by itself. */
-  course: Spot | null = null;
+  /** Leads a course around rocks. */
+  readonly bend = (heading: number, far: number) => this.around(this.me.ship, heading, far);
 
-  flyTo(x: number, z: number) {
-    if (!this.me.ship.isDestroyed) this.course = { x, z };
-  }
+  // ---------------------------------------------------------------- Jumps
 
-  /** The player steers by hand. */
-  takeHelm() {
-    if (!this.course) return;
-    this.course = null;
-    this.me.ship.targetAngularVelocity = 0; // or it keeps on with the turn it was making
-  }
-
-  /** The bearing that the player points the nose at with the mouse. */
-  nose: number | null = null;
-  private wasPointing = false;
-
-  private followNose() {
-    const { ship } = this.me;
-    if (this.nose !== null) {
-      this.takeHelm();
-      const limit = (ship.shipClass.turnRate * Math.PI) / 180;
-      ship.targetAngularVelocity = clamp(wrap(this.nose - ship.rotation.y) * 4, -limit, limit);
-    } else if (this.wasPointing) ship.targetAngularVelocity = 0;
-    this.wasPointing = this.nose !== null;
-  }
-
-  private followCourse() {
-    this.followNose();
-    if (!this.course) return;
-    const { ship } = this.me;
-    const left = gap(this.course, ship.position);
-    // Heavy ships slide on for a long way, so the engines stop in time
-    const { x, z } = ShipFlightController.getFlightState(ship).linearVelocity;
-    this.steer(ship, this.course, left > stopping(flightOf(ship.shipClass), Math.hypot(x, z)) * 0.9 + 5 ? ship.shipClass.maxSpeed : 2.5);
-    if (left < 8) {
-      this.takeHelm();
-      ship.targetSpeed = 0;
+  /**
+   * Ships fly here exactly as in every other map, but the way to the next camp is long. So a ship on a long course jumps:
+   * once it is out of a fight and points the right way, the drive winds up and carries it there in a straight line.
+   */
+  private runJump(dt: number, engine: SpaceCombatEngine, pilot: Pilot) {
+    const { ship } = pilot;
+    const { jump } = pilot;
+    const to = ship.waypoint;
+    const { wind, speed, least, short, wary } = T.jump;
+    const far = to ? gap(to, ship.position) : 0;
+    const flight = ShipFlightController.getFlightState(ship);
+    const way = to ? Math.atan2(to.x - ship.position.x, to.z - ship.position.z) : 0;
+    if (jump.running) {
+      const close = this.mobs.some((m) => !m.isDestroyed && m.mob!.def.hostile && gap(m.position, ship.position) < wary);
+      if (to && far > short && !close && pilot.calm) {
+        ship.rotation.y = way;
+        jump.pace = Math.min(speed, jump.pace + speed * 1.4 * dt);
+        flight.linearVelocity.x = Math.sin(way) * jump.pace;
+        flight.linearVelocity.z = Math.cos(way) * jump.pace;
+        flight.angularVelocity = 0;
+        return;
+      }
+      // Comes out at its usual top speed
+      Object.assign(jump, { running: false, wound: 0, pace: 0 });
+      const { maxSpeed } = ship.shipClass;
+      ship.speed = maxSpeed;
+      flight.linearVelocity.x = Math.sin(ship.rotation.y) * maxSpeed;
+      flight.linearVelocity.z = Math.cos(ship.rotation.y) * maxSpeed;
+      engine.emitEffect({ kind: 'warpIn', position: { ...ship.position }, color: '#8fe9ff' });
+      return;
     }
+    const ready = !!to && far > least && pilot.calm && !flight.boost && Math.abs(wrap(way - ship.rotation.y)) < 0.12 && !this.around(ship, way, 60);
+    jump.wound = ready ? jump.wound + dt : Math.max(0, jump.wound - dt * 2);
+    if (jump.wound < wind) return;
+    Object.assign(jump, { running: true, pace: ship.speed });
+    engine.emitEffect({ kind: 'burst', shipId: ship.id });
+    if (pilot === this.me) soundManager.playPowerPreset();
   }
 
   /** Why no gun reaches the target, for the display. */
@@ -295,16 +297,7 @@ export class HuntingZoneController {
 
   useSpecial(engine: SpaceCombatEngine, pilot: Pilot = this.me): boolean {
     const { ship, setup } = pilot;
-    const { targetSpeed } = ship;
-    if (!engine.useAbility(ship, setup.special.ability)) return false;
-    if (setup.special.ability === 'vector_burst') {
-      // A dash has to outrun cruise speed to be of use here
-      const velocity = ShipFlightController.getFlightState(ship).linearVelocity;
-      velocity.x *= 3.2;
-      velocity.z *= 3.2;
-      ship.targetSpeed = targetSpeed; // and ends as fast as it began
-    }
-    return true;
+    return engine.useAbility(ship, setup.special.ability);
   }
 
   // ---------------------------------------------------------------- Damage
@@ -642,15 +635,10 @@ export class HuntingZoneController {
       if (pilot === this.me && !this.banner) this.show('Edge of the Reach', 'Only dust from here on', '#9fb4c8', 2.5);
     }
 
-    // Out of a fight ships fly faster and repair themselves
-    const wasCalm = pilot.calm;
+    // Out of a fight ships repair themselves and can jump
     const hunted = this.mobs.some((m) => m.mob!.prey === ship.id && m.mob!.mode === 'fight');
     pilot.calm = pilot.safe || (!hunted && this.time - pilot.lastHit > T.calmAfter);
-    const top = pilot.speed * (pilot.calm ? T.cruise : 1);
-    const full = ship.targetSpeed > ship.shipClass.maxSpeed * 0.9;
-    ship.shipClass.maxSpeed = top;
-    if (pilot.calm && !wasCalm && full) ship.targetSpeed = top;
-    if (!pilot.calm) ship.targetSpeed = Math.min(ship.targetSpeed, top);
+    ship.shipClass.maxSpeed = pilot.speed;
     if (pilot.calm) {
       const share = (pilot.safe ? T.safeRepair : T.calmRepair) * dt;
       ship.hull = Math.min(ship.maxHull, ship.hull + ship.maxHull * share);
@@ -661,10 +649,10 @@ export class HuntingZoneController {
     if (charge) charge.chargeTime = Math.min(charge.chargeTime, charge.maxChargeTime);
 
     if (pilot === this.me) {
-      this.followCourse();
       this.checkAim(dt);
     }
     if (pilot.captain) this.flyCaptain(dt, engine, pilot);
+    if (!pilot.captain || ship.waypoint) this.runJump(dt, engine, pilot);
     else if (hunted && !this.mobById(ship.targetId) && !this.byId.has(ship.targetId ?? '')) this.nextTarget(pilot);
     this.fireAtWill(engine, pilot);
   }
@@ -885,6 +873,7 @@ export class HuntingZoneController {
   }
 
   private steer(ship: ShipEntity, to: Spot, speed: number) {
+    ship.waypoint = null;
     let heading = Math.atan2(to.x - ship.position.x, to.z - ship.position.z);
     if (speed > 0) heading += this.around(ship, heading, gap(to, ship.position));
     const off = wrap(heading - ship.rotation.y);
@@ -1043,6 +1032,7 @@ export class HuntingZoneController {
       const out = Math.hypot(ship.position.x, ship.position.z) || 1;
       const home = out < T.safeRadius * 0.7 ? { x: ship.position.x + 10, z: ship.position.z } : { x: 0, z: 0 };
       this.steer(ship, home, ship.shipClass.maxSpeed * (out < T.safeRadius * 0.7 ? 0.1 : 1));
+      if (out > T.jump.least && !foes.length) ship.waypoint = { x: 0, z: 0 };
       return;
     }
 
@@ -1082,8 +1072,12 @@ export class HuntingZoneController {
       return;
     }
 
-    if (distance > 34) {
-      this.steer(ship, target.position, ship.shipClass.maxSpeed * (distance < 70 && !pilot.calm ? 1 : distance < 70 ? 0.6 : 1));
+    if (distance > T.jump.least && !foes.length) {
+      // Keeps the course that it has while the target drifts about
+      if (!ship.waypoint || gap(ship.waypoint, target.position) > 30) ship.waypoint = { x: target.position.x, z: target.position.z };
+      steerTo(ship, ship.waypoint, { bend: (heading, far) => this.around(ship, heading, far) });
+    } else if (distance > 34) {
+      this.steer(ship, target.position, ship.shipClass.maxSpeed);
     } else if (setup.classId === 'vector_dragoon' && !ship.weapons.find((w) => w.isTorpedo)?.currentCooldown) {
       this.steer(ship, target.position, 7);
     } else {
@@ -1139,7 +1133,7 @@ export class HuntingZoneController {
 
   private addPilot(ship: ShipEntity, setup: ZoneShip, level: number): Pilot {
     const pilot: Pilot = {
-      ship, setup, level, damage: damageAt(level), speed: classOf(setup).maxSpeed, attacking: false, lastHit: -99, calm: true, safe: false, gone: 0, flow: null,
+      ship, setup, level, damage: damageAt(level), speed: classOf(setup).maxSpeed, attacking: false, lastHit: -99, calm: true, safe: false, gone: 0, flow: null, jump: { wound: 0, running: false, pace: 0 },
     };
     this.pilots.push(pilot);
     this.byId.set(ship.id, pilot);
@@ -1160,6 +1154,7 @@ export class HuntingZoneController {
     ship.speed = 0;
     ship.targetSpeed = 0;
     ship.targetAngularVelocity = 0;
+    ship.waypoint = null;
     ShipFlightController.initFlightState(ship);
   }
 

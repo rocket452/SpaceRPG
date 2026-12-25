@@ -15,6 +15,7 @@ import {
   ZoningOrdnance,
 } from '../types';
 import { soundManager } from '../audio/soundManager';
+import { followCourse, Helm } from './helm';
 import { ShipFlightController } from './ShipFlightController';
 import { DirectionalShieldSystem } from './DirectionalShieldSystem';
 import { StarbaseSiegeModeController } from './StarbaseSiegeModeController';
@@ -58,7 +59,8 @@ export class SpaceCombatEngine {
   public onPlasmaChargeStarted?: (ship: ShipEntity) => void;
   public onPlasmaFired?: (ship: ShipEntity, chargeRatio: number, damage: number, speed: number) => void;
   public onPlasmaOvercharged?: (ship: ShipEntity, selfDamage: number) => void;
-  public activeMovementKeys?: { x: number; z: number };
+  /** The controls of the player's ship. */
+  public readonly helm = new Helm();
 
   public getOrCreatePlasmaChargeState(ship: ShipEntity) {
     if (!ship.plasmaCharge) {
@@ -735,10 +737,23 @@ export class SpaceCombatEngine {
     soundManager.outOfEarshot = false;
   }
 
+  /** The player's emergency thrust. */
+  public boost() {
+    if (this.paused || this.huntingZone?.paused || this.raid?.paused) return;
+    if (!ShipFlightController.startBoost(this.player)) return;
+    this.emitEffect({ kind: 'burst', shipId: this.player.id });
+    soundManager.playPowerPreset();
+  }
+
   private advance(delta: number) {
     if (delta > 0.1) delta = 0.1; // Cap large delta lags
 
     const allShips = [this.player, ...this.enemies].filter((s) => !s.isDestroyed);
+
+    if (!this.player.isDestroyed) {
+      this.helm.apply(this.player, delta);
+      followCourse(this.player, this.huntingZone?.bend);
+    }
 
     // 1. Update Ship Physics & Movement
     allShips.forEach((ship) => {
@@ -1087,19 +1102,11 @@ export class SpaceCombatEngine {
       }
     }
 
-    if (ship.evasiveActiveTimer && ship.evasiveActiveTimer > 0) {
-      ship.evasiveActiveTimer = Math.max(0, ship.evasiveActiveTimer - delta);
-    }
     if (ship.beamFireAtWillTimer && ship.beamFireAtWillTimer > 0) {
       ship.beamFireAtWillTimer = Math.max(0, ship.beamFireAtWillTimer - delta);
     }
     if (ship.highYieldTimer && ship.highYieldTimer > 0) {
       ship.highYieldTimer = Math.max(0, ship.highYieldTimer - delta);
-    }
-
-    // Tick Vector Burst 0.2s I-Frame Timer
-    if (ship.iFrameTimer && ship.iFrameTimer > 0) {
-      ship.iFrameTimer = Math.max(0, ship.iFrameTimer - delta);
     }
 
     // Tick Hardpoint Overheat Timer (2.0s weapons power lock on overcharge)
@@ -1740,18 +1747,6 @@ export class SpaceCombatEngine {
     }
     if (this.huntingZone?.interceptDamage(this, shooter, target, rawDamage, weaponType, customImpactPos, impactDuration, beamId)) return;
 
-    // Check Vector Burst 0.2s I-Frame Invulnerability
-    if (target.iFrameTimer && target.iFrameTimer > 0) {
-      this.createImpactSparks(customImpactPos || target.position, '#38bdf8', 12);
-      this.addLog(
-        `${target.name} dodged a hit with Vector Burst.`,
-        'heal',
-        0,
-        target.isPlayer ? 'player' : 'enemy'
-      );
-      return;
-    }
-
     // Single-Pool Omnidirectional Minion Unit System Resolution
     if (target.minionHealth) {
       const originPos = shooter ? shooter.position : (customImpactPos || target.position);
@@ -2037,8 +2032,7 @@ export class SpaceCombatEngine {
         break;
       }
       case 'vector_burst': {
-        const movementDir = ship.isPlayer ? this.activeMovementKeys : (ship as any).aiVectorDirection;
-        const res = ShipFlightController.executeVectorBurst(ship, movementDir);
+        ShipFlightController.executeVectorBurst(ship, ship.isPlayer ? this.helm.way : (ship as any).aiVectorDirection);
         this.emitEffect({ kind: 'burst', shipId: ship.id });
         this.addLog(
           `${ship.name} used Vector Burst.`,
@@ -2075,12 +2069,6 @@ export class SpaceCombatEngine {
       case 'torpedo_high_yield': {
         ship.highYieldTimer = ability.duration || 10;
         this.addLog(`${ship.name} loaded a High Yield shot.`, 'ability');
-        break;
-      }
-      case 'evasive_maneuvers': {
-        ship.evasiveActiveTimer = ability.duration || 3.6;
-        ship.targetSpeed = ship.shipClass.maxSpeed * 1.75;
-        this.addLog(`${ship.name} speeds up to evade.`, 'ability');
         break;
       }
       case 'tachyon_beam': {
@@ -2247,7 +2235,8 @@ export class SpaceCombatEngine {
       const dxWp = enemy.waypoint.x - enemy.position.x;
       const dzWp = enemy.waypoint.z - enemy.position.z;
       if (Math.hypot(dxWp, dzWp) > 5.5) {
-        return; // ShipFlightController will handle movement toward waypoint
+        followCourse(enemy);
+        return;
       } else {
         enemy.waypoint = null;
       }

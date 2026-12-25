@@ -12,13 +12,5 @@ export interface MapView {
   moveCamera(dt: number, camera: THREE.PerspectiveCamera, orbit: { theta: number; phi: number }, zoom: number): void;
   /** The ship at a point of the screen. */
   pick(x: number, y: number): string | null;
-  /** Its `press` also handles clicks, so there are no `clickGround` and no picked ships. */
-  readonly ownClicks?: boolean;
-  /** For a map that has its own use for the mouse. `press` returns false to let the camera turn as usual. */
-  press?(button: number, x: number, y: number): boolean;
-  release?(button: number): void;
-  point?(x: number, y: number): void;
-  /** A click on empty space, at a point of the plane where all ships fly. */
-  clickGround?(x: number, z: number): void;
   dispose(): void;
 }

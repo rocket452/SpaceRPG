@@ -12,7 +12,9 @@ import { HollowSunRaid } from '../game/hollowSun/HollowSunRaid';
 import { SunView } from '../game/hollowSun/view/SunView';
 import { SingingStormRaid } from '../game/singingStorm/SingingStormRaid';
 import { StormView } from '../game/singingStorm/view/StormView';
+import { setCourse } from '../game/helm';
 import type { MapView } from '../game/mapView';
+import { isCarrier } from './fleet/controls';
 import { ZoneView } from '../game/zone/view/ZoneView';
 import { FpsReadout } from './FpsReadout';
 
@@ -255,7 +257,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     // 7. Mouse & Touch Orbit & Zoom Controls
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault();
-      if (!container || mapViewRef.current?.press) return;
+      if (!container || mapViewRef.current || !isCarrier(engineRef.current.player)) return; // only the fighters of a carrier have a use for it
 
       // Ignore right-click waypoint if user was dragging to orbit camera
       const distDragged = Math.hypot(
@@ -274,13 +276,6 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
       raycaster.setFromCamera(mouse, camera);
 
-      const isCarrier =
-        player.shipClass.modelType === 'carrier' ||
-        player.shipClass.id.includes('carrier') ||
-        player.shipClass.id.includes('aegis') ||
-        player.shipClass.id.includes('hive') ||
-        !!player.hangarState;
-
       // 1. Check if right-clicking directly on an enemy ship mesh
       const targetMeshes: THREE.Object3D[] = [];
       shipMeshesRef.current.forEach((mesh, id) => {
@@ -297,9 +292,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
           const enemyShip = currentEngine.enemies.find((e) => e.id === curr.userData.shipId);
           if (enemyShip) {
             onSelectShip(enemyShip.id);
-            if (isCarrier) {
-              currentEngine.setSwarmWaypoint(enemyShip.position.x, enemyShip.position.z, player, enemyShip.id);
-            }
+            currentEngine.setSwarmWaypoint(enemyShip.position.x, enemyShip.position.z, player, enemyShip.id);
             return;
           }
         }
@@ -310,29 +303,44 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       const hitPoint = new THREE.Vector3();
 
       if (raycaster.ray.intersectPlane(groundPlane, hitPoint)) {
-        // Carrier Drones Waypoint
-        if (isCarrier) {
-          currentEngine.setSwarmWaypoint(hitPoint.x, hitPoint.z, player);
-        }
+        currentEngine.setSwarmWaypoint(hitPoint.x, hitPoint.z, player);
       }
     };
 
+    // The left and middle buttons turn the camera, the right one turns the nose to the mouse for as long as it is held
+    const pointer = new THREE.Vector2();
+    let pointing = false;
+    const point = (e: MouseEvent) => {
+      const rect = container.getBoundingClientRect();
+      pointer.set(((e.clientX - rect.left) / container.clientWidth) * 2 - 1, 1 - ((e.clientY - rect.top) / container.clientHeight) * 2);
+    };
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const stopPointing = () => {
+      if (pointing) engineRef.current.helm.face = null;
+      pointing = false;
+    };
+    const pointNose = () => {
+      const { helm, player } = engineRef.current;
+      raycaster.setFromCamera(pointer, camera);
+      const { ray } = raycaster;
+      // Above the horizon there is no ground to point at, but the direction is clear all the same
+      const on = ray.intersectPlane(plane, new THREE.Vector3());
+      const near = on && on.distanceTo(camera.position) < 600;
+      const [x, z] = near ? [on.x - player.position.x, on.z - player.position.z] : [ray.direction.x, ray.direction.z];
+      if (Math.hypot(x, z) > (near ? 3 : 0)) helm.face = Math.atan2(x, z);
+    };
+
     const handleMouseDown = (e: MouseEvent) => {
-      const mapView = mapViewRef.current;
-      if (mapView?.press) {
-        const rect = container.getBoundingClientRect();
-        if (e.button === 1) e.preventDefault(); // no scrolling with the middle button
-        if (mapView.press(e.button, e.clientX - rect.left, e.clientY - rect.top)) return;
+      mouseDownPosRef.current = { x: e.clientX, y: e.clientY };
+      if (e.button > 0) e.preventDefault(); // no scrolling with the middle button
+      if (e.button === 2) {
+        point(e);
+        pointing = true;
+        return;
       }
-      if (e.button === 0 || e.button === 2 || mapView?.press) {
-        if (e.button === 2) {
-          e.preventDefault();
-        }
-        isDraggingRef.current = true;
-        dragButtonRef.current = e.button;
-        previousMousePosition.current = { x: e.clientX, y: e.clientY };
-        mouseDownPosRef.current = { x: e.clientX, y: e.clientY };
-      }
+      isDraggingRef.current = true;
+      dragButtonRef.current = e.button;
+      previousMousePosition.current = { x: e.clientX, y: e.clientY };
     };
 
     /** The ship at a point of the screen, on a map with its own view. */
@@ -343,10 +351,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
     const handleMouseMove = (e: MouseEvent) => {
       const mapView = mapViewRef.current;
-      if (mapView?.point) {
-        const rect = container.getBoundingClientRect();
-        mapView.point(e.clientX - rect.left, e.clientY - rect.top);
-      }
+      if (pointing) point(e);
       if (mapView && !isDraggingRef.current) {
         mapView.hovered = e.target === domElem ? pickOnMap(e) : null;
         domElem.style.cursor = mapView.hovered ? 'pointer' : 'default';
@@ -374,13 +379,13 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     };
 
     const handleMouseUp = (e: MouseEvent) => {
-      isDraggingRef.current = false;
-      mapViewRef.current?.release?.(e.button);
+      if (e.button === 2) stopPointing();
+      else isDraggingRef.current = false;
     };
 
     const handleBlur = () => {
       isDraggingRef.current = false;
-      [0, 1, 2].forEach((button) => mapViewRef.current?.release?.(button));
+      stopPointing();
     };
 
     const handleWheel = (e: WheelEvent) => {
@@ -470,10 +475,16 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     window.addEventListener('touchend', handleTouchEnd);
     domElem.addEventListener('dblclick', handleDoubleClick);
 
-    // Raycaster for Ship Clicking
+    /** A click on empty space: the ship flies there. */
+    const flyHere = () => {
+      const ground = raycaster.ray.intersectPlane(plane, new THREE.Vector3());
+      const { player } = engineRef.current;
+      if (ground && ground.distanceTo(player.position as THREE.Vector3) < 900) setCourse(player, ground.x, ground.z);
+    };
+
     const handleClick = (e: MouseEvent) => {
       if (!container) return;
-      if (e.button !== 0 || mapViewRef.current?.ownClicks) return;
+      if (e.button !== 0) return;
       // Ignore click if mouse moved more than 6px (was a camera drag operation)
       const distDragged = Math.hypot(
         e.clientX - mouseDownPosRef.current.x,
@@ -486,15 +497,10 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
       raycaster.setFromCamera(mouse, camera);
 
-      const mapView = mapViewRef.current;
-      if (mapView) {
+      if (mapViewRef.current) {
         const picked = pickOnMap(e);
-        if (picked) {
-          onSelectShip(picked);
-          return;
-        }
-        const ground = raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
-        if (ground) mapView.clickGround?.(ground.x, ground.z);
+        if (picked) onSelectShip(picked);
+        else flyHere();
         return;
       }
 
@@ -522,16 +528,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         }
       }
 
-      // Point-and-Click ground plane raycast in Isometric / Target / MOBA mode
-      if (cameraModeRef.current === 'isometric' || cameraModeRef.current === 'target') {
-        const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-        const hitPoint = new THREE.Vector3();
-        if (raycaster.ray.intersectPlane(groundPlane, hitPoint)) {
-          const player = currentEngine.player;
-          player.waypoint = { x: hitPoint.x, z: hitPoint.z };
-          player.targetSpeed = player.shipClass.maxSpeed;
-        }
-      }
+      flyHere();
     };
 
     domElem.addEventListener('click', handleClick);
@@ -566,6 +563,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         selectedTargetIdRef.current,
         Math.min(delta, 0.1)
       );
+      if (pointing) pointNose();
       mapView?.update(Math.min(delta, 0.1), camera);
 
       effects.update(delta, activeEngine, shipMeshesRef.current);
@@ -1001,7 +999,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     // 1.5. Render 3D Waypoint Marker Beacon if player has an active waypoint
     const playerShip = combatEngine.player;
     let waypointBeacon = scene.getObjectByName('player_waypoint_beacon') as THREE.Group;
-    const waypoint = combatEngine.huntingZone?.course ?? playerShip.waypoint;
+    const waypoint = playerShip.waypoint;
     if (waypoint) {
       if (!waypointBeacon) {
         waypointBeacon = new THREE.Group();
@@ -1027,7 +1025,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       }
 
       waypointBeacon.position.set(waypoint.x, 0, waypoint.z);
-      waypointBeacon.getObjectByName('beam')!.visible = !combatEngine.huntingZone;
+      waypointBeacon.getObjectByName('beam')!.visible = !mapViewRef.current;
       waypointBeacon.visible = true;
 
       // Pulse and spin waypoint ring

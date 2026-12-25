@@ -6,7 +6,7 @@ interface Stick {
 }
 
 /** Buttons of a standard gamepad by where they are, with the names of an Xbox controller. */
-export const PAD = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, start: 9, leftStick: 10, rightStick: 11, up: 12 };
+export const PAD = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, start: 9, leftStick: 10, rightStick: 11, up: 12, down: 13 };
 
 interface GamepadUse {
   /** Every frame. A stick at rest is null. */

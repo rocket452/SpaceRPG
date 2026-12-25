@@ -31,5 +31,14 @@ export function flightOf({ maxSpeed, acceleration, turnRate, mass = 1500 }: Hull
 export const turnShare = (speed: number): number =>
   speed <= 0.35 ? 1 + (Math.max(0, speed) / 0.35) * 0.45 : 1.45 - ((Math.min(1, speed) - 0.35) / 0.65) * 0.65;
 
+/** How fast to turn now to come to rest `off` radians further on, without swinging past it. */
+export function turnToward(off: number, now: number, most: number, push: number): number {
+  const rest = off - (now * Math.abs(now)) / (2 * push); // where the turn that is running would end
+  return Math.max(-most, Math.min(most, Math.sign(rest) * Math.min(Math.sqrt(2 * push * 0.7 * Math.abs(off)), Math.abs(rest) * 5)));
+}
+
+/** The one emergency manoeuvre that every ship has. It pushes along the nose, so it only helps those who point the right way. */
+export const BOOST = { time: 3, cooldown: 16, top: 1.5, grip: 2.6, turn: 0.6 };
+
 /** How far a ship still goes once the engines are told to stop. */
 export const stopping = (f: Flight, speed: number): number => speed / f.grip + (speed * speed) / (2 * f.brake);

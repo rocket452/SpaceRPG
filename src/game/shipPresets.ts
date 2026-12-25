@@ -126,7 +126,7 @@ export const DEFAULT_ABILITIES: Ability[] = [
   {
     id: 'vector_burst',
     name: 'Vector Burst',
-    description: 'Instantly cancels active drift momentum, applies 25 m/s directional impulse thrust, and grants 0.2s I-Frame invulnerability for strafing peel-offs.',
+    description: 'Side thrusters push the ship over by about 16 m, the way it is being turned, or ahead.',
     category: 'tactical',
     cooldown: 18, // 18.0s cooldown
     currentCooldown: 0,
@@ -164,17 +164,6 @@ export const DEFAULT_ABILITIES: Ability[] = [
     duration: 10,
     powerCost: 25,
     iconName: 'Flame',
-  },
-  {
-    id: 'evasive_maneuvers',
-    name: 'Evasive Maneuvers',
-    description: 'Surges impulse engines by +75% speed for 3.6 seconds, widening turning radius for fast tactical passes.',
-    category: 'engineering',
-    cooldown: 25,
-    currentCooldown: 0,
-    duration: 3.6,
-    powerCost: 15,
-    iconName: 'Navigation',
   },
   {
     id: 'tachyon_beam',
@@ -233,17 +222,6 @@ export function getShipAbilities(sc: ShipClass): Ability[] {
       powerCost: 25,
       iconName: 'Flame',
     },
-    {
-      id: 'evasive_maneuvers',
-      name: 'Evasive Maneuvers',
-      description: 'Surges impulse engines by +75% speed for 3.6s, widening turn radius for fast tactical passes.',
-      category: 'engineering',
-      cooldown: 25,
-      currentCooldown: 0,
-      duration: 3.6,
-      powerCost: 15,
-      iconName: 'Navigation',
-    },
   ];
 
   if (sc.id.includes('brawler') || sc.id.includes('dreadnought')) {
@@ -263,7 +241,7 @@ export function getShipAbilities(sc: ShipClass): Ability[] {
     abilities.unshift({
       id: 'vector_burst',
       name: 'Vector Burst',
-      description: 'Cancels linear drift momentum, delivers 25 m/s directional impulse, and grants 0.2s I-Frame invulnerability.',
+      description: 'Side thrusters push the ship over by about 16 m, the way it is being turned, or ahead.',
       category: 'tactical',
       cooldown: 18,
       currentCooldown: 0,

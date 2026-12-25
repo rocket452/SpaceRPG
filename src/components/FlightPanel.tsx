@@ -1,23 +1,24 @@
 import React, { useRef } from 'react';
+import { BOOST } from '../game/flight';
+import { BACK } from '../game/helm';
+import { ShipFlightController } from '../game/ShipFlightController';
+import type { SpaceCombatEngine } from '../game/spaceCombatEngine';
+import { percent } from './hudParts';
+import { allStop } from './useHelm';
 
-const BACK = -0.25; // slowest setting, as a share of top speed
 const share = (value: number) => ((value - BACK) / (1 - BACK)) * 100;
 
-interface ThrottleProps {
-  speed: number;
-  /** What the engines are set to. The ship needs a moment to get there. */
-  wanted: number;
-  top: number;
-  autopilot: boolean;
-  onSet: (speed: number) => void;
-}
-
-/** Lever for the engines: the bar is the real speed, the handle is what it is set to. */
-export const Throttle: React.FC<ThrottleProps> = ({ speed, wanted, top, autopilot, onSet }) => {
+/** Engines of the own ship: the bar is the real speed, the handle is what it is set to. A ship needs a moment to get there. */
+export const FlightPanel: React.FC<{ engine: SpaceCombatEngine; status?: string }> = ({ engine, status }) => {
   const track = useRef<HTMLDivElement>(null);
+  const { player, helm } = engine;
+  const { boost, boostWait } = ShipFlightController.getFlightState(player);
+  const { speed, targetSpeed, waypoint } = player;
+  const top = player.shipClass.maxSpeed;
   const now = Math.max(BACK, Math.min(1, speed / top));
-  const set = Math.max(BACK, Math.min(1, wanted / top));
-  const percent = Math.round(set * 100);
+  const set = Math.max(BACK, Math.min(1, targetSpeed / top));
+  const onSet = (value: number) => helm.setSpeed(player, value);
+  const doing = status ?? (boost > 0 ? 'Boost' : helm.slide ? 'Sliding' : waypoint ? 'On course' : null);
 
   const pull = (e: React.PointerEvent) => {
     if (e.type === 'pointerdown') e.currentTarget.setPointerCapture(e.pointerId);
@@ -40,7 +41,7 @@ export const Throttle: React.FC<ThrottleProps> = ({ speed, wanted, top, autopilo
         aria-orientation="vertical"
         aria-valuemin={BACK * 100}
         aria-valuemax={100}
-        aria-valuenow={percent}
+        aria-valuenow={Math.round(set * 100)}
         title="Drag to set your speed"
       >
         <div ref={track} className="absolute inset-y-1.5 left-0 w-5 rounded bg-black/60">
@@ -65,10 +66,15 @@ export const Throttle: React.FC<ThrottleProps> = ({ speed, wanted, top, autopilo
       <div className="flex w-[70px] flex-col">
         <div className="text-2xl font-bold leading-none tabular-nums text-white">{Math.round(Math.abs(speed))}</div>
         <div className="mt-0.5 text-xs text-slate-300">m/s{speed < -0.5 ? ', back' : ''}</div>
-        <div className={`mt-2 text-xs ${autopilot ? 'font-semibold text-cyan-200' : 'text-slate-300'}`}>{autopilot ? 'Autopilot' : `Set to ${percent}%`}</div>
+        <div className={`mt-2 text-xs ${doing ? 'font-semibold text-cyan-200' : 'text-slate-300'}`}>{doing ?? `Set to ${Math.round(set * 100)}%`}</div>
         <div className="mt-auto space-y-1.5">
+          <button onClick={() => engine.boost()} title={`Boost (C): ${BOOST.time} seconds of extra thrust along the nose`}
+            className={`relative w-full overflow-hidden rounded-md py-1 text-xs font-semibold text-white ${boost > 0 ? 'bg-amber-600' : 'bg-[#1b5a4a] hover:bg-[#23705d]'}`}>
+            {boostWait > 0 && <span className="absolute inset-y-0 right-0 bg-black/60" style={{ width: percent(boostWait, BOOST.cooldown) }} />}
+            <span className="relative">{boost <= 0 && boostWait > 0 ? `${Math.ceil(boostWait)} s` : 'Boost C'}</span>
+          </button>
           <button className={button} onClick={() => onSet(top)} title="Full speed">Full</button>
-          <button className={button} onClick={() => onSet(0)} title="Stop (X)">Stop</button>
+          <button className={button} onClick={() => allStop(engine)} title="Stop (X)">Stop</button>
         </div>
       </div>
     </div>

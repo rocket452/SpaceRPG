@@ -1,3 +1,4 @@
+import { setCourse } from '../../game/helm';
 import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { gunName, isHeal, whyNoGun } from '../../game/shipGuns';
 import type { ShipEntity } from '../../types';
@@ -12,24 +13,25 @@ const NAME: Record<string, string> = {
 const SKILLS: Record<string, { name: string; hint: string }> = {
   inertial_mine: { name: 'Gravity Mine', hint: 'Drops a mine that blows up near an enemy' },
   launch_drone: { name: 'Launch', hint: 'Launches a fighter' },
-  vector_burst: { name: 'Vector Burst', hint: 'Dashes in the direction you steer' },
+  vector_burst: { name: 'Vector Burst', hint: 'Side thrusters push the ship over, the way you are turning' },
   aegis_restoration_pulse: { name: 'Aegis Wave', hint: 'Repairs shields and hull of every friend within 220 m' },
   swarm_detonation: { name: 'Detonate', hint: 'All fighters fly at the target and blow up' },
   torpedo_high_yield: { name: 'High Yield', hint: 'The next Plasma Shot does 80% more damage' },
-  evasive_maneuvers: { name: 'Evasive', hint: '75% more speed for a few seconds, but wider turns' },
   hazard_emitters: { name: 'Hazard Crew', hint: 'Repairs your own hull for 10 seconds' },
 };
 
 export interface Button {
   id: string; hotkey: string; name: string; hint: string; wait: number; total: number;
   charge?: number; active?: boolean; now?: boolean; main?: boolean;
+  /** Helps a friend, so it needs no enemy. */
+  heals?: boolean;
   onDown: () => void; onUp?: () => void;
 }
 
 export const isCarrier = ({ shipClass, hangarState }: ShipEntity) => shipClass.modelType === 'carrier' || /carrier|aegis|hive/.test(shipClass.id) || !!hangarState;
 const isDragoon = ({ shipClass }: ShipEntity) => /dragoon|interceptor/.test(shipClass.id);
 
-/** What the keys of a ship do in the older missions, in the order of its buttons. The keys themselves are handled in App.tsx. */
+/** What the keys of a ship do in the older missions, in the order of its buttons. App.tsx presses them with the keys named here, useHelm.ts flies the ship. */
 export function buttonsOf(engine: SpaceCombatEngine, target: ShipEntity | null): Button[] {
   const { player } = engine;
   const carrier = isCarrier(player);
@@ -37,7 +39,7 @@ export function buttonsOf(engine: SpaceCombatEngine, target: ShipEntity | null):
     const [first] = group.weapons;
     const heals = isHeal(first);
     const base = {
-      id: group.id, name: NAME[first.id] ?? gunName(first).replace(/ \w/g, (c) => c.toUpperCase()), main: true,
+      id: group.id, name: NAME[first.id] ?? gunName(first).replace(/ \w/g, (c) => c.toUpperCase()), main: true, heals,
       hint: heals ? `${group.name}: helps the friend you target, or whoever needs it most` : group.name,
       wait: Math.max(0, Math.min(...group.weapons.map((w) => w.currentCooldown))), total: first.cooldown,
     };
@@ -67,14 +69,12 @@ export function buttonsOf(engine: SpaceCombatEngine, target: ShipEntity | null):
       { id: 'recall', hotkey: 'R', main: true, name: 'Recall', hint: 'Calls all fighters back', wait: 0, total: 1, active: drones.some((d) => d.state === 'active'), onDown: () => engine.recallSwarm(player) },
       ...skill('swarm_detonation', 'E', true),
       ...list,
-      ...skill('evasive_maneuvers', 'C'),
     ];
   }
   return [
     ...list,
     ...['inertial_mine', 'vector_burst', 'aegis_restoration_pulse'].flatMap((id) => skill(id, 'Q', true)),
     ...(weapons.some((g) => g.isTorpedo) ? skill('torpedo_high_yield', 'F') : []),
-    ...skill('evasive_maneuvers', 'C'),
     ...skill('hazard_emitters', 'G'),
   ];
 }
@@ -99,7 +99,6 @@ export function aimHint({ player, enemies }: SpaceCombatEngine, target: ShipEnti
 /** A course for the ship, and for the fighters of a carrier. */
 export function flyTo(engine: SpaceCombatEngine, x: number, z: number) {
   const { player } = engine;
-  player.waypoint = { x, z };
-  player.targetSpeed = player.shipClass.maxSpeed;
+  setCourse(player, x, z);
   if (isCarrier(player)) engine.setSwarmWaypoint(x, z, player);
 }

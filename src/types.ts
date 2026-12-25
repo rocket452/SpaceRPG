@@ -212,7 +212,6 @@ export interface ShipEntity {
   isMinion?: boolean;
   minionHealth?: MinionHealth;
   shieldsDistributedRecently?: boolean;
-  evasiveActiveTimer?: number;
   beamFireAtWillTimer?: number;
   highYieldTimer?: number;
   hazardActiveTimer?: number;
@@ -224,7 +223,6 @@ export interface ShipEntity {
   // Plasma Charge Mechanics & Dragoon Overheat Status
   plasmaCharge?: PlasmaChargeState;
   hardpointOverheatTimer?: number;
-  iFrameTimer?: number;
 
   // MMO Boss Raid Role
   raidRole?: 'tank' | 'dps' | 'support' | 'boss' | 'generator';

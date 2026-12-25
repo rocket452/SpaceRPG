@@ -4,7 +4,7 @@ import { StarbaseSiegeModeController } from './game/StarbaseSiegeModeController'
 import { SHIP_CLASSES, MISSIONS, getShipAbilities } from './game/shipPresets';
 import { PLAYABLE_SHIP_ARCHETYPES } from './game/ShipArchetypeDefinitions';
 import { DIVERT_KEYS } from './game/shieldFlow';
-import { ShieldArcKey, ShipClass, ShipEntity, SubsystemType, Mission, Weapon } from './types';
+import { ShieldArcKey, ShipClass, ShipEntity, Mission, Weapon } from './types';
 import { WeaponHardpoint } from './game/WeaponHardpoint';
 import { ThreeCanvas } from './components/ThreeCanvas';
 import { clock } from './components/raid/RaidHud';
@@ -12,14 +12,15 @@ import { FleetHud } from './components/fleet/FleetHud';
 import { FleetResult } from './components/fleet/FleetResult';
 import { FleetShips } from './components/fleet/FleetShips';
 import { FleetTouch } from './components/fleet/FleetTouch';
-import { isCarrier } from './components/fleet/controls';
+import { buttonsOf } from './components/fleet/controls';
+import { POWER } from './components/fleet/parts';
+import { useHelm } from './components/useHelm';
 import { MissionSelectModal } from './components/MissionSelectModal';
 import { BossRaidModeController, RaidRole } from './game/BossRaidModeController';
 import { RaidScreen } from './components/raid/RaidScreen';
 import { RAIDS } from './components/raid/raids';
 import { HuntingZone } from './components/zone/HuntingZone';
 import { soundManager } from './audio/soundManager';
-import { groupShipWeapons } from './utils/weaponUtils';
 
 export default function App() {
   const [currentShipClass, setCurrentShipClass] = useState<ShipClass>(PLAYABLE_SHIP_ARCHETYPES.vanguard_brawler);
@@ -311,6 +312,7 @@ export default function App() {
     // Swap in engine
     engine.player = targetShip;
     engine.shieldFlow = null;
+    targetShip.waypoint = null;
     engine.enemies[targetEnemyIdx] = oldPlayer;
 
     if (targetShip.raidRole === 'tank' || targetShip.raidRole === 'dps' || targetShip.raidRole === 'support') {
@@ -326,10 +328,7 @@ export default function App() {
     setTick((t) => t + 1);
   }, []);
 
-  const pressedKeysRef = useRef<Set<string>>(new Set());
-  const isKeyboardTurningRef = useRef<boolean>(false);
-
-  // UI Tick & Continuous Movement Loop
+  // Redraws the display and fires the guns
   useEffect(() => {
     const interval = setInterval(() => {
       setTick((t) => t + 1);
@@ -343,52 +342,6 @@ export default function App() {
       if (engine.player.isDestroyed || engine.paused) return;
 
       const player = engine.player;
-      const keys = pressedKeysRef.current;
-
-      const isLeft = keys.has('KeyA');
-      const isRight = keys.has('KeyD');
-      const isUp = keys.has('KeyW');
-      const isDown = keys.has('KeyS');
-      const isShift = keys.has('ShiftLeft') || keys.has('ShiftRight');
-
-      (player as any).driftDecoupled = isShift;
-
-      if (player.waypoint && (isLeft || isRight || isUp || isDown)) {
-        player.waypoint = null;
-        player.targetAngularVelocity = 0; // or it keeps on with the turn it was making
-      }
-
-      const turnRateRad = (player.shipClass.turnRate * Math.PI) / 180;
-
-      if (isLeft && !isRight) {
-        player.targetAngularVelocity = turnRateRad;
-        isKeyboardTurningRef.current = true;
-      } else if (isRight && !isLeft) {
-        player.targetAngularVelocity = -turnRateRad;
-        isKeyboardTurningRef.current = true;
-      } else if (isLeft && isRight) {
-        if (isKeyboardTurningRef.current) {
-          player.targetAngularVelocity = 0;
-          isKeyboardTurningRef.current = false;
-        }
-      } else {
-        if (isKeyboardTurningRef.current) {
-          player.targetAngularVelocity = 0;
-          isKeyboardTurningRef.current = false;
-        }
-      }
-
-      const minAllowedSpeed = -player.shipClass.maxSpeed * 0.25;
-      const maxAllowedSpeed =
-        player.shipClass.maxSpeed * (player.evasiveActiveTimer && player.evasiveActiveTimer > 0 ? 1.75 : 1.0);
-
-      if (isUp) {
-        player.targetSpeed = Math.min(maxAllowedSpeed, player.targetSpeed + 1.2);
-      }
-      if (isDown) {
-        player.targetSpeed = Math.max(minAllowedSpeed, player.targetSpeed - 1.2);
-      }
-
       // Auto fire logic (supports healing beams even without hostile lock)
       if (autoFire) {
         const target = player.targetId
@@ -406,289 +359,59 @@ export default function App() {
     return () => clearInterval(interval);
   }, [autoFire, handleTakeControlOfShip]);
 
-  // Keyboard Navigation & Tactical Hotkey Controls
+  const engineNow = engineRef.current;
+  useHelm(engineNow, !!engineNow && !showHangar && !showMissions);
+
+  // Weapons, abilities, power and shields. The keys that fly the ship are in useHelm.ts
   useEffect(() => {
-    // Helper to ensure an active target is acquired
-    const getOrAcquireTarget = () => {
-      const engine = engineRef.current;
-      if (!engine) return null;
-      const player = engine.player;
-      let target = engine.enemies.find((en) => en.id === player.targetId && !en.isDestroyed);
-      if (!target) {
-        const sorted = engine.getSortedTargets(player);
-        if (sorted.length > 0) {
-          player.targetId = sorted[0].id;
-          target = sorted[0];
-        }
-      }
-      return target;
+    const held = new Set<string>();
+    const buttonFor = (engine: SpaceCombatEngine, key: string) => {
+      const { player } = engine;
+      const find = (target: ShipEntity | null) => buttonsOf(engine, target).find((b) => b.hotkey.replace('Hold ', '') === key);
+      const target = engine.enemies.find((e) => e.id === player.targetId && !e.isDestroyed) ?? null;
+      const button = find(target);
+      if (!button || target || button.heals) return button;
+      const nearest = engine.getSortedTargets(player)[0] ?? null;
+      player.targetId = nearest?.id ?? null;
+      return find(nearest);
     };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Ignore keypresses if user is typing in an input, textarea, or select
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
-      ) {
-        return;
-      }
-
+    const press = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
       const engine = engineRef.current;
       if (engine?.paused && e.code === 'Escape') {
         setShowHangar(false);
         setShowMissions(false);
       }
-      if (!engine || !engine.player || engine.player.isDestroyed || engine.paused) return;
-
-      const player = engine.player;
-
-      // Prevent default page scroll for active controls
-      if (
-        [
-          'ArrowUp',
-          'ArrowDown',
-          'ArrowLeft',
-          'ArrowRight',
-          'Space',
-          'KeyW',
-          'KeyA',
-          'KeyS',
-          'KeyD',
-          'ShiftLeft',
-          'ShiftRight',
-          'KeyE',
-          'KeyQ',
-          'KeyR',
-          'KeyF',
-          'KeyC',
-          'KeyV',
-          'KeyG',
-          'Tab',
-          'Numpad8',
-          'Numpad2',
-          'Numpad4',
-          'Numpad6',
-          'Numpad5',
-        ].includes(e.code) ||
-        e.key === ' '
-      ) {
-        e.preventDefault();
-      }
-
-      const isNewPress = !pressedKeysRef.current.has(e.code);
-      pressedKeysRef.current.add(e.code);
-
-      // Sync movement keys for directional Vector Burst
-      const keys = pressedKeysRef.current;
-      let x = 0;
-      let z = 0;
-      if (keys.has('KeyW')) z += 1;
-      if (keys.has('KeyS')) z -= 1;
-      if (keys.has('KeyA')) x -= 1;
-      if (keys.has('KeyD')) x += 1;
-      engine.activeMovementKeys = { x, z };
-
-      if (isNewPress) {
-        // Arrows or numpad 8 2 4 6 move shield strength to that side, numpad 5 spreads it evenly
-        const side = DIVERT_KEYS[e.code] ?? { Numpad8: 'front', Numpad2: 'back', Numpad4: 'port', Numpad6: 'starboard' }[e.code];
-        if (side) {
-          engine.rerouteShields(side as ShieldArcKey);
-          return;
-        }
-        if (e.code === 'Numpad5' || (e.key === '5' && e.location === 3)) {
-          engine.equalizeShields(player);
-          return;
-        }
-
-        switch (e.code) {
-          case 'KeyX':
-            // All Stop
-            player.targetSpeed = 0;
-            player.waypoint = null;
-            break;
-          case 'Digit1':
-            // [1] MAX WEAPONS
-            engine.setPowerPreset(player, 'weapons');
-            break;
-          case 'Digit2':
-            // [2] MAX ENGINES
-            engine.setPowerPreset(player, 'engines');
-            break;
-          case 'Digit3':
-            // [3] MAX SHIELDS
-            engine.setPowerPreset(player, 'shields');
-            break;
-          case 'Digit4':
-            // [4] EQUALIZE POWER
-            engine.setPowerPreset(player, 'balanced');
-            break;
-          case 'Digit5':
-            // [5] BALANCE SHIELD HEALTH BETWEEN ARCS
-            engine.equalizeShields(player);
-            break;
-          case 'KeyQ':
-            // Hotkey [Q]: Class Special Ability (Brawler: Mine, Carrier: Launch Fighter, Dragoon: Vector Burst, Support: Aegis Wave)
-            if (player.abilities && player.abilities.length > 0) {
-              const specialAbility =
-                player.abilities.find(
-                  (a) =>
-                    a.id === 'inertial_mine' ||
-                    a.id === 'launch_drone' ||
-                    a.id === 'launch_fighter' ||
-                    a.id === 'vector_burst' ||
-                    a.id === 'swarm_detonation' ||
-                    a.id === 'aegis_restoration_pulse'
-                ) || player.abilities[0];
-              if (specialAbility) {
-                engine.useAbility(player, specialAbility.id);
-              }
-            }
-            break;
-          case 'Space':
-            // Spacebar: Launch Drone on Carrier, or Fire Primary Weapon Group
-            {
-              if (isCarrier(player)) {
-                engine.launchDrone(player);
-              } else {
-                const groups = groupShipWeapons(player.weapons);
-                if (groups[0]) {
-                  const isHealGroup = groups[0].weapons.some((w) => w.isHealShield || w.isHealHull);
-                  const currentSelected = player.targetId
-                    ? engine.enemies.find((en) => en.id === player.targetId && !en.isDestroyed) || null
-                    : null;
-                  const target = isHealGroup ? currentSelected : getOrAcquireTarget();
-                  engine.fireWeaponGroup(player, groups[0].indices, target || undefined);
-                }
-              }
-            }
-            break;
-          case 'KeyE':
-            // Hotkey [E]: Hold to charge Charged Bow Plasma Ball on Dragoon, or fire Secondary Weapon Group
-            {
-              const isDragoon = player.shipClass.id.includes('dragoon') || player.shipClass.id.includes('interceptor');
-              if (isDragoon) {
-                engine.startPlasmaCharge(player);
-              } else if (isCarrier(player)) {
-                engine.useAbility(player, 'swarm_detonation');
-              } else {
-                const groups = groupShipWeapons(player.weapons);
-                if (groups[1]) {
-                  const isHealGroup = groups[1].weapons.some((w) => w.isHealShield || w.isHealHull);
-                  const currentSelected = player.targetId
-                    ? engine.enemies.find((en) => en.id === player.targetId && !en.isDestroyed) || null
-                    : null;
-                  const target = isHealGroup ? currentSelected : getOrAcquireTarget();
-                  engine.fireWeaponGroup(player, groups[1].indices, target || undefined);
-                } else if (player.abilities && player.abilities.length > 0) {
-                  const mineAbility = player.abilities.find(
-                    (a) => a.id === 'inertial_mine' || a.id === 'zoning_ordnance' || a.id.includes('mine')
-                  );
-                  if (mineAbility) {
-                    engine.useAbility(player, mineAbility.id);
-                  } else {
-                    engine.useAbility(player, player.abilities[0].id);
-                  }
-                }
-              }
-            }
-            break;
-          case 'KeyT':
-            // Hotkey T: Fire Weapon Group 3 or Ability 1
-            {
-              const groups = groupShipWeapons(player.weapons);
-              const group = isCarrier(player) ? groups[0] : groups[2];
-              if (group) {
-                const isHealGroup = group.weapons.some((w) => w.isHealShield || w.isHealHull);
-                const currentSelected = player.targetId
-                  ? engine.enemies.find((en) => en.id === player.targetId && !en.isDestroyed) || null
-                  : null;
-                const target = isHealGroup ? currentSelected : getOrAcquireTarget();
-                engine.fireWeaponGroup(player, group.indices, target || undefined);
-              } else if (player.abilities[0]) {
-                engine.useAbility(player, player.abilities[0].id);
-              }
-            }
-            break;
-          case 'KeyR':
-            // Hotkey [R]: Recall Drone Swarm for Carrier, or BOff Skill 2
-            {
-              if (isCarrier(player)) {
-                engine.recallSwarm(player);
-              } else if (player.abilities[1]) {
-                engine.useAbility(player, player.abilities[1].id);
-              }
-            }
-            break;
-          case 'KeyF':
-            // BOff Skill 3 (F)
-            if (player.abilities[2]) engine.useAbility(player, player.abilities[2].id);
-            break;
-          case 'KeyC':
-          case 'Digit6':
-            // BOff Skill 4 (C / 6)
-            if (player.abilities[3]) engine.useAbility(player, player.abilities[3].id);
-            break;
-          case 'KeyV':
-          case 'Digit7':
-            // BOff Skill 5 (V / 7)
-            if (player.abilities[4]) engine.useAbility(player, player.abilities[4].id);
-            break;
-          case 'KeyG':
-          case 'Digit8':
-          case 'KeyB':
-            // BOff Skill 6 (G / 8 / B)
-            if (player.abilities[5]) engine.useAbility(player, player.abilities[5].id);
-            break;
-          case 'Tab':
-          case 'KeyH':
-            // Cycle targets in tactical order (closest facing target first)
-            engine.cycleTarget(player);
-            break;
-        }
-      }
+      if (!engine || engine.player.isDestroyed || engine.paused) return;
+      const { player } = engine;
+      const first = !held.has(e.code);
+      const side = DIVERT_KEYS[e.code] ?? { Numpad8: 'front', Numpad2: 'back', Numpad4: 'port', Numpad6: 'starboard' }[e.code];
+      const preset = POWER[+e.code.replace('Digit', '') - 1]?.preset;
+      const key = e.code === 'Space' ? 'Space' : e.code.replace('Key', '');
+      const ability = ['Space', 'E', 'T', 'Q', 'R', 'F', 'G'].includes(key);
+      if (!side && !preset && !ability && !['Digit5', 'Numpad5', 'Tab', 'KeyH'].includes(e.code)) return;
+      e.preventDefault();
+      if (!first) return;
+      held.add(e.code);
+      if (side) engine.rerouteShields(side as ShieldArcKey);
+      else if (preset) engine.setPowerPreset(player, preset);
+      else if (ability) buttonFor(engine, key)?.onDown();
+      else if (e.code === 'Tab' || e.code === 'KeyH') engine.cycleTarget(player);
+      else engine.equalizeShields(player);
     };
-
-    const handleKeyUp = (e: KeyboardEvent) => {
-      pressedKeysRef.current.delete(e.code);
-
+    const release = (e: KeyboardEvent) => {
+      held.delete(e.code);
       const engine = engineRef.current;
-      if (!engine) return;
-      const player = engine.player;
-
-      if ((e.code === 'KeyE' || e.code === 'Space') && player) {
-        const isDragoon = player.shipClass.id.includes('dragoon') || player.shipClass.id.includes('interceptor');
-        if (isDragoon) {
-          const target = getOrAcquireTarget();
-          engine.releasePlasmaCharge(player, target || undefined);
-        }
-      }
-
-      // Sync active directional movement keys for Vector Burst impulse direction
-      const keys = pressedKeysRef.current;
-      let x = 0;
-      let z = 0;
-      if (keys.has('KeyW')) z += 1;
-      if (keys.has('KeyS')) z -= 1;
-      if (keys.has('KeyA')) x -= 1;
-      if (keys.has('KeyD')) x += 1;
-      if (engine) {
-        engine.activeMovementKeys = { x, z };
-      }
+      if (e.code === 'KeyE' && engine?.player.plasmaCharge?.isCharging) buttonFor(engine, 'E')?.onUp?.();
     };
-
-    const handleBlur = () => {
-      pressedKeysRef.current.clear();
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', handleBlur);
-
+    const blur = () => held.clear();
+    window.addEventListener('keydown', press);
+    window.addEventListener('keyup', release);
+    window.addEventListener('blur', blur);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('keydown', press);
+      window.removeEventListener('keyup', release);
+      window.removeEventListener('blur', blur);
     };
   }, []);
 

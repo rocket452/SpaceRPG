@@ -9,8 +9,9 @@ export const ZONE_TUNING = {
   maxLevel: 10,
   safeRadius: 62,             // around the outpost: nothing attacks, everything is repaired
   edge: 520,                  // ships are turned back here
-  calmAfter: 4,               // seconds without a hit before cruise speed and repairs start
-  cruise: 2.1,                // cruise speed compared with combat speed
+  calmAfter: 4,               // seconds without a hit before repairs start and the jump drive works
+  /** A course longer than `least` is jumped after `wind` seconds. The jump ends `short` of the goal, or `wary` metres from a hostile mob. */
+  jump: { wind: 2.5, speed: 90, least: 90, short: 42, wary: 58 },
   calmRepair: 0.07,           // share of hull and shields per second
   safeRepair: 0.22,
   respawn: 4,                 // seconds until a lost ship is back at the outpost
@@ -199,7 +200,7 @@ export const ZONE_SHIPS: ZoneShip[] = [
       dragoon_charged_bow_plasma: { baseDamage: 100, cooldown: 6 },
     },
     skill: { name: 'Plasma Shot', hint: 'Hold to charge, release to fire along the nose' },
-    special: { ability: 'vector_burst', name: 'Vector Burst', hint: 'Dashes in the direction you steer', cooldown: 8 },
+    special: { ability: 'vector_burst', name: 'Vector Burst', hint: 'Side thrusters push the ship over, the way you are turning', cooldown: 10 },
   },
   {
     classId: 'sanctuary_support', title: 'Solace', role: 'Support',

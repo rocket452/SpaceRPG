@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BALANCED, flightOf, turnShare } from './flight';
+import { BALANCED, BOOST, flightOf, turnShare } from './flight';
 import { ShipEntity } from '../types';
 
 export enum SpeedStep {
@@ -18,6 +18,11 @@ export interface FlightState {
   targetAngularVelocity: number;
   engineInhibitorTimer: number; // Stasis webifier / turn-rate slow debuff timer
   mineDropperCooldown: number;  // Rear EMP mine deployer timer
+  /** The ship keeps its course while the nose turns. */
+  sliding?: boolean;
+  /** Seconds that a boost still pushes, and until the next one. */
+  boost: number;
+  boostWait: number;
 }
 
 export class ShipFlightController {
@@ -41,6 +46,8 @@ export class ShipFlightController {
       targetAngularVelocity: 0,
       engineInhibitorTimer: 0,
       mineDropperCooldown: 0,
+      boost: 0,
+      boostWait: 0,
     };
     (ship as any).flightState = state;
     return state;
@@ -92,60 +99,23 @@ export class ShipFlightController {
     flight.engineInhibitorTimer = Math.max(flight.engineInhibitorTimer, durationSeconds);
   }
 
-  /**
-   * Vector Dragoon Active Utility: Vector_Burst()
-   * 1. Instantly sets current linear velocity vector to ZERO (clears active drift momentum).
-   * 2. Applies an immediate high-impulse thrust boost (25 m/s) in active directional keyboard input direction ([A], [D], [S], or [W]).
-   * 3. Gives a 0.2-second invulnerability frame (I-Frame) to dodge incoming heavy projectiles.
-   * 4. Triggers engine flare visual effects and a dynamic camera field-of-view (FOV) kickback.
-   */
-  public static executeVectorBurst(
-    ship: ShipEntity,
-    directionKey?: { x: number; z: number }
-  ): { previousSpeed: number; boostDirectionDeg: number } {
+  /** Pushes along the nose for a moment. The speed setting stays as it was. */
+  public static startBoost(ship: ShipEntity): boolean {
     const flight = this.getFlightState(ship);
-    const previousSpeed = ship.speed;
+    if (ship.isDestroyed || flight.boostWait > 0) return false;
+    flight.boost = BOOST.time;
+    flight.boostWait = BOOST.cooldown;
+    return true;
+  }
 
-    // 1. Instantly halt active linear velocity & drift momentum
-    flight.linearVelocity = { x: 0, y: 0, z: 0 };
-
-    // 2. Compute impulse direction vector (25 m/s boost)
-    let moveDirX = Math.sin(ship.rotation.y);
-    let moveDirZ = Math.cos(ship.rotation.y);
-
-    if (directionKey && (directionKey.x !== 0 || directionKey.z !== 0)) {
-      const len = Math.hypot(directionKey.x, directionKey.z);
-      if (len > 0.01) {
-        const normX = directionKey.x / len;
-        const normZ = directionKey.z / len;
-        // Rotate relative direction by ship's orientation (rotation.y)
-        const cosY = Math.cos(ship.rotation.y);
-        const sinY = Math.sin(ship.rotation.y);
-        moveDirX = normX * cosY + normZ * sinY;
-        moveDirZ = -normX * sinY + normZ * cosY;
-      }
-    }
-
-    const boostSpeed = 25.0; // 25 m/s impulse boost
-    flight.linearVelocity = {
-      x: moveDirX * boostSpeed,
-      y: 0,
-      z: moveDirZ * boostSpeed,
-    };
-    ship.speed = boostSpeed;
-    ship.targetSpeed = boostSpeed;
-
-    // 3. 0.2-second Invulnerability Frame (I-Frame)
-    ship.iFrameTimer = 0.2;
-
-    // 4. Trigger engine flare & FOV kickback flag on ship
-    (ship as any).fovKickbackTimer = 0.45;
-    (ship as any).engineFlareBurstTimer = 0.5;
-
-    const boostAngleRad = Math.atan2(moveDirX, moveDirZ);
-    const boostDirectionDeg = Math.round((boostAngleRad * 180) / Math.PI);
-
-    return { previousSpeed, boostDirectionDeg };
+  /** Vector Burst: side thrusters push the ship over by about 16 metres, on top of the speed that it has. `way` is seen from the ship, +X is left. */
+  public static executeVectorBurst(ship: ShipEntity, way: { x: number; z: number } = { x: 0, z: 1 }) {
+    const { linearVelocity } = this.getFlightState(ship);
+    const length = Math.hypot(way.x, way.z);
+    const [x, z] = length > 0.01 ? [way.x / length, way.z / length] : [0, 1];
+    const [sin, cos] = [Math.sin(ship.rotation.y), Math.cos(ship.rotation.y)];
+    linearVelocity.x += (x * cos + z * sin) * 25;
+    linearVelocity.z += (z * cos - x * sin) * 25;
   }
 
   /**
@@ -183,6 +153,10 @@ export class ShipFlightController {
       flight.mineDropperCooldown = Math.max(0, flight.mineDropperCooldown - delta);
     }
 
+    flight.boostWait = Math.max(0, flight.boostWait - delta);
+    flight.boost = Math.max(0, flight.boost - delta);
+    const boosting = flight.boost > 0;
+
     const isInhibited = flight.engineInhibitorTimer > 0;
     const inhibitorMultiplier = isInhibited ? 0.4 : 1.0; // 60% penalty when engine inhibited
 
@@ -194,19 +168,17 @@ export class ShipFlightController {
     const turnRatePowerMult = pMods?.engineTurnRateMult ?? even?.turn ?? 0.6 + (ship.power.engines / 100) * 0.5;
 
     const enginePowerFactor = topSpeedPowerMult * (ship.subsystems.engines / 100);
-    const evasiveSpeedMult = (ship.evasiveActiveTimer && ship.evasiveActiveTimer > 0) ? 1.75 : 1.0;
-    
+
     const effectiveMaxSpeed = Math.max(
       1,
-      ship.shipClass.maxSpeed * enginePowerFactor * evasiveSpeedMult * inhibitorMultiplier
+      ship.shipClass.maxSpeed * enginePowerFactor * inhibitorMultiplier
     );
 
     const minReverseSpeed = -effectiveMaxSpeed * 0.25;
 
-    const targetSpeed = Math.max(
-      minReverseSpeed,
-      Math.min(ship.targetSpeed, effectiveMaxSpeed)
-    );
+    const targetSpeed = boosting
+      ? Math.min(ship.shipClass.maxSpeed, effectiveMaxSpeed) * BOOST.top
+      : Math.max(minReverseSpeed, Math.min(ship.targetSpeed, effectiveMaxSpeed));
 
     // 3. Acceleration & Mass Mechanics (Mass-dependent thrust lerp)
     const { push, brake, grip, turnPush } = flightOf({ ...ship.shipClass, mass: flight.mass }, { accel: inhibitorMultiplier * accelPowerMult, turn: 1 });
@@ -226,32 +198,7 @@ export class ShipFlightController {
     // At high linear speed (>50%), linear momentum widens turn radius (overshoot drift).
     const speedTurnFactor = turnShare(speedRatio);
 
-    // Waypoint Navigation Autopilot (MOBA / Point-and-Click movement)
-    if (ship.waypoint) {
-      const dx = ship.waypoint.x - ship.position.x;
-      const dz = ship.waypoint.z - ship.position.z;
-      const distToWaypoint = Math.hypot(dx, dz);
-
-      if (distToWaypoint < 5.5) {
-        ship.waypoint = null;
-        ship.targetAngularVelocity = 0;
-      } else {
-        const targetYaw = Math.atan2(dx, dz);
-        let angleDiff = targetYaw - ship.rotation.y;
-        angleDiff = Math.atan2(Math.sin(angleDiff), Math.cos(angleDiff));
-
-        ship.targetAngularVelocity = Math.sign(angleDiff) * Math.min(maxTurnRateRad, Math.abs(angleDiff) * 3.2);
-
-        // Engage full speed toward waypoint
-        if (ship.targetSpeed <= 0 || flight.speedStep <= SpeedStep.FULL_STOP) {
-          ship.targetSpeed = ship.shipClass.maxSpeed;
-          this.setSpeedStep(ship, SpeedStep.FULL_SPEED);
-        }
-      }
-    }
-
-    const evasiveTurnMult = (ship.evasiveActiveTimer && ship.evasiveActiveTimer > 0) ? 0.58 : 1.0;
-    const turnRateMult = evasiveTurnMult * turnRatePowerMult * (ship.subsystems.engines / 100) * speedTurnFactor * inhibitorMultiplier;
+    const turnRateMult = (boosting ? BOOST.turn : 1) * turnRatePowerMult * (ship.subsystems.engines / 100) * speedTurnFactor * inhibitorMultiplier;
 
     const clampedTargetAngular = Math.max(
       -maxTurnRateRad * turnRateMult,
@@ -277,11 +224,8 @@ export class ShipFlightController {
     const targetVelZ = headingZ * ship.speed;
 
     // Heavy inertia lateral slip lerp
-    // When Flight Assist / Drift Decoupling is active ([SHIFT]), linear thruster compensation is dampened
-    // allowing the ship to maintain its linear momentum drift vector while rotating nose 360° independently.
-    const isDecoupled = (ship as any).driftDecoupled;
-    const baseDriftRate = Math.min(1.0, grip * delta);
-    const driftLerpRate = isDecoupled ? baseDriftRate * 0.05 : baseDriftRate;
+    // While it slides, the engines hardly change where the ship is going, so the nose can turn freely
+    const driftLerpRate = Math.min(1.0, grip * (boosting ? BOOST.grip : 1) * delta) * (flight.sliding ? 0.05 : 1);
     if ((ship as any).isMinion && ship.targetSpeed === 0) {
       ship.speed = 0;
       flight.linearVelocity.x = 0;

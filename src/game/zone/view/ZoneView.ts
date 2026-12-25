@@ -29,11 +29,9 @@ export class ZoneView implements MapView {
   private started = false;
   hovered: string | null = null;
 
-  private readonly pointer = new THREE.Vector2();
   private readonly ray = new THREE.Raycaster();
   private readonly plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly hit = new THREE.Vector3();
-  private steering = false;
 
   constructor(private readonly scene: THREE.Scene, private readonly container: HTMLElement, private readonly zone: HuntingZoneController, engine: SpaceCombatEngine) {
     this.scenery = new ZoneScenery(engine.asteroids);
@@ -50,7 +48,6 @@ export class ZoneView implements MapView {
   }
 
   dispose() {
-    this.zone.nose = null;
     this.scene.remove(this.group);
     this.scene.fog = this.before.fog;
     this.labels.canvas.remove();
@@ -67,42 +64,6 @@ export class ZoneView implements MapView {
 
   pick(x: number, y: number): string | null {
     return this.labels.pick(x, y);
-  }
-
-  /** The right button turns the nose to the mouse for as long as it is held. */
-  press(button: number, x: number, y: number): boolean {
-    this.point(x, y);
-    if (button !== 2) return false;
-    this.steering = true;
-    return true;
-  }
-
-  release(button: number) {
-    if (button === 2) this.steering = false;
-  }
-
-  point(x: number, y: number) {
-    this.pointer.set((x / this.container.clientWidth) * 2 - 1, 1 - (y / this.container.clientHeight) * 2);
-  }
-
-  private steer(camera: THREE.PerspectiveCamera) {
-    const { zone } = this;
-    if (!this.steering) {
-      zone.nose = null;
-      return;
-    }
-    this.ray.setFromCamera(this.pointer, camera);
-    const { position } = zone.player.ship;
-    const { ray } = this.ray;
-    // Above the horizon there is no ground to point at, but the direction is clear all the same
-    const on = ray.intersectPlane(this.plane, this.hit);
-    const near = on && on.distanceTo(camera.position) < 600;
-    const [x, z] = near ? [on.x - position.x, on.z - position.z] : [ray.direction.x, ray.direction.z];
-    if (Math.hypot(x, z) > (near ? 3 : 0)) zone.nose = Math.atan2(x, z);
-  }
-
-  clickGround(x: number, z: number) {
-    this.zone.flyTo(x, z);
   }
 
   /** Poses a mob's model. Returns false for ships that the usual code takes care of. */
@@ -128,7 +89,6 @@ export class ZoneView implements MapView {
   update(dt: number, camera: THREE.PerspectiveCamera) {
     const { zone } = this;
     const me = zone.player.ship;
-    this.steer(camera);
     this.sky.update(dt, camera.position, me.position);
     this.scenery.update(zone.time, zone.player.safe);
     this.drawMarks();
