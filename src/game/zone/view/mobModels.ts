@@ -1,4 +1,4 @@
-/** Models of the hunting zone: five common mobs, the outpost, wrecks and works. Shape rules are in lowPolyKit.ts. */
+/** Models of the hunting zone: the common mobs, the outpost, wrecks and works. Shape rules are in lowPolyKit.ts. */
 import * as THREE from 'three';
 import { halves, Kit, ngon, oval, slice, type V } from '../../lowPolyKit';
 
@@ -66,6 +66,25 @@ export function buildSkiff(): THREE.Group {
   k.engine(0.02, 0.05, -1.85, 0.42, S.night, S.glow, S.hot);
   k.engine(-0.78, 0.0, -1.5, 0.22, S.night, S.glow, S.hot);
   return k.finish('scrap_skiff', 1.02);
+}
+
+/** The one that the skiffs follow: longer, with raked horns and red fins that can be told apart from far away. */
+export function buildLeader(): THREE.Group {
+  const k = new Kit();
+  k.body([slice(4.3, 0.1, 0.08, -0.08), slice(2.4, 0.55, 0.4, -0.28, 0.55, 0.5), slice(0.2, 0.95, 0.62, -0.42, 0.5, 0.6), slice(-1.8, 0.85, 0.55, -0.42), slice(-2.9, 0.55, 0.4, -0.3)],
+    [S.bone, S.rust, S.iron, S.night], { '1:0': S.rust, '2:0': S.rust2 });
+  k.both(() => {
+    k.wing([[[0.8, 0, 0.9], [0.8, 0, -1.9], 0.18], [[2.0, 0.1, 0.5], [2.1, 0.1, -1.5], 0.13], [[3.0, 0.45, 1.9], [3.15, 0.45, 0.6], 0.09], [[3.2, 0.7, 3.9], [3.25, 0.7, 3.5], 0.03]],
+      (s, i) => (i > 1 ? S.night : s === 0 ? (i ? S.sand : S.bone) : s === 1 ? S.rust : S.bone));
+    // tall fins, its mark
+    k.bar([0.55, 0.5, -1.2], [1.05, 2.3, -2.7], 0.16, 0.05, S.rust);
+    k.bar([0.6, 0.45, -1.9], [1.05, 2.1, -2.9], 0.12, 0.05, S.rust2);
+    k.lamps([[3.05, 0.62, 1.9], [1.05, 2.35, -2.75]], 0.17, S.glow);
+    k.engine(0.75, 0.02, -2.8, 0.36, S.night, S.glow, S.hot);
+  });
+  k.lamps([[0, 0.6, 1.4]], 0.2, S.glow);
+  k.engine(0, 0.08, -3.0, 0.44, S.night, S.glow, S.hot);
+  return k.finish('pack_leader', 1.0);
 }
 
 /** Slow ore carrier that throws its slag with a mortar. */

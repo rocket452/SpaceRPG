@@ -8,9 +8,9 @@ import { createLane, createSector } from '../fx/zones';
 import { SUN_MODELS } from './hollowSun/view/sunModels';
 import { CREW_MODELS } from './raid/view/crewModels';
 import { STORM_MODELS } from './singingStorm/view/stormModels';
-import { buildHauler, buildJelly, buildMender, buildRay, buildSkiff } from './zone/view/mobModels';
+import { buildHauler, buildJelly, buildMender, buildRay, buildSkiff, buildLeader } from './zone/view/mobModels';
 
-const MOB_MODELS = { mob_ray: buildRay, mob_skiff: buildSkiff, mob_hauler: buildHauler, mob_mender: buildMender, mob_jelly: buildJelly };
+const MOB_MODELS = { mob_ray: buildRay, mob_skiff: buildSkiff, mob_leader: buildLeader, mob_hauler: buildHauler, mob_mender: buildMender, mob_jelly: buildJelly };
 
 export class ShipModelBuilder {
   private static loadedModelCache = new Map<string, THREE.Object3D>();
@@ -254,6 +254,7 @@ export class ShipModelBuilder {
     switch (modelType) {
       case 'mob_ray':
       case 'mob_skiff':
+      case 'mob_leader':
       case 'mob_hauler':
       case 'mob_mender':
       case 'mob_jelly': {
@@ -1384,6 +1385,7 @@ export class ShipModelBuilder {
       case 'boss_ondrith': return 44;
       case 'mob_ray': return 3.8;
       case 'mob_skiff': return 2.9;
+      case 'mob_leader': return 4.2;
       case 'mob_hauler': return 5.4;
       case 'mob_mender': return 3.4;
       case 'mob_jelly': return 4.0;
@@ -1433,6 +1435,7 @@ export class ShipModelBuilder {
       case 'boss_ondrith': return 12;
       case 'mob_ray': return 2.8;
       case 'mob_skiff': return 2.2;
+      case 'mob_leader': return 3.2;
       case 'mob_hauler': return 4.0;
       case 'mob_mender': return 2.0;
       case 'mob_jelly': return 3.0;

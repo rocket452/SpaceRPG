@@ -143,8 +143,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
       else if (button === PAD.x) skillDown();
       else if (button === PAD.y) special();
       else if (button === PAD.lb || button === PAD.rb) {
-        engine.cycleTarget(zone.player.ship);
-        zone.stopAttack();
+        zone.cycle(engine);
       } else if (button === PAD.up) setShowMap((on) => !on);
       else if (button === PAD.start) setChoosing(true);
     },
@@ -171,8 +170,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
         case 'KeyE': case 'Digit2': skillDown(); break;
         case 'KeyQ': case 'Digit3': special(); break;
         case 'Tab': case 'KeyH':
-          engine.cycleTarget(zone.player.ship);
-          zone.stopAttack();
+          zone.cycle(engine);
           break;
         case 'KeyM': setShowMap((on) => !on); break;
         case 'Escape':

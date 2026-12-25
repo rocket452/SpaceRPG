@@ -28,8 +28,8 @@ export interface MobState {
   camp: Camp;
   level: number;
   home: { x: number; z: number };
-  mode: 'idle' | 'fight' | 'flee' | 'return' | 'dead';
-  /** Seconds left of what it is doing: resting, fleeing or being gone. */
+  mode: 'idle' | 'fight' | 'return' | 'dead';
+  /** Seconds left of what it is doing: resting or being gone. */
   timer: number;
   goal: { x: number; z: number };
   /** Damage done by each ship. */
@@ -42,13 +42,19 @@ export interface MobState {
   attackIn: number;
   castIn: number;
   stagger: number;
-  /** Seconds that a siege ship still has to cool down. */
+  /** Seconds that its engines are burnt out: it neither moves nor turns. */
   vent: number;
   /** A rare one, see ZONE_TUNING.loaded. */
   loaded: boolean;
   /** The player was told about it. */
   seen: boolean;
-  hasFled: boolean;
+  /** An attack run that is under way: metres left, whom it hit and whom it was meant for. */
+  run: { angle: number; left: number; struck: string[]; at: string } | null;
+  /** What its four sides had left when it burnt out. */
+  kept: number[];
+  /** When it made its last one, and when it was last hurt. */
+  ran: number;
+  hurtAt: number;
   /** Seconds since it warped in. */
   age: number;
   cast: MobCast | null;
@@ -127,7 +133,7 @@ export function buildMob(id: string, kind: MobKind, camp: Camp, home: { x: numbe
   const def = MOBS[kind];
   const mob: MobState = {
     kind, def, camp, level: 1, home, mode: 'idle', timer: Math.random() * 6, goal: { ...home }, threat: new Map(), prey: null,
-    side: Math.random() < 0.5 ? 1 : -1, behind: 0, attackIn: 1, castIn: 2, stagger: 0, vent: 0, loaded: false, seen: false, hasFled: false, age: 99, cast: null,
+    side: Math.random() < 0.5 ? 1 : -1, behind: 0, attackIn: 1, castIn: 2, stagger: 0, vent: 0, loaded: false, seen: false, run: null, kept: [0, 0, 0, 0], ran: 0, hurtAt: -99, age: 99, cast: null,
   };
   const ship: ShipEntity = {
     id,

@@ -11,6 +11,8 @@ import { ShieldArcs, shieldColor } from '../ShieldArcs';
 import { FlightPanel } from '../FlightPanel';
 import { ZoneMap } from './ZoneMap';
 
+const SIDE_NAMES = { front: 'front', port: 'left', starboard: 'right', back: 'back' };
+
 interface ZoneHudProps {
   zone: HuntingZoneController;
   engine: SpaceCombatEngine;
@@ -36,6 +38,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
   const facing = target && SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, ship.position);
   const range = target && Math.hypot(target.position.x - ship.position.x, target.position.z - ship.position.z);
   const advice = mob ? zone.advice(mob) : null;
+  const runs = zone.incoming();
   const special = ship.abilities.find((a) => a.id === setup.special.ability);
   const charge = ship.plasmaCharge?.isCharging ? ship.plasmaCharge.chargeTime / ship.plasmaCharge.maxChargeTime : 0;
   const atTop = p.level >= ZONE_TUNING.maxLevel;
@@ -149,7 +152,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
       {/* Shields, skills and engines */}
       <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-end gap-2.5">
         <div className={`${PANEL} h-[196px] w-[172px] shrink-0 p-2.5`}>
-          <ShieldArcs ship={ship} filling={ship.recharge?.to} className="mx-auto h-[152px] w-[152px]" />
+          <ShieldArcs ship={ship} filling={ship.recharge?.to} threats={runs.map((r) => r.from)} className="mx-auto h-[152px] w-[152px]" />
           <div className="mt-1.5">
             <Bar part={ship.hull} whole={ship.maxHull} color={ship.hull / ship.maxHull > 0.3 ? '#2f9a63' : '#d2564a'} label={`Hull ${Math.ceil(ship.hull)} / ${ship.maxHull}`} />
           </div>
@@ -161,7 +164,9 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
             <span className="h-1 w-16 overflow-hidden rounded bg-black/60"><span className="block h-full bg-violet-300" style={{ width: percent(zone.chain.left, zone.chain.total) }} /></span>
           </div>
         )}
-        {zone.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{zone.aim}</div>}
+        {runs.length > 0 ? <div className="rounded-md bg-[#2a1405]/85 px-2.5 py-1 text-sm font-semibold text-orange-300">
+          {runs.length > 1 ? 'Pincer' : 'Attack run'}: {[...new Set(runs.map((r) => SIDE_NAMES[r.side]))].join(' and ')} in {Math.max(0, runs[0].left).toFixed(1)} s
+        </div> : zone.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{zone.aim}</div>}
         <Guns list={gunsOf(ship)} />
         <div className="pointer-events-auto flex gap-2">
           <Slot hotkey="Space" name={attacking ? 'Attacking' : 'Attack'} hint="Attack the target, or the nearest one" wait={0} total={1} active={attacking} onDown={props.onAttack} />

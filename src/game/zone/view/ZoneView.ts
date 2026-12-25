@@ -83,7 +83,7 @@ export class ZoneView implements MapView {
     model.position.set(ship.position.x, creature ? Math.sin(time * 1.1 + phase) * 0.7 : Math.sin(time * 0.8 + phase) * 0.25, ship.position.z);
     model.rotation.y = ship.rotation.y;
     const turning = ((ship as { flightState?: { angularVelocity: number } }).flightState?.angularVelocity ?? 0);
-    model.rotation.z = THREE.MathUtils.lerp(model.rotation.z, -turning * (ship.mob.kind === 'hauler' ? 0.12 : 0.3), 0.1);
+    model.rotation.z = THREE.MathUtils.lerp(model.rotation.z, -turning * (ship.mob.def.siege ? 0.12 : 0.3), 0.1);
     model.scale.setScalar(Math.min(1, 0.05 + ship.mob.age * 1.6) * (ship.mob.loaded ? 1.18 : 1));
     if (ship.mob.def.siege) this.recoil(ship, ship.mob, model);
     const sway = model.userData.sway as { value: number } | undefined;

@@ -95,11 +95,13 @@ After changing shared code, run the simulations of both raids. On normal, good p
 - Progress is kept in the browser's local storage (`zoneProgress.ts`).
 - Common enemies follow one rule: one habit you can see, one answer to it that is about where to fly, and a clear payoff. Ignoring the habit costs time and shields, hardly ever the ship. Aim for about 20 seconds when flown well and 35 when not.
 - The Slag Hauler is the first one built like that (`siege` and `sides` in `MOBS`, `siege()` in the controller): four shield sides with a bare back, and a rhythm of lining up, charging and cooling down in which it can only turn during the first. Hull hits from behind do 50% more, and enough of them while it charges make the shot blow up inside. It always fights alone. One in eight is a loaded one that fires twice and carries gear.
+- Skiffs fight as a pack (`packs.ts`, one `Pack` for each camp, numbers in `PACK_TUNING`): they circle, and take turns at an attack run down a marked lane. After a run they are burnt out, without engines and shields, and for much longer if they missed; that is when to shoot, and `Tab` picks them first. A Pack Leader sends two at once from opposite sides, the first at the weakest shield. When it dies the others are burnt out too. The warning over the guns and the orange marks on the shield ring come from `incoming()`.
 
 The hunt should stay relaxed: common mobs, small packs, one announced attack at a time against a ship. After changing numbers or rules, check the pace:
 
     npx tsx scripts/zone-sim.ts 8 Wisp 1      # minutes, ship, runs; leave out the ship for all three
     npx tsx scripts/mob-sim.ts 40 Wisp 1      # one Slag Hauler: fights, ship, level; add "loaded" for the rare one
+    npx tsx scripts/pack-sim.ts 16 Wisp 1 2   # one pack: fights, ship, level, skiffs besides the leader
 
 Expect 3 to 12 seconds per kill, level 3 to 6 after 5 minutes and at most one lost ship.
 

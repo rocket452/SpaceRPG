@@ -109,6 +109,7 @@ export type ModelType =
   | 'shield_generator'
   | 'mob_ray'
   | 'mob_skiff'
+  | 'mob_leader'
   | 'mob_hauler'
   | 'mob_mender'
   | 'mob_jelly'

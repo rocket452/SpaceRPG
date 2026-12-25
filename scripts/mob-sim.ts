@@ -28,6 +28,7 @@ interface Fight { time: number; won: boolean; left: number; behind: number; stru
 
 function open(classId: string, level: number, loaded: boolean) {
   const zone = new HuntingZoneController({ ...newProgress(classId), level });
+  (zone as any).gainXp = () => {}; // a new level repairs the ship, which would hide the damage
   const engine = zone.createEngine();
   // Only the enemy of this fight, and nobody who helps
   const foe = zone.mobs.find((m) => m.mob!.kind === 'hauler')!;

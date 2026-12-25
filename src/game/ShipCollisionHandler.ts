@@ -73,6 +73,7 @@ export class ShipCollisionHandler {
       case 'interceptor': return 4.5;
       case 'micro_recon':
       case 'infrared_furtive': return 3.5;
+      case 'mob_leader':
       case 'mob_skiff':
       case 'mob_mender': return 2.6;
       case 'mob_ray': return 3.2;

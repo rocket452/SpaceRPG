@@ -39,6 +39,7 @@ const ENGINES: Partial<Record<ModelType, Engines>> = {
   raid_javelin: { nozzles: [[1.47, -0.12, -4.1], [-1.47, -0.12, -4.1], [0, 0.02, -3.4]], width: 0.42 },
   micro_recon: { nozzles: [[0, 0, -1.2]], width: 0.3 },
   mob_skiff: { nozzles: [[0.02, 0.05, -1.9], [-0.8, 0, -1.55]], width: 0.34 },
+  mob_leader: { nozzles: [[0, 0.08, -3.1], [0.75, 0.02, -2.9], [-0.75, 0.02, -2.9]], width: 0.36 },
   mob_hauler: { nozzles: [[0.75, 0, -3.6], [-0.75, 0, -3.6]], width: 0.5 },
 };
 /** Where the big gun of a siege ship ends. */
@@ -142,7 +143,7 @@ export class CombatEffects {
     const ships = [engine.player, ...engine.enemies];
     engine.effectEvents.splice(0).forEach((event) => this.play(event, ships, engine));
     this.drawEngines(dt, ships, models);
-    this.drawSiege(dt, ships, models);
+    this.drawMobs(dt, ships, models);
     this.drawDamage(dt, ships, models, engine);
     this.drawBeams(dt, engine, ships);
     this.drawProjectiles(dt, engine);
@@ -777,32 +778,33 @@ export class CombatEffects {
         this.ribbons.add('flame', from, to, engines.width * (0.75 + 0.35 * Math.min(throttle, 1.4)), colour, 0.35 + 0.85 * Math.min(throttle, 1.4), seed + n * 0.3);
         this.glows.add('soft', from, engines.width * (1.6 + 1.6 * throttle), colour, 0.25 + 0.35 * throttle, 0, seed);
         const outer = engines.nozzles.length < 3 || n < 2;
-        if (outer && throttle > 0.06 && !ship.mob) this.trails.feed(`${ship.id}:${n}`, this.spot.set(x, y, z - engines.width).applyMatrix4(model.matrixWorld), colour, engines.width * 0.8, Math.min(0.75, throttle * 0.7), dt);
+        if (outer && throttle > 0.06 && (!ship.mob || ship.mob.run)) this.trails.feed(`${ship.id}:${n}`, this.spot.set(x, y, z - engines.width).applyMatrix4(model.matrixWorld), colour, engines.width * 0.8, Math.min(0.75, throttle * 0.7), dt);
       });
     });
   }
 
-  /** Siege ships: light gathers in the gun while it charges, and heat pours out of the engines afterwards. */
-  private drawSiege(dt: number, ships: ShipEntity[], models: Map<string, THREE.Group>) {
+  /** Light gathers in a big gun while it charges, and heat pours out of engines that are burnt out. */
+  private drawMobs(dt: number, ships: ShipEntity[], models: Map<string, THREE.Group>) {
     ships.forEach((ship) => {
       const { mob } = ship;
       const model = models.get(ship.id);
       const type = ship.shipClass.modelType;
       const muzzle = MUZZLES[type];
-      if (!mob || !muzzle || ship.isDestroyed || !model?.visible) return;
+      if (!mob || ship.isDestroyed || !model?.visible) return;
       const seed = this.seedOf(ship.id);
-      if (mob.cast) {
+      if (mob.cast && muzzle) {
         const part = 1 - mob.cast.left / mob.cast.total;
         const at = this.spot.set(...muzzle).applyMatrix4(model.matrixWorld);
         this.glows.add('soft', at, 1.5 + 5 * part, EMBER, 0.35 + 0.75 * part, 0, seed);
         this.glows.add('flare', at, 1 + 6 * part * part, EMBER, 0.3 + 0.9 * part * part, this.time.value * 0.6, seed);
-      } else if (mob.vent > 0) {
+      } else if (mob.vent > 0 && ENGINES[type]) {
+        const big = ENGINES[type]!.width / 0.5;
         const heat = Math.min(1, mob.vent / 1.5);
         ENGINES[type]!.nozzles.forEach(([x, y, z], n) => {
           const from = this.spot.set(x, y, z).applyMatrix4(model.matrixWorld);
-          const to = this.spot2.set(x * 1.5, y, z - 5.5 * heat).applyMatrix4(model.matrixWorld);
-          this.ribbons.add('flame', from, to, 1.1 * heat, EMBER, 0.75 * heat, seed + n * 0.3);
-          this.glows.add('soft', from, 3.4 * heat, FIRE, 0.6 * heat, 0, seed);
+          const to = this.spot2.set(x * 1.5, y, z - 5.5 * heat * big).applyMatrix4(model.matrixWorld);
+          this.ribbons.add('flame', from, to, 1.1 * heat * big, EMBER, 0.75 * heat, seed + n * 0.3);
+          this.glows.add('soft', from, 3.4 * heat * big, FIRE, 0.6 * heat, 0, seed);
           for (let i = this.due(5, dt); i > 0; i--) {
             const back = 9 * heat;
             this.particles.speck('ember', { x: from.x, y: from.y, z: from.z }, -Math.sin(ship.rotation.y) * back + between(-2, 2), between(0, 2.5), -Math.cos(ship.rotation.y) * back + between(-2, 2), EMBER, between(0.12, 0.3), between(0.5, 1.1), 1.2);

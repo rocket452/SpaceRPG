@@ -1,7 +1,7 @@
 /** Haven Reach: the open hunting map. Numbers, places and names only, the rules are in HuntingZoneController.ts. */
 import type { ModelType, ShieldArcKey } from '../../types';
 
-export type MobKind = 'ray' | 'skiff' | 'hauler' | 'mender' | 'jelly';
+export type MobKind = 'ray' | 'skiff' | 'leader' | 'hauler' | 'mender' | 'jelly';
 export type AreaId = 'shoals' | 'yard' | 'ember' | 'works';
 export type GearSlot = 'weapon' | 'shield' | 'hull' | 'engine';
 
@@ -16,6 +16,7 @@ export const ZONE_TUNING = {
   safeRepair: 0.22,
   respawn: 4,                 // seconds until a lost ship is back at the outpost
   leash: 142.5,               // a mob gives up this far from its camp
+  grudge: { time: 8, reach: 1.6 }, // but goes this much further while it was hurt in the last seconds
   sight: 180,                 // or when the ship that it follows is this far away
   help: 26,                   // camp mates within this distance join in
   chainTime: 14,              // seconds to the next kill that keeps a chain going, unless the mob gives more
@@ -41,8 +42,6 @@ export interface Siege {
   patience: number;
   /** Seconds that it cools down after a shot. It cannot turn. */
   vent: number;
-  /** Damage to the bare hull from behind is multiplied by this. */
-  weak: number;
   /** Losing this share of its hull while it charges makes the shot blow up inside, which costs it another share. */
   breaks: number;
   backfire: number;
@@ -70,6 +69,10 @@ export interface MobDef {
   mend?: { amount: number; cooldown: number; range: number };
   /** Four shield sides of their own, instead of one shield all around. */
   sides?: Record<ShieldArcKey, number>;
+  /** Damage from behind is multiplied by this, or for a pack all damage while it is burnt out. */
+  weak?: number;
+  /** Fights as part of a pack, see packs.ts. `damage` is that of an attack run, a leader sends the others. */
+  pack?: { damage: number; leads?: boolean };
   /** Fights with its bow: it brings its nose round, holds still to charge, and has to cool down after the shot. */
   siege?: Siege;
   mass?: number;
@@ -77,7 +80,6 @@ export interface MobDef {
   pods?: number;
   /** Seconds that a chain lasts after it is destroyed. */
   chain?: number;
-  flees?: boolean;
   drop: string;
   tip: string;
 }
@@ -91,15 +93,26 @@ export const MOBS: Record<MobKind, MobDef> = {
   },
   skiff: {
     name: 'Scrap Skiff', model: 'mob_skiff', hostile: true, creature: false,
-    hull: 114, shield: 0, xp: 23, speed: 19, turn: 60, aggro: 36, distance: 25,
-    attack: { damage: 21, cooldown: 2.5, range: 44, color: '#ffa24d', pulse: 2 },
-    flees: true, drop: 'Scrap Plating', tip: 'Hunts in packs and runs for help when badly hurt.',
+    hull: 130, shield: 0, xp: 34, speed: 19, turn: 75, aggro: 36, distance: 25,
+    sides: { front: 70, port: 70, starboard: 70, back: 0 }, weak: 2,
+    pack: { damage: 60 },
+    attack: { damage: 12, cooldown: 3.2, range: 46, color: '#ffa24d', pulse: 2 },
+    drop: 'Scrap Plating', tip: 'Rushes past you in a marked lane. After that it is burnt out, without shields: shoot.',
+  },
+  leader: {
+    name: 'Pack Leader', model: 'mob_leader', hostile: true, creature: false,
+    hull: 180, shield: 0, xp: 70, speed: 17, turn: 60, aggro: 38, distance: 38,
+    sides: { front: 70, port: 70, starboard: 70, back: 0 }, weak: 2,
+    pack: { damage: 75, leads: true },
+    attack: { damage: 15, cooldown: 3.4, range: 50, color: '#ff6b4a' },
+    pods: 2, chain: 30,
+    drop: 'Pack Banner', tip: 'Sends its skiffs at you from both sides. Without it the pack falls apart.',
   },
   hauler: {
     name: 'Slag Hauler', model: 'mob_hauler', hostile: true, creature: false,
     hull: 320, shield: 0, xp: 90, speed: 6, turn: 22, mass: 2600, aggro: 40, distance: 30,
-    sides: { front: 215, port: 70, starboard: 70, back: 0 },
-    siege: { aim: 0.4, patience: 2.5, vent: 6, weak: 1.5, breaks: 0.22, backfire: 0.2, gun: 2.3 },
+    sides: { front: 215, port: 70, starboard: 70, back: 0 }, weak: 1.5,
+    siege: { aim: 0.4, patience: 2.5, vent: 6, breaks: 0.22, backfire: 0.2, gun: 2.3 },
     attack: { damage: 20, cooldown: 3.4, range: 48, color: '#ff6b4a' },
     cast: { name: 'Slag Shot', shape: 'lane', damage: 110, time: 5.5, cooldown: 4, length: 64, width: 11, within: 50, color: '#ff7a2e' },
     pods: 3, chain: 45,
@@ -157,23 +170,24 @@ export const CAMPS: Camp[] = [
   camp('shoals2', 'shoals', 118, 128, [1, 2], ['ray', 'ray', 'ray', 'ray'], 24, 24),
   camp('shoals3', 'shoals', 18, 205, [2, 2], ['skiff', 'skiff'], 13, 28),
   camp('shoals4', 'shoals', 92, 238, [2, 3], ['ray', 'ray', 'ray'], 24, 26),
-  camp('shoals5', 'shoals', 168, 205, [2, 3], ['skiff', 'skiff', 'skiff']),
+  camp('shoals5', 'shoals', 168, 205, [2, 3], ['leader', 'skiff', 'skiff']),
+  camp('shoals8', 'shoals', 138, 66, [1, 2], ['leader', 'skiff', 'skiff'], 14, 28),
   camp('shoals6', 'shoals', -42, 126, [1, 2], ['hauler'], 8, 24),
   camp('shoals7', 'shoals', 12, 286, [2, 3], ['hauler'], 8, 24),
-  camp('yard1', 'yard', 218, 62, [3, 3], ['skiff', 'skiff', 'skiff']),
+  camp('yard1', 'yard', 218, 62, [3, 3], ['leader', 'skiff', 'skiff']),
   camp('yard2', 'yard', 276, -34, [3, 4], ['skiff', 'skiff', 'mender']),
   camp('yard3', 'yard', 352, 44, [4, 4], ['hauler'], 8, 28),
   camp('yard4', 'yard', 296, 122, [4, 5], ['hauler'], 8, 28),
-  camp('yard5', 'yard', 378, -56, [5, 5], ['skiff', 'skiff', 'skiff', 'mender']),
+  camp('yard5', 'yard', 378, -56, [5, 5], ['leader', 'skiff', 'skiff', 'mender']),
   camp('yard6', 'yard', 205, -30, [3, 3], ['hauler'], 8, 28),
   camp('yard7', 'yard', 306, -104, [5, 5], ['hauler'], 8, 28),
   camp('ember1', 'ember', -168, 122, [4, 4], ['jelly', 'jelly'], 20),
   camp('ember2', 'ember', -232, 236, [4, 5], ['ray', 'ray', 'ray', 'ray'], 26),
   camp('ember3', 'ember', -288, 132, [5, 5], ['jelly', 'jelly', 'jelly'], 22),
   camp('ember4', 'ember', -346, 224, [6, 6], ['jelly', 'jelly', 'ray', 'ray'], 26),
-  camp('works1', 'works', -12, -208, [6, 6], ['skiff', 'skiff', 'skiff', 'mender']),
+  camp('works1', 'works', -12, -208, [6, 6], ['leader', 'skiff', 'skiff', 'mender']),
   camp('works2', 'works', -112, -252, [7, 7], ['hauler'], 8, 28),
-  camp('works3', 'works', 16, -318, [7, 7], ['skiff', 'skiff', 'skiff', 'skiff', 'mender'], 20),
+  camp('works3', 'works', 16, -318, [7, 7], ['leader', 'skiff', 'skiff', 'skiff'], 20),
   camp('works4', 'works', -84, -372, [8, 8], ['hauler'], 8, 28),
   camp('works5', 'works', -186, -322, [7, 8], ['jelly', 'jelly', 'jelly'], 22),
   camp('works6', 'works', -34, -278, [6, 7], ['hauler'], 8, 28),
@@ -194,6 +208,7 @@ export const CONTRACTS: ContractDef[] = [
   { id: 'doorstep', title: 'Slag on the Doorstep', goal: { type: 'kill', kind: 'hauler', count: 2 }, level: 1, xp: 150, area: 'shoals' },
   { id: 'herd', title: 'Thin the Herd', goal: { type: 'kill', kind: 'ray', count: 6 }, level: 1, xp: 70, area: 'shoals' },
   { id: 'scrap', title: 'Scrap Tax', goal: { type: 'kill', kind: 'skiff', count: 8 }, level: 2, xp: 130, area: 'shoals' },
+  { id: 'pack', title: 'Break the Pack', goal: { type: 'kill', kind: 'leader', count: 2 }, level: 2, xp: 200, area: 'shoals' },
   { id: 'silk', title: 'Silk for the Sails', goal: { type: 'collect', kind: 'ray', count: 5 }, level: 1, xp: 80, area: 'shoals' },
   { id: 'heavy', title: 'Heavy Haul', goal: { type: 'kill', kind: 'hauler', count: 3 }, level: 3, xp: 260, area: 'yard' },
   { id: 'circuits', title: 'Spare Circuits', goal: { type: 'collect', kind: 'mender', count: 3 }, level: 3, xp: 260, area: 'yard' },

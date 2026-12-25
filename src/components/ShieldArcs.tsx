@@ -38,10 +38,12 @@ interface ShieldArcsProps {
   filling?: ShieldArcKey | null;
   /** Where the enemy is, in degrees clockwise from the nose. */
   toward?: number;
+  /** Where attacks are about to come from, in the same degrees. */
+  threats?: number[];
 }
 
 /** The four shield sides around the ship, nose up, each with its own strength. A side shrinks to its middle as it weakens. */
-export const ShieldArcs: React.FC<ShieldArcsProps> = ({ ship, className, small, marked, scorch, tints, toward, filling }) => {
+export const ShieldArcs: React.FC<ShieldArcsProps> = ({ ship, className, small, marked, scorch, tints, toward, filling, threats }) => {
   const seen = useRef<{ id: string; value: Record<string, number>; hit: Record<string, number> }>({ id: '', value: {}, hit: {} });
   const now = performance.now();
   if (seen.current.id !== ship.id) seen.current = { id: ship.id, value: {}, hit: {} };
@@ -81,6 +83,9 @@ export const ShieldArcs: React.FC<ShieldArcsProps> = ({ ship, className, small, 
           </g>
         );
       })}
+      {threats?.map((turn, i) => (
+        <path key={i} transform={`rotate(${turn.toFixed(1)})`} d="M -13 -72 L 13 -72 L 0 -50 Z" fill="#ff8a3c" stroke="#1c1204" strokeWidth={2} opacity={0.65 + 0.35 * Math.sin(now / 90)} />
+      ))}
       {toward !== undefined && <path transform={`rotate(${toward.toFixed(1)})`} d="M -8 -70 L 8 -70 L 0 -58 Z" fill="#ffd76a" stroke="#1c1204" strokeWidth={1.5} />}
       {!small && (
         <g transform="scale(4.1)" stroke={hull > 0.6 ? '#bfe6f5' : hull > 0.3 ? '#ffc04d' : '#ff6a5a'} strokeWidth={0.3} strokeLinejoin="round" fill="#12384a">
