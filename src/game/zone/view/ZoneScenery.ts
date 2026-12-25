@@ -15,17 +15,20 @@ interface Placed {
 const ROCK: Record<AreaId, string[]> = {
   shoals: ['#456670', '#3d5d68', '#4d6f78'],
   yard: ['#8a7a63', '#6e604f', '#a08d70'],
-  ember: ['#6b4c74', '#57406a', '#84597a'],
+  ember: ['#57436a', '#4a3a5e', '#634c72'],
   works: ['#4b444d', '#3a353f', '#5f5358'],
 };
 const PLAIN = ['#56697a', '#46586a', '#6b7c8a'];
 const CRYSTAL: Partial<Record<AreaId, string[]>> = {
   shoals: ['#2b9d95', '#25839c', '#45aa9f'],
-  ember: ['#ff6fc4', '#ffa04d', '#c76bff'],
+  ember: ['#b0509f', '#8450bd', '#9a4a8c'], // no orange or yellow: those are the mobs
   works: ['#ff7a30', '#ffb24a', '#ff5a2a'],
 };
-/** The first hunting ground is open water: few things, so that ships and herds stand out. Its crystals grow in these beds only. */
-const SHOAL_BEDS = [[72, 182], [-34, 158], [150, 262], [186, 148]];
+/** These areas are kept open: few things, so that ships and mobs stand out. Their crystals grow in beds at these places only. */
+const OPEN: Partial<Record<AreaId, [number, number][]>> = {
+  shoals: [[72, 182], [-34, 158], [150, 262], [186, 148]],
+  ember: [[-226, 172], [-330, 86], [-290, 290], [-148, 198]],
+};
 
 /** Everything that stands still: outpost, rocks, crystals, wrecks and foundries. */
 export class ZoneScenery {
@@ -40,6 +43,7 @@ export class ZoneScenery {
     const areaAt = (x: number, z: number) => AREAS.find((a) => Math.hypot(a.x - x, a.z - z) < a.radius * 1.2)?.id ?? null;
     const inArea = (id: AreaId) => AREAS.find((a) => a.id === id)!;
     const shoals = inArea('shoals');
+    const ember = inArea('ember');
     const somewhere = (from: number, to: number, spread = 1.2) => {
       if (random() < 0.2) {
         const turn = random() * Math.PI * 2;
@@ -65,7 +69,7 @@ export class ZoneScenery {
       const at = somewhere(-58, -13);
       const size = 1.2 + 9 * random() ** 3 + (-at.y - 13) * 0.1;
       const area = areaAt(at.x, at.z);
-      if (area === 'shoals' && (size < 4.5 || i % 3)) continue;
+      if (area && OPEN[area] && (size < 4.5 || i % 3)) continue;
       if (at.y + size < -5 && Math.hypot(at.x, at.z) > 66) rocks.push({ ...at, size, area });
     }
     // A ring of big ones marks the edge
@@ -73,9 +77,9 @@ export class ZoneScenery {
       const turn = (i / 110) * Math.PI * 2 + random() * 0.05;
       const r = ZONE_TUNING.edge + 16 + random() * 70;
       const rock: Placed = { x: Math.cos(turn) * r, y: -26 + random() * 44, z: Math.sin(turn) * r, size: 9 + random() * 17, area: null };
-      const beyondShoals = Math.hypot(rock.x - shoals.x, rock.z - shoals.z) < 460;
-      if (beyondShoals && i % 5) continue;
-      if (beyondShoals) rock.y = -34 + (rock.y + 26) * 0.35; // a low bank instead of a wall on the horizon
+      const beyondOpen = Math.hypot(rock.x - shoals.x, rock.z - shoals.z) < 460 || Math.hypot(rock.x - ember.x, rock.z - ember.z) < 460;
+      if (beyondOpen && i % 5) continue;
+      if (beyondOpen) rock.y = -34 + (rock.y + 26) * 0.35; // a low bank instead of a wall on the horizon
       rocks.push(rock);
     }
     // Matt, so the simple lighting looks the same here and costs far less on something that fills the screen
@@ -92,15 +96,15 @@ export class ZoneScenery {
       const size = 2.5 + 8 * random() ** 2;
       if (!area || !CRYSTAL[area] || at.y + size * 0.9 >= -6) continue;
       grown++;
-      if (area !== 'shoals') crystals.push({ ...at, size, area });
+      if (!OPEN[area]) crystals.push({ ...at, size, area });
     }
-    SHOAL_BEDS.forEach(([x, z], bed) => {
+    (Object.keys(OPEN) as AreaId[]).forEach((area) => OPEN[area]!.forEach(([x, z], bed) => {
       for (let i = 0; i < 5; i++) {
         const turn = bed + i * 2.4;
         const r = 3 + i * 2.6;
-        crystals.push({ x: x + Math.cos(turn) * r, y: -19 - i * 1.2, z: z + Math.sin(turn) * r, size: 9 - i * 1.1, area: 'shoals' });
+        crystals.push({ x: x + Math.cos(turn) * r, y: -19 - i * 1.2, z: z + Math.sin(turn) * r, size: 9 - i * 1.1, area });
       }
-    });
+    }));
     const shine = new THREE.MeshBasicMaterial({ vertexColors: true });
     this.group.add(copies(crystalGeometry(), shine, crystals, (p) => pick(CRYSTAL[p.area!]!), random, 0.25));
 
