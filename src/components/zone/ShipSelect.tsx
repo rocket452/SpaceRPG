@@ -1,9 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
-import * as THREE from 'three';
-import { ShipModelBuilder } from '../../game/shipModelBuilder';
+import React, { useState } from 'react';
 import { PLAYABLE_SHIP_ARCHETYPES } from '../../game/ShipArchetypeDefinitions';
 import { ZONE_SHIPS } from '../../game/zone/zoneData';
 import type { ZoneProgress } from '../../game/zone/zoneProgress';
+import { useShipStages } from '../shipStages';
 
 interface ShipSelectProps {
   progress: ZoneProgress | null;
@@ -12,6 +11,7 @@ interface ShipSelectProps {
   onLaunch: (classId: string) => void;
   onStartOver: () => void;
   onLeave: () => void;
+  onRaid: () => void;
 }
 
 const KEYS: [string, string][] = [
@@ -23,83 +23,20 @@ const KEYS: [string, string][] = [
   ['M', 'map'],
 ];
 
-export const ShipSelect: React.FC<ShipSelectProps> = ({ progress, onClose, onLaunch, onStartOver, onLeave }) => {
+export const ShipSelect: React.FC<ShipSelectProps> = ({ progress, onClose, onLaunch, onStartOver, onLeave, onRaid }) => {
   const [chosen, setChosen] = useState(progress?.classId ?? ZONE_SHIPS[0].classId);
   const [sure, setSure] = useState(false);
-  const stages = useRef<(HTMLDivElement | null)[]>([]);
-  const chosenRef = useRef(chosen);
-  chosenRef.current = chosen;
+  const stages = useShipStages(
+    ZONE_SHIPS.map((s) => {
+      const { modelType, faction } = PLAYABLE_SHIP_ARCHETYPES[s.classId as keyof typeof PLAYABLE_SHIP_ARCHETYPES];
+      return { model: modelType, faction };
+    }),
+    ZONE_SHIPS.findIndex((s) => s.classId === chosen)
+  );
   const isNew = !progress || (progress.level === 1 && progress.kills === 0);
   const best = Math.max(...ZONE_SHIPS.map((s) => s.hull + 4 * s.shield));
   const fastest = Math.max(...ZONE_SHIPS.map((s) => s.speed));
   const strength: Record<string, number> = { vanguard_brawler: 0.75, vector_dragoon: 1, sanctuary_support: 0.6 };
-
-  // One renderer draws all three ships and copies each picture to its card
-  useEffect(() => {
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    const scene = new THREE.Scene();
-    scene.add(new THREE.AmbientLight(0x9fb6cc, 1.7));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.8);
-    sun.position.set(5, 9, 6);
-    const rim = new THREE.DirectionalLight(0x4fc3ff, 1.2);
-    rim.position.set(-5, -2, -7);
-    scene.add(sun, rim);
-    const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
-    const models = ZONE_SHIPS.map((s) => {
-      const { modelType, faction } = PLAYABLE_SHIP_ARCHETYPES[s.classId as keyof typeof PLAYABLE_SHIP_ARCHETYPES];
-      const model = ShipModelBuilder.createShipMesh(modelType, faction);
-      const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()).length();
-      return { model, reach: size * 1.5 };
-    });
-    const canvases = stages.current.map((stage) => {
-      const canvas = document.createElement('canvas');
-      Object.assign(canvas.style, { width: '100%', height: '100%', display: 'block' });
-      stage?.appendChild(canvas);
-      return canvas;
-    });
-    let frame = 0;
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const start = performance.now();
-    const draw = () => {
-      frame = requestAnimationFrame(draw);
-      const time = still ? 1.2 : (performance.now() - start) / 1000;
-      const ratio = Math.min(window.devicePixelRatio || 1, 2);
-      models.forEach(({ model, reach }, i) => {
-        const stage = stages.current[i];
-        const pen = canvases[i].getContext('2d');
-        const width = Math.round((stage?.clientWidth ?? 0) * ratio);
-        const height = Math.round((stage?.clientHeight ?? 0) * ratio);
-        if (!pen || !width || !height) return;
-        if (canvases[i].width !== width || canvases[i].height !== height) Object.assign(canvases[i], { width, height });
-        renderer.setSize(width, height, false);
-        camera.aspect = width / height;
-        const near = reach / Math.min(1, camera.aspect * 0.8);
-        camera.position.set(0, near * 0.52, near * 0.86);
-        camera.lookAt(0, 0, 0);
-        camera.updateProjectionMatrix();
-        model.rotation.y = 0.6 + time * (chosenRef.current === ZONE_SHIPS[i].classId ? 0.5 : 0.18);
-        scene.add(model);
-        renderer.render(scene, camera);
-        scene.remove(model);
-        pen.clearRect(0, 0, width, height);
-        pen.drawImage(renderer.domElement, 0, 0);
-      });
-    };
-    draw();
-    return () => {
-      cancelAnimationFrame(frame);
-      canvases.forEach((canvas) => canvas.remove());
-      models.forEach(({ model }) => model.traverse((child) => {
-        if (child instanceof THREE.Mesh) {
-          child.geometry.dispose();
-          (Array.isArray(child.material) ? child.material : [child.material]).forEach((m) => m.dispose());
-        }
-      }));
-      renderer.dispose();
-      renderer.forceContextLoss();
-    };
-  }, []);
 
   return (
     <div className="absolute inset-0 z-50 overflow-y-auto bg-[#06131d]/95 text-slate-100">
@@ -115,6 +52,7 @@ export const ShipSelect: React.FC<ShipSelectProps> = ({ progress, onClose, onLau
           </div>
           <div className="flex gap-2 text-sm">
             {onClose && <button onClick={onClose} className="rounded-lg border border-slate-600 px-4 py-2 text-slate-200 hover:bg-slate-800">Back to the hunt</button>}
+            <button onClick={onRaid} className="rounded-lg border border-amber-300/60 px-4 py-2 text-amber-100 hover:bg-amber-300/10">Raid: The Hollow Sun</button>
             <button onClick={onLeave} className="rounded-lg border border-slate-600 px-4 py-2 text-slate-200 hover:bg-slate-800">Other missions</button>
           </div>
         </div>

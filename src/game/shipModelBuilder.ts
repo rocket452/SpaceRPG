@@ -5,6 +5,7 @@ import { Faction, FiringArc, ModelType, Weapon } from '../types';
 import { getWeaponColorTheme } from '../utils/weaponUtils';
 import { buildMeridian, buildSolace, buildWisp } from './auroraFleet';
 import { createLane, createSector } from '../fx/zones';
+import { RAID_MODELS } from './hollowSun/view/raidModels';
 import { buildHauler, buildJelly, buildMender, buildRay, buildSkiff } from './zone/view/mobModels';
 
 const MOB_MODELS = { mob_ray: buildRay, mob_skiff: buildSkiff, mob_hauler: buildHauler, mob_mender: buildMender, mob_jelly: buildJelly };
@@ -256,6 +257,16 @@ export class ShipModelBuilder {
       case 'mob_jelly': {
         const model = MOB_MODELS[modelType]();
         group.userData.sway = model.userData.sway;
+        group.add(model);
+        return group;
+      }
+      case 'raid_bulwark':
+      case 'raid_vesper':
+      case 'raid_javelin':
+      case 'raid_mote':
+      case 'boss_caldrith': {
+        const model = RAID_MODELS[modelType]();
+        group.userData.parts = model.userData.parts;
         group.add(model);
         return group;
       }
@@ -1360,6 +1371,11 @@ export class ShipModelBuilder {
    */
   public static getShieldRadius(modelType?: ModelType): number {
     switch (modelType) {
+      case 'raid_bulwark': return 7.2;
+      case 'raid_vesper': return 6.4;
+      case 'raid_javelin': return 6.4;
+      case 'raid_mote': return 2.6;
+      case 'boss_caldrith': return 23;
       case 'mob_ray': return 3.8;
       case 'mob_skiff': return 2.9;
       case 'mob_hauler': return 5.4;
@@ -1402,6 +1418,11 @@ export class ShipModelBuilder {
    */
   public static getHullRadius(modelType?: ModelType): number {
     switch (modelType) {
+      case 'raid_bulwark': return 4.8;
+      case 'raid_vesper': return 3.8;
+      case 'raid_javelin': return 3.6;
+      case 'raid_mote': return 2;
+      case 'boss_caldrith': return 16;
       case 'mob_ray': return 2.8;
       case 'mob_skiff': return 2.2;
       case 'mob_hauler': return 4.0;

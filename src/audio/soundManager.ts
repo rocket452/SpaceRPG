@@ -248,6 +248,70 @@ class SoundManager {
     this.playNotes([[392, 0], [523.3, 0.1], [659.3, 0.2], [784, 0.3], [1046.5, 0.42]], 0.09, 0.7);
   }
 
+  /** One gliding tone: from one frequency to another, with a soft start. */
+  private playGlide(type: OscillatorType, from: number, to: number, volume: number, length: number, at = 0) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const start = ctx.currentTime + at;
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, start);
+    osc.frequency.exponentialRampToValueAtTime(to, start + length);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(volume, start + Math.min(0.08, length * 0.2));
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + length);
+  }
+
+  // Hollow Sun raid
+
+  /** Two deep horns: something big begins. */
+  public playHorn() {
+    this.playGlide('sawtooth', 73, 71, 0.13, 1.7);
+    this.playGlide('sawtooth', 110, 107, 0.09, 1.7, 0.06);
+    this.playGlide('sine', 55, 41, 0.3, 1.9);
+  }
+
+  /** Louder and higher when the attack concerns the player. */
+  public playCastWarning(mine: boolean) {
+    if (mine) this.playNotes([[494, 0], [494, 0.16], [740, 0.32]], 0.09, 0.22);
+    else this.playNotes([[330, 0], [294, 0.14]], 0.045, 0.24);
+  }
+
+  public playSunlance() {
+    this.playGlide('sawtooth', 320, 62, 0.2, 0.6);
+    this.playGlide('sine', 130, 34, 0.42, 0.75);
+    this.playNoise(0.45, 0.22);
+  }
+
+  /** A shield face of the boss shatters. */
+  public playFaceBreak() {
+    [2093, 1760, 1480, 1175, 880].forEach((note, i) => this.playGlide('triangle', note * 1.06, note * 0.7, 0.07, 0.32, i * 0.045));
+    this.playGlide('sine', 150, 36, 0.4, 0.8);
+    this.playNoise(0.6, 0.28);
+  }
+
+  public playInterrupted() {
+    this.playNotes([[523.3, 0.12], [784, 0.2], [1046.5, 0.28], [1568, 0.38]], 0.1, 0.55);
+  }
+
+  /** A hit thrown back at the last moment. */
+  public playPerfect() {
+    this.playNotes([[1175, 0], [1760, 0.05], [2349, 0.1]], 0.12, 0.6);
+    this.playGlide('sine', 220, 70, 0.3, 0.4);
+  }
+
+  /** A low roar for as long as the light burns. */
+  public playEclipse(seconds: number) {
+    this.playGlide('sawtooth', 55, 82, 0.09, seconds);
+    this.playGlide('sine', 41, 62, 0.22, seconds);
+    this.playNoise(Math.min(3, seconds), 0.22);
+  }
+
   // Power preset sound
   public playPowerPreset() {
     const ctx = this.getContext();

@@ -30,10 +30,14 @@ interface ShieldArcsProps {
   small?: boolean;
   /** This side gets a mark, for the one that your shots would hit. */
   marked?: ShieldArcKey;
+  /** Scorch on each side, which makes the next hit there worse. */
+  scorch?: Partial<Record<ShieldArcKey, number>>;
+  /** Where the enemy is, in degrees clockwise from the nose. */
+  toward?: number;
 }
 
 /** The four shield sides around the ship, nose up, each with its own strength. A side shrinks to its middle as it weakens. */
-export const ShieldArcs: React.FC<ShieldArcsProps> = ({ ship, className, small, marked }) => {
+export const ShieldArcs: React.FC<ShieldArcsProps> = ({ ship, className, small, marked, scorch, toward }) => {
   const seen = useRef<{ id: string; value: Record<string, number>; hit: Record<string, number> }>({ id: '', value: {}, hit: {} });
   const now = performance.now();
   if (seen.current.id !== ship.id) seen.current = { id: ship.id, value: {}, hit: {} };
@@ -60,6 +64,9 @@ export const ShieldArcs: React.FC<ShieldArcsProps> = ({ ship, className, small, 
                 ? <path d={TRACK} stroke="#ff6a5a" strokeWidth={small ? 5 : 2.5} strokeDasharray="1 9" />
                 : <path d={arc(HALF * share)} stroke={color} strokeWidth={small ? 14 : 10} />}
               {flash > 0 && <path d={down ? TRACK : arc(HALF * share)} stroke="#ffffff" strokeWidth={small ? 14 : 11} opacity={0.85 * flash} />}
+              {Array.from({ length: scorch?.[key] ?? 0 }, (_, i) => (
+                <circle key={i} cx={(i - (scorch![key]! - 1) / 2) * 12} cy={small ? -46 : -53} r={small ? 6 : 4} fill="#ff8a1f" stroke="#2b1202" strokeWidth={1.5} />
+              ))}
               {marked === key && <path d="M -10 -34 L 0 -49 L 10 -34 Z" fill="#ffffff" />}
             </g>
             {!small && (
@@ -69,6 +76,7 @@ export const ShieldArcs: React.FC<ShieldArcsProps> = ({ ship, className, small, 
           </g>
         );
       })}
+      {toward !== undefined && <path transform={`rotate(${toward.toFixed(1)})`} d="M -8 -70 L 8 -70 L 0 -58 Z" fill="#ffd76a" stroke="#1c1204" strokeWidth={1.5} />}
       {!small && (
         <g transform="scale(4.1)" stroke={hull > 0.6 ? '#bfe6f5' : hull > 0.3 ? '#ffc04d' : '#ff6a5a'} strokeWidth={0.3} strokeLinejoin="round" fill="#12384a">
           {[1, -1].map((side) => (

@@ -11,7 +11,7 @@ There is no automated test suite. Run lint and build, then check the change in t
 
 ## Published page
 
-The game is also published as a private claude.ai page called SpaceRPG. Publish only when the owner asks. Build it with the script below, which uses relative paths, starts on the hunting zone's ship select and copies only the models the game loads, then republish the folder in full:
+The game is also published as a private claude.ai page called SpaceRPG. The owner wants every finished and tested change on `main` and on this page without being asked again (25 December 2026). Build it with the script below, which uses relative paths, starts on the Hollow Sun's role select and copies only the models the game loads, then republish the folder in full:
 
     node scripts/build-page.mjs /tmp/spacerpg-page
 
@@ -22,6 +22,23 @@ The game is also published as a private claude.ai page called SpaceRPG. Publish 
     npx tsx scripts/raid-sim.ts        # or: raid-sim.ts 8 autopilot
 
 The computer-flown crew should win nearly every time in 5 to 7 minutes with the support ship under 20% of the damage, and every row with an idle player should be a defeat.
+
+## The Hollow Sun
+
+`src/game/hollowSun/` is a raid for five ships with its own classes: Bulwark (tank), Vesper (healer) and Javelin (damage). `?sun` in the address opens it. The player flies one ship and the computer flies the others. There is no server.
+
+- `raidData.ts` holds every number and text: powers, script of each phase, ships, abilities and difficulties.
+- `HollowSunRaid.ts` holds the rules, `crewMind.ts` flies the crew with the same controls and abilities as the player, and `advice.ts` picks the one line that tells the player what to do now.
+- `view/` draws the arena, `src/components/hollowSun/` has the screens. `usePilot.ts` reads keyboard and gamepad, `RaidView.ts` the mouse.
+- Gear from Haven Reach gives half its bonus here, and a victory gives a Sunforged part for Haven Reach (`raidRewards.ts`).
+
+Each of Caldrith's faces powers one attack. Breaking the face stops the attack and opens that side, so the four shield sides decide the fight for both the boss and the crew. Call faces by their colour, never left or right. Show one instruction at a time and keep the arena calm. The ship's nose moves only when the player turns it, except with the option "nose follows the mouse", which is off by default.
+
+After changing numbers or rules, check the balance:
+
+    npx tsx scripts/sun-sim.ts 6 healer normal      # runs, role, difficulty; leave out the role for all three
+
+On normal, good play should win nearly always in about 5 minutes, clumsy play at least half the time and an idle player never.
 
 ## Hunting zone
 

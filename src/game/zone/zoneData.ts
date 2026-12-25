@@ -231,6 +231,7 @@ export const RARITY = [
   { name: 'Common', color: '#cbd5e1', factor: 1, weight: 70 },
   { name: 'Fine', color: '#4ade80', factor: 1.5, weight: 23 },
   { name: 'Rare', color: '#60a5fa', factor: 2.2, weight: 7 },
+  { name: 'Sunforged', color: '#ffb84d', factor: 3, weight: 0 }, // only from the Hollow Sun raid
 ];
 export const GEAR: Record<GearSlot, { name: string; stat: string }> = {
   weapon: { name: 'Focusing Coil', stat: 'damage' },

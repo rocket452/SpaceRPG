@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { SpaceCombatEngine } from '../../spaceCombatEngine';
 import { ShipModelBuilder } from '../../shipModelBuilder';
 import type { ShipEntity } from '../../../types';
+import type { MapView } from '../../mapView';
 import { createLane, createSector, lightZone } from '../../../fx/zones';
 import { HuntingZoneController, threatColor } from '../HuntingZoneController';
 import type { MobCast } from '../zoneShips';
@@ -12,7 +13,7 @@ import { zoneFog, ZoneSky } from './ZoneSky';
 const PODS = 40;
 
 /** Draws what only the hunting zone has: its scenery, marked ground, loot, target ring and names. */
-export class ZoneView {
+export class ZoneView implements MapView {
   private readonly group = new THREE.Group();
   private readonly sky = new ZoneSky();
   private readonly scenery: ZoneScenery;
@@ -59,6 +60,10 @@ export class ZoneView {
 
   pick(x: number, y: number): string | null {
     return this.labels.pick(x, y);
+  }
+
+  clickGround(x: number, z: number) {
+    this.zone.flyTo(x, z);
   }
 
   /** Poses a mob's model. Returns false for ships that the usual code takes care of. */

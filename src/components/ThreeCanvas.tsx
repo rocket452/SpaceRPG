@@ -7,6 +7,8 @@ import { FiringArc } from '../types';
 import { CombatEffects } from '../fx/CombatEffects';
 import { PostFx } from '../fx/PostFx';
 import { createLane, createSector, lightZone } from '../fx/zones';
+import { RaidView } from '../game/hollowSun/view/RaidView';
+import type { MapView } from '../game/mapView';
 import { ZoneView } from '../game/zone/view/ZoneView';
 import { DragoonReticleHUD } from './DragoonReticleHUD';
 import { FpsReadout } from './FpsReadout';
@@ -43,7 +45,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
   const asteroidGroupRef = useRef<THREE.Group | null>(null);
   const asteroidMeshesRef = useRef<Map<string, THREE.Object3D>>(new Map());
   const starfieldRef = useRef<THREE.Points | null>(null);
-  const zoneViewRef = useRef<ZoneView | null>(null);
+  const mapViewRef = useRef<MapView | null>(null);
 
   // Keep refs for props used in animation loop to prevent stale closures
   const engineRef = useRef<SpaceCombatEngine>(engine);
@@ -125,8 +127,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       });
       asteroidMeshesRef.current.clear();
 
-      zoneViewRef.current?.dispose();
-      zoneViewRef.current = null;
+      mapViewRef.current?.dispose();
+      mapViewRef.current = null;
 
       // Clean up Boss Raid telegraph overlay if present
       const existingTelegraph = scene.getObjectByName('boss_raid_telegraph_overlay');
@@ -243,7 +245,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     // 7. Mouse & Touch Orbit & Zoom Controls
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault();
-      if (!container) return;
+      if (!container || mapViewRef.current?.press) return;
 
       // Ignore right-click waypoint if user was dragging to orbit camera
       const distDragged = Math.hypot(
@@ -306,7 +308,13 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     };
 
     const handleMouseDown = (e: MouseEvent) => {
-      if (e.button === 0 || e.button === 2) {
+      const mapView = mapViewRef.current;
+      if (mapView?.press) {
+        const rect = container.getBoundingClientRect();
+        if (e.button === 1) e.preventDefault(); // no scrolling with the middle button
+        if (mapView.press(e.button, e.clientX - rect.left, e.clientY - rect.top)) return;
+      }
+      if (e.button === 0 || e.button === 2 || mapView?.press) {
         if (e.button === 2) {
           e.preventDefault();
         }
@@ -317,17 +325,21 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       }
     };
 
-    /** The mob or captain at a point of the screen, in the hunting zone. */
-    const pickInZone = (e: MouseEvent) => {
+    /** The ship at a point of the screen, on a map with its own view. */
+    const pickOnMap = (e: MouseEvent) => {
       const rect = container.getBoundingClientRect();
-      return zoneViewRef.current?.pick(e.clientX - rect.left, e.clientY - rect.top) ?? null;
+      return mapViewRef.current?.pick(e.clientX - rect.left, e.clientY - rect.top) ?? null;
     };
 
     const handleMouseMove = (e: MouseEvent) => {
-      const zoneView = zoneViewRef.current;
-      if (zoneView && !isDraggingRef.current) {
-        zoneView.hovered = e.target === domElem ? pickInZone(e) : null;
-        domElem.style.cursor = zoneView.hovered ? 'pointer' : 'default';
+      const mapView = mapViewRef.current;
+      if (mapView?.point) {
+        const rect = container.getBoundingClientRect();
+        mapView.point(e.clientX - rect.left, e.clientY - rect.top);
+      }
+      if (mapView && !isDraggingRef.current) {
+        mapView.hovered = e.target === domElem ? pickOnMap(e) : null;
+        domElem.style.cursor = mapView.hovered ? 'pointer' : 'default';
       }
       if (isDraggingRef.current) {
         const deltaX = e.clientX - previousMousePosition.current.x;
@@ -351,8 +363,9 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       }
     };
 
-    const handleMouseUp = () => {
+    const handleMouseUp = (e: MouseEvent) => {
       isDraggingRef.current = false;
+      mapViewRef.current?.release?.(e.button);
     };
 
     const handleWheel = (e: WheelEvent) => {
@@ -423,7 +436,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     };
 
     const handleDoubleClick = () => {
-      if (zoneViewRef.current) return; // there a second click attacks
+      if (mapViewRef.current) return; // there a second click attacks
       cameraOrbitAngleRef.current = { theta: 0, phi: 0.35 };
       isoYawRef.current = Math.PI / 4;
       isoPitchRef.current = Math.atan2(0.85, 1.0);
@@ -444,7 +457,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     // Raycaster for Ship Clicking
     const handleClick = (e: MouseEvent) => {
       if (!container) return;
-      if (e.button !== 0) return;
+      if (e.button !== 0 || mapViewRef.current?.press) return;
       // Ignore click if mouse moved more than 6px (was a camera drag operation)
       const distDragged = Math.hypot(
         e.clientX - mouseDownPosRef.current.x,
@@ -457,15 +470,15 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
       raycaster.setFromCamera(mouse, camera);
 
-      const zone = engineRef.current.huntingZone;
-      if (zone) {
-        const picked = pickInZone(e);
+      const mapView = mapViewRef.current;
+      if (mapView) {
+        const picked = pickOnMap(e);
         if (picked) {
           onSelectShip(picked);
           return;
         }
         const ground = raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
-        if (ground) zone.flyTo(ground.x, ground.z);
+        if (ground) mapView.clickGround?.(ground.x, ground.z);
         return;
       }
 
@@ -522,12 +535,11 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       activeEngine.update(delta);
 
       // Render Scene Updates
-      const { huntingZone } = activeEngine;
-      if (huntingZone && !zoneViewRef.current) {
-        zoneViewRef.current = new ZoneView(scene, container, huntingZone, activeEngine);
-      }
-      const zoneView = zoneViewRef.current;
-      if (starfieldRef.current) starfieldRef.current.visible = !zoneView;
+      const { huntingZone, hollowSun } = activeEngine;
+      if (huntingZone && !mapViewRef.current) mapViewRef.current = new ZoneView(scene, container, huntingZone, activeEngine);
+      if (hollowSun && !mapViewRef.current) mapViewRef.current = new RaidView(scene, container, hollowSun);
+      const mapView = mapViewRef.current;
+      if (starfieldRef.current) starfieldRef.current.visible = !mapView;
 
       updateSceneFromEngine(
         scene,
@@ -537,7 +549,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         selectedTargetIdRef.current,
         Math.min(delta, 0.1)
       );
-      zoneView?.update(Math.min(delta, 0.1), camera);
+      mapView?.update(Math.min(delta, 0.1), camera);
 
       effects.update(delta, activeEngine, shipMeshesRef.current);
       effects.shakeCamera(camera);
@@ -568,8 +580,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       droneRangeRingMeshesRef.current.forEach((ring) => disposeObject3D(ring));
       droneRangeRingMeshesRef.current.clear();
 
-      zoneViewRef.current?.dispose();
-      zoneViewRef.current = null;
+      mapViewRef.current?.dispose();
+      mapViewRef.current = null;
       effects.dispose();
       effectsRef.current = null;
       postFx.dispose();
@@ -590,9 +602,9 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     targetId: string | null,
     delta: number
   ) => {
-    const zoneView = zoneViewRef.current; // draws its own rocks
+    const mapView = mapViewRef.current; // draws its own rocks
     // Sync Asteroid Meshes (Add missing ones, remove destroyed/stale ones)
-    if (asteroidGroupRef.current && combatEngine.asteroids && !zoneView) {
+    if (asteroidGroupRef.current && combatEngine.asteroids && !mapView) {
       const activeAstIds = new Set(combatEngine.asteroids.map((a) => a.id));
 
       // Remove destroyed or stale meshes
@@ -687,7 +699,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
         scene.add(shipGroup);
         shipMeshesRef.current.set(ship.id, shipGroup);
-        if (ship.mob) return; // needs no click area or weapon arcs
+        if (ship.mob || combatEngine.hollowSun) return; // needs no click area or weapon arcs
 
         const shieldRadius = ShipModelBuilder.getShieldRadius(ship.shipClass.modelType);
         const sX = shipGroup.scale.x || 1.0;
@@ -708,7 +720,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         weaponArcMeshesRef.current.set(ship.id, weaponArcVisualizer);
       }
 
-      if (zoneView?.pose(ship, shipGroup)) return;
+      if (mapView?.pose(ship, shipGroup)) return;
 
       // 2. Drone Control Range Ring for Hive Carrier & Carrier Ships
       const isCarrier =
@@ -1065,8 +1077,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
     const zoomLevel = cameraZoomLevelRef.current;
 
-    if (camMode === 'follow' && zoneView) {
-      zoneView.moveCamera(delta, camera, cameraOrbitAngleRef.current, zoomLevel);
+    if (camMode === 'follow' && mapView) {
+      mapView.moveCamera(delta, camera, cameraOrbitAngleRef.current, zoomLevel);
     } else if (camMode === 'follow') {
       const baseDist = isPortrait ? 17 : 30;
       const dist = baseDist * zoomLevel;
@@ -1417,7 +1429,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     asteroidGroupRef.current = asteroidGroup;
     asteroidMeshesRef.current.clear();
 
-    if (!engine.asteroids || engine.asteroids.length === 0) {
+    if (!engine.hollowSun && (!engine.asteroids || engine.asteroids.length === 0)) {
       engine.generateAsteroids(!!engine.siegeController);
     }
 
@@ -1449,7 +1461,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       className="relative w-full h-full cursor-crosshair overflow-hidden rounded-xl border border-slate-800 bg-black shadow-2xl select-none touch-none"
     >
       {/* Dragoon Charging HUD Reticle Widget */}
-      {!engine.huntingZone && (
+      {!engine.huntingZone && !engine.hollowSun && (
         <DragoonReticleHUD ship={engine.player} targetEnemy={targetEnemy} atBottom={!!engine.bossRaidController} />
       )}
 

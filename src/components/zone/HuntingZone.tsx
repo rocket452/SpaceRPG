@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { soundManager } from '../../audio/soundManager';
+import { MISSIONS } from '../../game/shipPresets';
 import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { HuntingZoneController } from '../../game/zone/HuntingZoneController';
 import { forgetProgress, loadProgress, newProgress, saveProgress } from '../../game/zone/zoneProgress';
@@ -204,6 +205,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
           onLaunch={launch}
           onStartOver={startOver}
           onLeave={() => setShowMissions(true)}
+          onRaid={() => onSelectMission(MISSIONS.find((m) => m.isHollowSun)!)}
         />
       )}
       {showMissions && (

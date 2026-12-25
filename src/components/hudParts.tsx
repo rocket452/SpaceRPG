@@ -1,0 +1,35 @@
+import React from 'react';
+
+/** Look of all panels over the battle. */
+export const PANEL = 'rounded-xl bg-[#071621]/80 text-slate-100';
+export const percent = (part: number, whole: number) => `${Math.max(0, Math.min(100, (part / (whole || 1)) * 100))}%`;
+
+export const Bar: React.FC<{ part: number; whole: number; color: string; label?: string; high?: string }> = ({ part, whole, color, label, high = 'h-4' }) => (
+  <div className={`relative ${high} overflow-hidden rounded bg-black/60`}>
+    <div className="h-full" style={{ width: percent(part, whole), background: color }} />
+    {label && <span className="absolute inset-0 flex items-center justify-center text-[11px] font-semibold text-white [text-shadow:0_1px_2px_#000]">{label}</span>}
+  </div>
+);
+
+export const Slot: React.FC<{
+  hotkey: string; name: string; hint: string; wait: number; total: number; active?: boolean; charge?: number;
+  /** Lights up because this is a good moment for it. */
+  now?: boolean;
+  wide?: string;
+  onDown: () => void; onUp?: () => void;
+}> = ({ hotkey, name, hint, wait, total, active, charge = 0, now, wide = 'w-28', onDown, onUp }) => (
+  <button
+    title={hint}
+    onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); onDown(); }}
+    onPointerUp={onUp}
+    onPointerCancel={onUp}
+    className={`relative h-16 ${wide} overflow-hidden rounded-xl border text-center ${now ? 'border-amber-200 bg-[#4a3a12]' : active ? 'border-cyan-300 bg-[#12384a]' : 'border-slate-600 bg-[#0a1d2a]/90 hover:border-slate-400'}`}
+  >
+    {charge > 0 && <span className="absolute inset-x-0 bottom-0 bg-amber-400/70" style={{ height: percent(charge, 1) }} />}
+    {wait > 0 && <span className="absolute inset-x-0 top-0 bg-black/65" style={{ height: percent(wait, total) }} />}
+    <span className="relative flex h-full flex-col items-center justify-center gap-0.5">
+      <span className="text-[13px] font-semibold leading-tight text-white">{name}</span>
+      <span className="text-xs text-slate-300">{wait > 0.05 ? `${wait.toFixed(wait < 3 ? 1 : 0)} s` : hotkey}</span>
+    </span>
+  </button>
+);

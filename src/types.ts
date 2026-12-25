@@ -105,7 +105,12 @@ export type ModelType =
   | 'mob_skiff'
   | 'mob_hauler'
   | 'mob_mender'
-  | 'mob_jelly';
+  | 'mob_jelly'
+  | 'raid_bulwark'
+  | 'raid_vesper'
+  | 'raid_javelin'
+  | 'raid_mote'
+  | 'boss_caldrith';
 
 export type CarrierDesignId =
   | 'transtellar'
@@ -373,4 +378,5 @@ export interface Mission {
   isSiegeMode?: boolean;
   isBossRaidMode?: boolean;
   isHuntingZone?: boolean;
+  isHollowSun?: boolean;
 }

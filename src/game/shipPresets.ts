@@ -333,6 +333,20 @@ export const SHIP_CLASSES: ShipClass[] = [
 
 export const MISSIONS: Mission[] = [
   {
+    id: 'mission_hollow_sun',
+    title: 'Raid: The Hollow Sun',
+    description: 'A new arena and a boss fight in three phases for a crew of five. Fly the Bulwark (tank), Vesper (healer) or Javelin (damage), the computer flies the rest. Caldrith hides behind four faces, and each one powers an attack.',
+    difficulty: 'Admiral',
+    objectives: [
+      'Break a face to stop its attack, then strike the open side',
+      'Turn your four shield sides so that no side takes two big hits',
+      'Hide behind a moon when the light breaks out',
+      'Win a Sunforged part that also works in Haven Reach'
+    ],
+    enemies: [],
+    isHollowSun: true,
+  },
+  {
     id: 'mission_hunting_zone',
     title: 'Open Zone: Haven Reach',
     description: 'A separate open map to hunt at your own pace. Pick a ship, fly out from the outpost and fight common mobs in their camps. You gain levels, gear and contracts, and your progress is kept. The other captains out there are flown by the computer.',

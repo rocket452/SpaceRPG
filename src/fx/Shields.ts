@@ -17,18 +17,18 @@ const vertex = /* glsl */ `
 attribute vec3 bary;
 attribute vec4 c0, c1, c2;     // the three cell centres of this triangle, with a random number each
 attribute vec4 a0;             // centre, radius
-attribute vec4 a1;             // sine and cosine of the heading, unused, seed
+attribute vec4 a1;             // sine and cosine of the heading, 1 for a raid boss, seed
 attribute vec4 a2, a3, a4;     // per side: strength 0-1, struck 0-1, how much of it stands 0-1
 attribute vec4 a5, a6, a7, a8; // hits: direction times force, age plus the side
 varying vec3 vBary, vAt, vNormal2, vWorld;
 flat varying vec4 vC0, vC1, vC2, vLevel, vStruck, vUp, vH0, vH1, vH2, vH3;
-flat varying float vSeed;
+flat varying vec2 vKind;       // 1 for a raid boss, seed
 vec3 turn(vec3 p) { return vec3(p.x * a1.y + p.z * a1.x, p.y, p.z * a1.y - p.x * a1.x); }
 void main() {
   vBary = bary; vC0 = c0; vC1 = c1; vC2 = c2;
   vLevel = a2; vStruck = a3; vUp = a4;
   vH0 = a5; vH1 = a6; vH2 = a7; vH3 = a8;
-  vSeed = a1.w;
+  vKind = a1.zw;
   vAt = position;
   vNormal2 = turn(normalize(position / vec3(1.0, ${FLATTEN}, 1.0)));
   vWorld = a0.xyz + turn(position * vec3(1.0, ${FLATTEN}, 1.0)) * a0.w;
@@ -39,7 +39,7 @@ const fragment = /* glsl */ `
 uniform float uTime;
 varying vec3 vBary, vAt, vNormal2, vWorld;
 flat varying vec4 vC0, vC1, vC2, vLevel, vStruck, vUp, vH0, vH1, vH2, vH3;
-flat varying float vSeed;
+flat varying vec2 vKind;
 ${NOISE}
 float pick(vec4 v, int i) { return i == 0 ? v.x : i == 1 ? v.y : i == 2 ? v.z : v.w; }
 // x: lights whole cells, y: smooth ripples
@@ -82,14 +82,15 @@ void main() {
 
   vec3 c = mix(vec3(0.94, 0.06, 0.05), vec3(0.98, 0.42, 0.03), smoothstep(0.28, 0.32, level));
   c = mix(c, vec3(0.04, 0.5, 0.95), smoothstep(0.58, 0.62, level));
+  if (vKind.x > 0.5) c = side == 0 ? vec3(1.0, 0.44, 0.03) : side == 1 ? vec3(1.0, 0.09, 0.05) : side == 2 ? vec3(0.44, 0.16, 1.0) : vec3(0.03, 0.5, 1.0);
   float full = mix(0.35, 1.0, smoothstep(cell.w - 0.12, cell.w + 0.02, level * 1.35)); // weak sides have dead cells
   float unsteady = level < 0.3 ? 0.55 + 0.45 * step(0.35, hash2(vec2(cell.w * 91.0, floor(uTime * 14.0)))) : 1.0;
-  c *= 1.0 + 0.9 * (1.0 - smoothstep(0.55, 0.62, level));                              // warnings stand out
+  c *= 1.0 + 0.9 * (1.0 - smoothstep(0.55, 0.62, level)) * (1.0 - vKind.x);                              // warnings stand out
 
   vec3 eye = normalize(cameraPosition - vWorld);
   float rim = pow(1.0 - abs(dot(normalize(vNormal2), eye)), 2.6);
   float belt = exp(-at.y * at.y * 9.0);
-  float shimmer = 0.8 + 0.2 * sin(uTime * 1.7 + cell.w * 40.0 + vSeed * 9.0);
+  float shimmer = 0.8 + 0.2 * sin(uTime * 1.7 + cell.w * 40.0 + vKind.y * 9.0);
   float width = fwidth(inside);
   float frame = 1.0 - smoothstep(0.035, 0.035 + width * 1.5, inside);
   float glow = exp(-inside * 9.0);
@@ -100,7 +101,7 @@ void main() {
   float flash = struck * (0.06 + 0.22 * rim + line * 0.32 + frame * 0.6) * (gl_FrontFacing ? 1.0 : 0.5);
   vec3 bright = mix(c, vec3(1.0), 0.35);
   vec3 col = c * (idle * 1.5 + flash * 1.6) + c * e.y * 1.3 + mix(c, bright, 0.5) * e.x * (0.6 + line * 1.9) + bright * fresh * (0.5 + line * 1.6);
-  gl_FragColor = vec4(col * there, 0.0);
+  gl_FragColor = vec4(col * there * (1.0 - 0.45 * vKind.x), 0.0);
 }`;
 
 /** Sphere of triangles whose shader draws one six-sided cell around every corner. */
@@ -243,7 +244,7 @@ export class Shields {
     let i = this.pool.next();
     const put = (...values: number[]) => values.forEach((value) => (d[i++] = value));
     put(ship.position.x, ship.position.y, ship.position.z, ShipModelBuilder.getShieldRadius(ship.shipClass.modelType));
-    put(Math.sin(ship.rotation.y), Math.cos(ship.rotation.y), 0, bubble.seed);
+    put(Math.sin(ship.rotation.y), Math.cos(ship.rotation.y), +(ship.shipClass.modelType === 'boss_caldrith'), bubble.seed);
     put(...bubble.shares);
     put(...bubble.struck);
     put(...bubble.standing);

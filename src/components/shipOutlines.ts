@@ -1,6 +1,7 @@
 import type { ModelType } from '../types';
 
-// Top-down outlines in ship units, nose up. They follow the hulls in game/auroraFleet.ts.
+// Top-down outlines in ship units, nose up. They follow the hulls in game/auroraFleet.ts and
+// game/hollowSun/view/raidModels.ts.
 export interface ShipOutline {
   hull: string;
   wing: string;
@@ -23,6 +24,21 @@ const SHIP_OUTLINES: Partial<Record<ModelType, ShipOutline>> = {
     wing: '1.5,.9 2.2,1.7 1.9,2.9 1,2.5',
     pod: { x: 2.15, r: 0.3, front: 1.2, length: 2.5 },
     star: true,
+  },
+  raid_bulwark: {
+    hull: 'M0 -3.3 L1.15 -2.7 L1.95 -1.1 L1.95 1 L1.1 2.7 L0 3.1 L-1.1 2.7 L-1.95 1 L-1.95 -1.1 L-1.15 -2.7 Z M-2.9 -4.2 Q0 -6 2.9 -4.2 L2.6 -3.7 Q0 -5.3 -2.6 -3.7 Z',
+    wing: '4.1,-2.2 4.7,-1 4.8,0 4.7,1 4.1,2.2 3.8,2 4.3,0 3.8,-2',
+    pod: { x: 3.15, r: 0.46, front: 1.9, length: 3.1 },
+  },
+  raid_vesper: {
+    hull: 'M1.7 -3 A3.6 3.6 0 1 1 -1.7 -3 L-1.4 -2.2 A2.7 2.7 0 1 0 1.4 -2.2 Z M1 0 A1 1 0 1 1 -1 0 A1 1 0 1 1 1 0 Z',
+    wing: '1.4,3.2 2.4,3.8 2.9,5.2 2.1,4.6 1.2,3.7',
+    pod: { x: 0.85, r: 0.3, front: 3.5, length: 1.7 },
+  },
+  raid_javelin: {
+    hull: 'M0 -1.6 L.62 -1.6 L.98 -.2 L1.05 1.9 L.6 3.3 L-.6 3.3 L-1.05 1.9 L-.98 -.2 L-.62 -1.6 Z M.3 -1.5 L.42 -5.6 L.62 -4 L.75 -1.5 Z M-.3 -1.5 L-.42 -5.6 L-.62 -4 L-.75 -1.5 Z',
+    wing: '.9,.2 2.2,-.1 3.3,-1.2 3.9,-2.6 3.8,-1.5 3.2,.4 2.1,1.8 .9,2.7',
+    pod: { x: 1.5, r: 0.3, front: 1.5, length: 2.7 },
   },
 };
 
