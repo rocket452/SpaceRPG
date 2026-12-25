@@ -257,12 +257,12 @@ export interface ZoneShip {
 export const ZONE_SHIPS: ZoneShip[] = [
   {
     classId: 'vanguard_brawler', title: 'Meridian', role: 'Heavy',
-    pitch: 'Side guns fire at everything around you. Fly into a pack and turn your strong side to it.',
+    pitch: 'Its heaviest guns point sideways. Turn your side to the enemy, then fire the whole broadside.',
     hull: 620, shield: 150, ranges: 56,
     weapons: {
-      brawler_fore_shield_stripper: { baseDamage: 26, cooldown: 1.7 },
-      brawler_port_pulse_battery: { baseDamage: 33, cooldown: 1.5 },
-      brawler_starboard_pulse_battery: { baseDamage: 33, cooldown: 1.5 },
+      brawler_fore_shield_stripper: { baseDamage: 77, cooldown: 4.5 },
+      brawler_port_pulse_battery: { baseDamage: 111, cooldown: 4.5 },
+      brawler_starboard_pulse_battery: { baseDamage: 111, cooldown: 4.5 },
     },
     skill: { name: 'Rebalance', hint: 'Spreads your shields evenly over all four sides' },
     special: { ability: 'inertial_mine', name: 'Gravity Mine', hint: 'Drops a mine that blows up the whole pack', cooldown: 14 },
@@ -272,7 +272,7 @@ export const ZONE_SHIPS: ZoneShip[] = [
     pitch: 'Fast and fragile. Charge a plasma shot, line up the nose and let go. It bursts on impact.',
     hull: 380, shield: 95, ranges: 58,
     weapons: {
-      dragoon_omnidirectional_turret: { baseDamage: 14, cooldown: 1.15 },
+      dragoon_omnidirectional_turret: { baseDamage: 44, cooldown: 3 },
       dragoon_charged_bow_plasma: { baseDamage: 100, cooldown: 6 },
     },
     skill: { name: 'Plasma Shot', hint: 'Hold to charge, release to fire along the nose' },
@@ -285,7 +285,7 @@ export const ZONE_SHIPS: ZoneShip[] = [
     weapons: {
       support_shield_transfer_beam: { baseDamage: 44, cooldown: 5 },
       support_hull_repair_beam: { baseDamage: 52, cooldown: 5 },
-      support_defensive_phaser: { baseDamage: 28, cooldown: 1.6, thickness: 1.3 },
+      support_defensive_phaser: { baseDamage: 71, cooldown: 3.5, thickness: 1.8 },
     },
     skill: { name: 'Mend', hint: 'Repairs hull and shields, yours or a selected captain’s' },
     special: { ability: 'aegis_restoration_pulse', name: 'Aegis Wave', hint: 'Heals you and every captain in reach', cooldown: 18 },

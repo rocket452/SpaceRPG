@@ -70,7 +70,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
     };
   }, [hunt]);
 
-  const { attack, skillDown, skillUp, special } = useZoneControls(hunt, busy, {
+  const { fire, skillDown, skillUp, special } = useZoneControls(hunt, busy, {
     keys: { KeyM: () => setShowMap((on) => !on), Escape: () => setShowMap(false) },
     buttons: { [PAD.up]: () => setShowMap((on) => !on), [PAD.start]: () => setChoosing(true) },
   });
@@ -95,7 +95,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
               onToggleMap={() => setShowMap(!showMap)}
               onToggleMute={() => setIsMuted(soundManager.toggleMute())}
               onShips={() => setChoosing(true)}
-              onAttack={attack}
+              onFire={fire}
               onSkillDown={skillDown}
               onSkillUp={skillUp}
               onSpecial={special}

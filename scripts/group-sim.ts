@@ -18,6 +18,7 @@ import { MobKind, ZONE_SHIPS } from '../src/game/zone/zoneData';
 import { newProgress } from '../src/game/zone/zoneProgress';
 import { buildMob, setMobLevel } from '../src/game/zone/zoneShips';
 import type { ShipEntity } from '../src/types';
+import { trigger } from './trigger';
 
 (globalThis as any).window ??= {}; // the sound manager looks for an audio context
 
@@ -63,7 +64,10 @@ function open(kind: Kind, classId: string, level: number, others: number) {
     deal(...args);
   };
 
+  const finger = { careless: trigger(0.6), mover: trigger(0.6), smart: trigger(0.35) };
+
   const fight = (style: Style): Fight => {
+    finger[style].reset();
     pack.forEach((foe) => {
       setMobLevel(foe);
       foe.isDestroyed = false;
@@ -105,7 +109,7 @@ function open(kind: Kind, classId: string, level: number, others: number) {
         steerTo(ship, near.position, { stop: false });
         if (gap(near.position, ship.position) < setup.ranges - 6) {
           ship.targetId = near.id;
-          zone.attack(engine);
+          finger[style].press(zone, engine, STEP);
         }
         continue;
       }
@@ -115,10 +119,10 @@ function open(kind: Kind, classId: string, level: number, others: number) {
         const spent = alive.filter((m) => m.mob!.vent > 0.6 && gap(m.position, ship.position) < setup.ranges).sort((a, b) => a.hull - b.hull)[0];
         target = spent ?? alive.find((m) => m.mob!.def.pack?.leads) ?? near;
       }
-      if (ship.targetId !== target.id || !me.attacking) {
-        ship.targetId = target.id;
-        zone.attack(engine);
-      }
+      ship.targetId = target.id;
+      // A good pilot saves the shot if somebody is about to be open
+      const soon = alive.some((m) => m.mob!.run || (m.mob!.cast && m.mob!.cast.left < 1.2));
+      finger[style].press(zone, engine, STEP, style === 'smart' && soon ? (gun) => !gun.open : undefined);
       const far = gap(target.position, ship.position);
       const to = bearing(ship.position, target.position);
       if (wisp) {
@@ -190,7 +194,7 @@ function open(kind: Kind, classId: string, level: number, others: number) {
   const rest = (seconds: number) => {
     ship.targetSpeed = 0;
     ship.targetAngularVelocity = 0;
-    zone.stopAttack();
+    zone.clearTarget();
     pack.forEach((m) => Object.assign(m.mob!, { mode: 'dead', timer: 1e9 }));
     for (let t = 0; t < seconds; t += STEP) engine.update(STEP);
     engine.effectEvents.length = 0;

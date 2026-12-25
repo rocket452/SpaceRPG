@@ -944,6 +944,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
           const rest = shown + (wanted - shown) * Math.min(1, delta * 4);
           weaponArcVisualizer.userData.shown = rest;
 
+          const guns = zone?.guns();
+
           const currentTarget = allShips.find(
             (s) => s.id === selectedTargetIdRef.current && !s.isDestroyed
           );
@@ -1014,7 +1016,12 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
               const baseColor = child.userData.baseColor ?? 0x38bdf8;
 
               const isLane = !!child.userData.isTorpedoLine;
-              if (isInArcAndRange && isWeaponReady) {
+              const gun = guns?.find((g) => g.weapon.firingArc === arcType);
+              if (gun) {
+                // Here the pilot fires: a lit arc means that a shot would hit, amber that it does extra damage
+                const [fill, line] = !gun.ready ? [0.05 * rest, (child.userData.rim ? 0.45 : 0.2) * rest] : [arcType === 'broadside_360' ? 0.03 : 0.28, child.userData.rim ? 1.4 : 0.8];
+                lightZone(child, gun.ready && gun.open ? 0xffb52e : baseColor, fill, line, false);
+              } else if (isInArcAndRange && isWeaponReady) {
                 // Target in arc, in range and weapon ready: bright, with light running outwards
                 if (combatEngine.duel) lightZone(child, baseColor, 0.12, child.userData.rim ? 0.9 : 0.34, false);
                 else lightZone(child, baseColor, isLane ? 0.5 : 0.2, 0.85, true);

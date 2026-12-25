@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { SIDE_KEYS } from '../../game/shieldRecharge';
 import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
-import type { HuntingZoneController } from '../../game/zone/HuntingZoneController';
+import { EARLY, type HuntingZoneController } from '../../game/zone/HuntingZoneController';
 import { PAD, useGamepad } from '../useGamepad';
 import { useHelm } from '../useHelm';
 
@@ -17,8 +17,8 @@ interface Extras {
   buttons?: Record<number, () => void>;
 }
 
-/** An ability pressed this many seconds too early is used as soon as it is ready. */
-const EARLY = 0.45;
+/** Every gun has its own key, from left to right. */
+const GUN_KEYS: Record<string, number> = { Digit1: 0, Digit2: 1, Digit3: 2 };
 const isWisp = (zone: HuntingZoneController) => zone.player.setup.classId === 'vector_dragoon';
 
 /** Keyboard and gamepad for every map with the rules of Haven Reach. Returns what the buttons on the screen do. */
@@ -30,11 +30,9 @@ export function useZoneControls(hunt: Hunt | null, busy: boolean, extras: Extras
   more.current = extras;
   useHelm(hunt?.engine ?? null, !busy);
 
-  const attack = useCallback(() => {
-    if (!hunt) return;
-    const { zone, engine } = hunt;
-    if (zone.player.attacking && zone.mobById(zone.player.ship.targetId)) zone.stopAttack();
-    else zone.attack(engine);
+  /** One gun, or every gun that points at an enemy. */
+  const fire = useCallback((gun?: number) => {
+    if (hunt) hunt.zone.fire(hunt.engine, gun);
   }, [hunt]);
   const skillDown = useCallback(() => {
     if (!hunt) return;
@@ -84,7 +82,7 @@ export function useZoneControls(hunt: Hunt | null, busy: boolean, extras: Extras
     onSticks: () => {},
     onPress: (button) => {
       const { zone, engine } = hunt!;
-      if (button === PAD.a || button === PAD.rt) attack();
+      if (button === PAD.a || button === PAD.rt) fire();
       else if (button === PAD.x) skillDown();
       else if (button === PAD.y) special();
       else if (button === PAD.lb || button === PAD.rb) {
@@ -103,29 +101,29 @@ export function useZoneControls(hunt: Hunt | null, busy: boolean, extras: Extras
     const press = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const first = !keys.current.has(e.code);
-      const known = e.code in SIDE_KEYS || ['Space', 'Tab', 'KeyH', 'KeyE', 'KeyQ', 'Escape', 'Digit1', 'Digit2', 'Digit3'].includes(e.code) || e.code in more.current.keys;
+      const known = e.code in SIDE_KEYS || e.code in GUN_KEYS || ['Space', 'Tab', 'KeyH', 'KeyE', 'KeyQ', 'Escape'].includes(e.code) || e.code in more.current.keys;
       if (!known) return;
       e.preventDefault();
       keys.current.add(e.code);
       if (!first) return;
       if (e.code in SIDE_KEYS) engine.rechargeSide(SIDE_KEYS[e.code]);
+      if (e.code in GUN_KEYS) fire(GUN_KEYS[e.code]);
       switch (e.code) {
-        case 'Space': case 'Digit1': attack(); break;
-        case 'KeyE': case 'Digit2': skillDown(); break;
-        case 'KeyQ': case 'Digit3': special(); break;
+        case 'Space': fire(); break;
+        case 'KeyE': skillDown(); break;
+        case 'KeyQ': special(); break;
         case 'Tab': case 'KeyH':
           zone.cycle(engine);
           break;
         case 'Escape':
-          zone.stopAttack();
-          zone.player.ship.targetId = null;
+          zone.clearTarget();
           break;
       }
       more.current.keys[e.code]?.();
     };
     const release = (e: KeyboardEvent) => {
       keys.current.delete(e.code);
-      if (e.code === 'KeyE' || e.code === 'Digit2') skillUp();
+      if (e.code === 'KeyE') skillUp();
     };
     const blur = () => {
       keys.current.clear();
@@ -139,7 +137,7 @@ export function useZoneControls(hunt: Hunt | null, busy: boolean, extras: Extras
       window.removeEventListener('keyup', release);
       window.removeEventListener('blur', blur);
     };
-  }, [hunt, busy, attack, skillDown, skillUp, special]);
+  }, [hunt, busy, fire, skillDown, skillUp, special]);
 
-  return { attack, skillDown, skillUp, special };
+  return { fire, skillDown, skillUp, special };
 }

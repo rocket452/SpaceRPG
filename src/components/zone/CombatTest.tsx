@@ -105,7 +105,7 @@ export const CombatTest: React.FC<CombatTestProps> = ({ mission, onSelectMission
         <ZoneHud
           zone={zone} engine={engine} isMuted={isMuted} test={panel}
           onToggleMute={() => setIsMuted(soundManager.toggleMute())}
-          onAttack={controls.attack} onSkillDown={controls.skillDown} onSkillUp={controls.skillUp} onSpecial={controls.special}
+          onFire={controls.fire} onSkillDown={controls.skillDown} onSkillUp={controls.skillUp} onSpecial={controls.special}
         />
       )}
       {result && !showMissions && (

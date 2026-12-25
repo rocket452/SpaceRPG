@@ -1,8 +1,8 @@
 /** Rules of the open hunting map: camps of common mobs, levels, loot, contracts and the captains who share it. */
 import { soundManager } from '../../audio/soundManager';
-import type { Asteroid, ShieldArcKey, ShipEntity } from '../../types';
+import type { Asteroid, ShieldArcKey, ShipEntity, Weapon } from '../../types';
 import { around, steerTo } from '../helm';
-import { whyNoGun } from '../shipGuns';
+import { isHeal, whyNoGun } from '../shipGuns';
 import { AsteroidObject } from '../Asteroid';
 import { DirectionalShieldSystem } from '../DirectionalShieldSystem';
 import { ShipCollisionHandler } from '../ShipCollisionHandler';
@@ -20,6 +20,21 @@ import { buildMob, classOf, buildPilotShip, damageAt, defenceAt, MobState, setMo
 
 type Spot = { x: number; z: number };
 
+/** A key that is pressed this many seconds too early still counts. */
+export const EARLY = 0.45;
+
+export interface AimedGun {
+  weapon: Weapon;
+  /** Its place in the ship's list of weapons. */
+  index: number;
+  /** Whom it would hit from here. */
+  mark?: ShipEntity;
+  /** Cooled down and pointing at somebody. */
+  ready: boolean;
+  /** The hit would do extra damage. */
+  open: boolean;
+}
+
 /** A ship flown by the player or by the computer on the same side. */
 export interface Pilot {
   ship: ShipEntity;
@@ -28,7 +43,7 @@ export interface Pilot {
   /** Damage multiplier from level and gear. */
   damage: number;
   speed: number;
-  /** Fires on its own at its target. */
+  /** Means to fight its target. The guns of captains then fire by themselves, those of the player never do. */
   attacking: boolean;
   lastHit: number;
   calm: boolean;
@@ -185,17 +200,80 @@ export class HuntingZoneController {
 
   // ---------------------------------------------------------------- What the player can do
 
-  /** Opens fire on the target, or on the nearest mob if there is none. Flying and turning stay with the player. */
-  attack(engine: SpaceCombatEngine) {
-    const { ship } = this.me;
-    if (ship.isDestroyed) return;
-    this.refreshTargets();
-    if (!this.mobById(ship.targetId)) ship.targetId = engine.getSortedTargets(ship)[0]?.id ?? null;
-    this.me.attacking = !!this.mobById(ship.targetId);
+  /** The guns of the player from left to right, as the keys 1, 2 and 3 fire them, and whom each would hit from here. */
+  guns(): AimedGun[] {
+    const { ship, safe } = this.me;
+    const foes = this.foesOf(ship);
+    return ship.weapons
+      .map((weapon, index) => ({ weapon, index }))
+      .filter(({ weapon }) => !weapon.isTorpedo && !isHeal(weapon))
+      .sort((a, b) => (b.weapon.localFacingAngle ?? 0) - (a.weapon.localFacingAngle ?? 0))
+      .map(({ weapon, index }) => {
+        const mark = safe || ship.isDestroyed ? undefined : this.markFor(this.me, weapon, foes, true);
+        const ready = weapon.currentCooldown <= 0;
+        return { weapon, index, mark, ready: ready && !!mark, open: !!mark && this.isOpen(mark) };
+      });
   }
 
-  stopAttack() {
+  /** A hit from here does extra damage: burnt-out engines, or the open back of a siege ship. */
+  private isOpen(ship: ShipEntity): boolean {
+    const { def, vent } = ship.mob!;
+    if (!def.weak) return false;
+    return def.siege ? SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, this.me.ship.position) === 'back' : vent > 0;
+  }
+
+  /**
+   * One press of a fire key: the gun with this number, or every gun that points at an enemy. Nothing fires without a press.
+   * Without a target the press only picks one, so that nobody starts a fight by accident after the last kill.
+   */
+  fire(engine: SpaceCombatEngine, which?: number) {
+    const { ship, safe } = this.me;
+    if (ship.isDestroyed) return;
+    if (safe) return this.say(ship.position, 'Weapons are off at the outpost', 'note');
+    const guns = this.guns();
+    const chosen = which === undefined ? guns : guns.slice(which, which + 1);
+    if (!chosen.length) return;
+    if (!this.mobById(ship.targetId) && !guns.some((g) => g.mark)) {
+      this.refreshTargets();
+      ship.targetId = engine.getSortedTargets(ship)[0]?.id ?? null;
+      return;
+    }
+    this.me.attacking = !!this.mobById(ship.targetId);
+    const fired = chosen.filter((gun) => gun.ready && this.discharge(engine, gun)).length > 0;
+    chosen.forEach((gun) => {
+      // A press a moment too early counts for a gun that cools down, and before anything points at an enemy
+      if (gun.weapon.currentCooldown < EARLY && (gun.mark ? !gun.ready : !fired)) this.early.set(gun.index, this.time + Math.max(0, gun.weapon.currentCooldown) + EARLY);
+    });
+    if (fired || chosen.some((g) => g.mark)) return;
+    this.aimless = 1; // says at once what is wrong
+    if (guns.some((g) => g.mark)) this.say(ship.position, 'Not in its arc', 'note');
+  }
+
+  /** Guns whose key was pressed a moment too early, and until when that counts. */
+  private readonly early = new Map<number, number>();
+  private shots = 0;
+
+  private discharge(engine: SpaceCombatEngine, { index, mark }: AimedGun): boolean {
+    this.early.delete(index);
+    if (!mark || !engine.fireWeapon(this.me.ship, index, mark)) return false;
+    this.shots++;
+    return true;
+  }
+
+  private fireEarly(engine: SpaceCombatEngine) {
+    if (!this.early.size) return;
+    this.guns().forEach((gun) => this.early.has(gun.index) && gun.ready && this.discharge(engine, gun));
+    this.early.forEach((until, index) => this.time > until && this.early.delete(index));
+  }
+
+  private holdFire() {
     this.me.attacking = false;
+  }
+
+  /** Escape: no target. */
+  clearTarget() {
+    this.holdFire();
+    this.me.ship.targetId = null;
   }
 
   /** The Wisp's skill: hold to charge. */
@@ -211,17 +289,16 @@ export class HuntingZoneController {
     const spent = this.mobs.filter((m) => !m.isDestroyed && open(m) && m.mob!.prey === ship.id && gap(m.position, ship.position) < 70).sort((a, b) => a.hull - b.hull)[0];
     if (spent && !open(this.mobById(ship.targetId))) ship.targetId = spent.id;
     else engine.cycleTarget(ship);
-    // The guns go on firing within a fight, but never at somebody new
     const next = this.mobById(ship.targetId)?.mob;
-    if (next?.mode !== 'fight' || next.prey !== ship.id) this.stopAttack();
+    if (next?.mode !== 'fight' || next.prey !== ship.id) this.holdFire();
   }
 
-  /** A click on a ship: picks it, and a second click attacks it. */
+  /** A click on a ship: picks it, and every further click fires at it. */
   select(engine: SpaceCombatEngine, id: string) {
     const again = this.me.ship.targetId === id;
     this.me.ship.targetId = id;
-    if (again && this.mobById(id)) this.attack(engine);
-    else if (!again) this.stopAttack();
+    if (again && this.mobById(id)) this.fire(engine);
+    else if (!again) this.holdFire();
   }
 
   /** Leads a course around rocks. */
@@ -269,17 +346,23 @@ export class HuntingZoneController {
     if (pilot === this.me) soundManager.playPowerPreset();
   }
 
-  /** Why no gun reaches the target, for the display. */
+  /** Why no gun reaches the target, or which key fires, for the display. */
   aim: string | null = null;
   private aimless = 0;
+  private idle = 0;
 
   private checkAim(dt: number) {
     const { ship, attacking, safe } = this.me;
-    const target = attacking ? this.mobById(ship.targetId) : undefined;
-    if (target?.mob!.mode === 'return') this.stopAttack(); // it gave up and cannot be hurt on its way home
-    const wrong = target && (safe ? 'Weapons are off here, leave the ring first' : whyNoGun(ship, target));
+    const chosen = this.mobById(ship.targetId);
+    const fighting = chosen?.mob!.mode === 'fight' && chosen.mob!.prey === ship.id;
+    const target = attacking || fighting ? chosen : undefined;
+    if (target?.mob!.mode === 'return') this.holdFire(); // it gave up and cannot be hurt on its way home
+    const guns = this.guns();
+    const wrong = target && !guns.some((g) => g.mark) && (safe ? 'Weapons are off here, leave the ring first' : whyNoGun(ship, target));
     this.aimless = wrong ? this.aimless + dt : 0;
-    this.aim = wrong && this.aimless > 0.4 ? wrong : null;
+    // The first shots need a word, because nothing fires by itself
+    this.idle = this.shots < 3 && guns.some((g) => g.ready) ? this.idle + dt : 0;
+    this.aim = wrong && this.aimless > 0.4 ? wrong : this.idle > 1.2 ? 'In your sights, press Space to fire' : null;
   }
 
   /** The skill on E for ships that do not charge plasma. */
@@ -727,7 +810,8 @@ export class HuntingZoneController {
     if (pilot.captain) this.flyCaptain(dt, engine, pilot);
     if (!pilot.captain || ship.waypoint) this.runJump(dt, engine, pilot);
     else if (hunted && !this.mobById(ship.targetId) && !this.byId.has(ship.targetId ?? '')) this.nextTarget(pilot);
-    this.fireAtWill(engine, pilot);
+    if (pilot.captain) this.fireAtWill(engine, pilot);
+    else this.fireEarly(engine);
   }
 
   private revive(pilot: Pilot) {
@@ -745,19 +829,30 @@ export class HuntingZoneController {
     if (pilot.captain) Object.assign(pilot.captain, { camp: null, rest: 6, retreat: false });
   }
 
-  /** Fires every ready gun at the target, or at another mob in the fight that the gun can reach. */
-  private fireAtWill(engine: SpaceCombatEngine, pilot: Pilot) {
+  /** Everybody who fights this ship. */
+  private foesOf(ship: ShipEntity): ShipEntity[] {
+    return this.mobs.filter((m) => !m.isDestroyed && m.mob!.mode === 'fight' && m.mob!.prey === ship.id && gap(m.position, ship.position) < 90);
+  }
+
+  /** Whom a gun would hit from here: the target, or somebody else in the fight. */
+  private markFor(pilot: Pilot, weapon: Weapon, foes: ShipEntity[], willing: boolean): ShipEntity | undefined {
     const { ship } = pilot;
     const target = this.mobById(ship.targetId);
-    const foes = this.mobs.filter((m) => m.mob!.mode === 'fight' && m.mob!.prey === ship.id && gap(m.position, ship.position) < 90);
+    const reach = (m: ShipEntity) => gap(m.position, ship.position) <= weapon.range - 1
+      && SpaceCombatEngine.isInFiringArc(ship.position, ship.rotation.y, m.position, weapon.firingArc, weapon);
+    if (target && target.mob!.mode !== 'return' && (willing || foes.includes(target)) && reach(target)) return target;
+    // Whoever has burnt-out engines first, then whoever is closest to gone
+    return foes.filter(reach).sort((a, b) => +(b.mob!.vent > 0) - +(a.mob!.vent > 0) || a.hull - b.hull)[0];
+  }
+
+  /** The guns of a captain fire by themselves. */
+  private fireAtWill(engine: SpaceCombatEngine, pilot: Pilot) {
+    const { ship } = pilot;
+    const foes = this.foesOf(ship);
     if (pilot.safe || (!pilot.attacking && !foes.length)) return;
     ship.weapons.forEach((weapon, i) => {
-      if (weapon.currentCooldown > 0 || weapon.isTorpedo || weapon.isHealHull || weapon.isHealShield) return;
-      const reach = (m: ShipEntity) => gap(m.position, ship.position) <= weapon.range - 1
-        && SpaceCombatEngine.isInFiringArc(ship.position, ship.rotation.y, m.position, weapon.firingArc, weapon);
-      const first = target && (pilot.attacking || foes.includes(target)) && reach(target) ? target : undefined;
-      // Whoever has burnt-out engines first, then whoever is closest to gone
-      const mark = first ?? foes.filter(reach).sort((a, b) => +(b.mob!.vent > 0) - +(a.mob!.vent > 0) || a.hull - b.hull)[0];
+      if (weapon.currentCooldown > 0 || weapon.isTorpedo || isHeal(weapon)) return;
+      const mark = this.markFor(pilot, weapon, foes, pilot.attacking);
       if (mark) engine.fireWeapon(ship, i, mark);
     });
   }

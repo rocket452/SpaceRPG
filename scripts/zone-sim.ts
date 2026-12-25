@@ -11,6 +11,7 @@ import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { CAMPS, ZONE_SHIPS, zoneShipFor } from '../src/game/zone/zoneData';
 import { newProgress } from '../src/game/zone/zoneProgress';
 import { ShipEntity } from '../src/types';
+import { trigger } from './trigger';
 
 (globalThis as any).window ??= {}; // the sound manager looks for an audio context
 
@@ -48,6 +49,7 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
     if (charge.isCharging && charge.chargeTime > wait && off < 0.3) engine.releasePlasmaCharge(ship, target);
   };
 
+  const finger = trigger(style === 'lazy' ? 0.6 : 0.4);
   for (let time = 0; time < minutes * 60; time += STEP) {
     engine.update(STEP);
     engine.effectEvents.length = 0;
@@ -98,7 +100,7 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
       }
       if (gap(target.position, ship.position) < setup.ranges - 6) {
         ship.targetId = target.id;
-        zone.attack(engine);
+        finger.press(zone, engine, STEP);
       }
     }
     if (style === 'lazy') {
@@ -108,7 +110,7 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
         dropCourse(ship);
         steer(ship, target.position.x, target.position.z, 0);
         ship.targetId = target.id;
-        if (!me.attacking) zone.attack(engine);
+        finger.press(zone, engine, STEP);
       }
       if (classId === 'vector_dragoon' && hunters.length) shootPlasma(target, 0.6);
       continue;
@@ -129,7 +131,7 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
       steer(ship, ship.position.x + Math.sin(turn) * 20, ship.position.z + Math.cos(turn) * 20, top * 0.6);
     }
     if (hunters.length || distance < 48) {
-      if (!me.attacking) zone.attack(engine);
+      finger.press(zone, engine, STEP);
       if (classId === 'vector_dragoon') shootPlasma(target, 1.3);
       if (classId !== 'vector_dragoon' && share < 0.75 && zone.skillWait() === 0) zone.useSkill(engine);
       if (classId === 'vanguard_brawler' && hunters.filter((h) => gap(h.position, ship.position) < 26).length >= 2) zone.useSpecial(engine);

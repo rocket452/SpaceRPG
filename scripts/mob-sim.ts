@@ -13,6 +13,7 @@ import { ZONE_SHIPS, zoneShipFor } from '../src/game/zone/zoneData';
 import { newProgress } from '../src/game/zone/zoneProgress';
 import { setMobLevel } from '../src/game/zone/zoneShips';
 import type { ShipEntity } from '../src/types';
+import { trigger } from './trigger';
 
 (globalThis as any).window ??= {}; // the sound manager looks for an audio context
 
@@ -45,7 +46,10 @@ function open(classId: string, level: number, loaded: boolean) {
 
   const share = (ship: ShipEntity) => (ship.hull + Object.values(ship.shields).reduce((s, a) => s + a.current, 0)) / (ship.maxHull + 4 * ship.shields.front.max);
 
+  const finger = trigger(0.45);
+
   const fight = (style: Style): Fight => {
+    finger.reset();
     const me = zone.player;
     const { ship, setup } = me;
     do setMobLevel(foe); while (foe.mob!.loaded !== loaded);
@@ -78,7 +82,8 @@ function open(classId: string, level: number, loaded: boolean) {
       }
       const far = gap(ship.position, foe.position);
       if (!begun && mob.mode === 'fight') begun = time;
-      if (far < reach && !me.attacking) zone.attack(engine);
+      // Who goes for the back does not waste shots on the thick shield in front
+      if (far < reach) finger.press(zone, engine, STEP, style === 'flanker' ? () => Math.abs(wrap(bearing(foe.position, ship.position) - foe.rotation.y)) < 0.79 : undefined);
       const angle = wrap(bearing(foe.position, ship.position) - foe.rotation.y); // where the ship is, seen from the enemy's bow
       if (Math.abs(angle) > 2.36) result.behind += STEP;
       const { cast } = mob;
@@ -141,7 +146,7 @@ function open(classId: string, level: number, loaded: boolean) {
 
   const rest = (seconds: number) => {
     zone.player.ship.targetSpeed = 0;
-    zone.stopAttack();
+    zone.clearTarget();
     foe.mob!.mode = 'dead';
     foe.mob!.timer = 1e9;
     for (let t = 0; t < seconds; t += STEP) engine.update(STEP);

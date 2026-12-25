@@ -17,14 +17,16 @@ export const Slot: React.FC<{
   /** Lights up because this is a good moment for it. */
   now?: boolean;
   wide?: string;
+  /** It would do nothing at the moment. */
+  dim?: boolean;
   onDown: () => void; onUp?: () => void;
-}> = ({ hotkey, name, hint, wait, total, active, charge = 0, now, wide = 'w-28', onDown, onUp }) => (
+}> = ({ hotkey, name, hint, wait, total, active, charge = 0, now, dim, wide = 'w-28', onDown, onUp }) => (
   <button
     title={hint}
     onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); onDown(); }}
     onPointerUp={onUp}
     onPointerCancel={onUp}
-    className={`relative h-16 ${wide} overflow-hidden rounded-xl border text-center ${now ? 'border-amber-200 bg-[#4a3a12]' : active ? 'border-cyan-300 bg-[#12384a]' : 'border-slate-600 bg-[#0a1d2a]/90 hover:border-slate-400'}`}
+    className={`relative h-16 ${wide} ${dim ? 'opacity-60' : ''} overflow-hidden rounded-xl border text-center ${now ? 'border-amber-200 bg-[#4a3a12]' : active ? 'border-cyan-300 bg-[#12384a]' : 'border-slate-600 bg-[#0a1d2a]/90 hover:border-slate-400'}`}
   >
     {charge > 0 && <span className="absolute inset-x-0 bottom-0 bg-amber-400/70" style={{ height: percent(charge, 1) }} />}
     {wait > 0 && <span className="absolute inset-x-0 top-0 bg-black/65" style={{ height: percent(wait, total) }} />}
@@ -49,3 +51,18 @@ export const Guns: React.FC<{ list: Gun[] }> = ({ list }) => (
     ))}
   </div>
 );
+
+/** A gun that the player fires: green when it points at an enemy, amber when the hit does extra damage. */
+export const GunKey: React.FC<{ name: string; hotkey: string; wait: number; total: number; aimed: boolean; open: boolean; onFire: () => void }> = ({ name, hotkey, wait, total, aimed, open, onFire }) => {
+  const ready = wait <= 0;
+  const look = !aimed ? 'border-slate-600 bg-[#071621]/85 opacity-60' : !ready ? 'border-slate-500 bg-[#071621]/85' : open ? 'border-amber-200 bg-[#8a5f10]' : 'border-emerald-300 bg-[#1f6b58]';
+  return (
+    <button onPointerDown={onFire} title={`${name}: every ${Number(total.toFixed(1))} s. ${aimed ? '' : 'No enemy in its arc'}`} className={`relative h-9 w-28 overflow-hidden rounded-lg border ${look}`}>
+      {!ready && <span className="absolute inset-y-0 left-0 bg-[#1d4a5f]" style={{ width: percent(total - wait, total) }} />}
+      <span className="relative flex h-full items-center justify-between px-2.5 text-white">
+        <span className="text-[13px] font-semibold">{name}</span>
+        <span className="text-xs tabular-nums text-slate-200">{ready ? hotkey : wait.toFixed(1)}</span>
+      </span>
+    </button>
+  );
+};

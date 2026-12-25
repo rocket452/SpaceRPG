@@ -151,7 +151,10 @@ export class ZoneView implements MapView {
       this.ring.position.set(target.position.x, -0.4, target.position.z);
       this.ring.scale.setScalar(size * (1 + 0.04 * Math.sin(zone.time * 5)));
       const color = target.mob ? threatColor(target.mob.level, zone.progress.level) : '#7fd4ff';
-      lightZone(this.ring, new THREE.Color(color).getHex(), 0.35, 1, false);
+      // Bright once a shot would hit it, amber when it would do extra damage
+      const aimed = zone.guns().filter((g) => g.ready && g.mark === target);
+      const open = aimed.some((g) => g.open);
+      lightZone(this.ring, open ? 0xffb52e : new THREE.Color(color).getHex(), aimed.length ? 0.55 : 0.1, aimed.length ? 1.2 : 0.5, false);
     }
     this.labels.update(dt, camera, zone, this.hovered);
   }
