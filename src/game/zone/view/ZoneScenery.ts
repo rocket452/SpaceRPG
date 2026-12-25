@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Asteroid } from '../../../types';
 import { createSector, lightZone } from '../../../fx/zones';
 import { AREAS, AreaId, CAMPS, ZONE_TUNING } from '../zoneData';
+import { TRIAL } from '../trial';
 import { buildFoundry, buildOutpost, buildWreck, crystalGeometry, rockGeometry } from './mobModels';
 
 interface Placed {
@@ -36,7 +37,8 @@ export class ZoneScenery {
   private readonly ring: THREE.Mesh;
   private readonly outpost: THREE.Group;
 
-  constructor(solid: Asteroid[]) {
+  /** `arena` leaves out what belongs to Haven Reach, and draws the border and distances of the combat test. */
+  constructor(solid: Asteroid[], private readonly arena = false) {
     let seed = 1234;
     const random = () => ((seed = (seed * 48271) % 2147483647) - 1) / 2147483646;
     const pick = <T,>(list: T[]) => list[Math.floor(random() * list.length)];
@@ -57,11 +59,18 @@ export class ZoneScenery {
     };
 
     this.outpost = buildOutpost();
-    this.group.add(this.outpost);
-    this.ring = createSector(ZONE_TUNING.safeRadius - 1.5, ZONE_TUNING.safeRadius, 0, Math.PI * 2, 0x5fe3ff);
+    if (!arena) this.group.add(this.outpost);
+    const border = arena ? TRIAL.edge : ZONE_TUNING.safeRadius;
+    this.ring = createSector(border - 1.5, border, 0, Math.PI * 2, 0x5fe3ff);
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.position.y = -0.6;
     this.group.add(this.ring);
+    if (arena) {
+      const grid = new THREE.PolarGridHelper(TRIAL.edge, 12, Math.round(TRIAL.edge / 25), 96, 0x4fa3b8, 0x4fa3b8);
+      grid.position.y = -1.2;
+      Object.assign(grid.material as THREE.Material, { transparent: true, opacity: 0.16, depthWrite: false });
+      this.group.add(grid);
+    }
 
     // Rocks in the flight plane are solid, the others are only there for depth
     const rocks: Placed[] = solid.map((a) => ({ ...a.position, size: a.radius * 1.12, area: areaAt(a.position.x, a.position.z) }));
@@ -108,6 +117,8 @@ export class ZoneScenery {
     const shine = new THREE.MeshBasicMaterial({ vertexColors: true });
     this.group.add(copies(crystalGeometry(), shine, crystals, (p) => pick(CRYSTAL[p.area!]!), random, 0.25));
 
+    if (arena) return;
+
     // Landmarks
     const stand = (model: THREE.Group, x: number, y: number, z: number, turn: number, tilt: number, size: number) => {
       model.position.set(x, y, z);
@@ -145,7 +156,7 @@ export class ZoneScenery {
 
   update(time: number, inside: boolean) {
     this.outpost.rotation.y = time * 0.02;
-    lightZone(this.ring, 0x5fe3ff, 0.1, inside ? 0.7 : 0.4, false);
+    lightZone(this.ring, 0x5fe3ff, 0.1, inside || this.arena ? 0.7 : 0.4, false);
   }
 }
 

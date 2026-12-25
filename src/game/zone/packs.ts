@@ -7,9 +7,9 @@
 import { soundManager } from '../../audio/soundManager';
 import type { ShieldArcKey, ShipEntity } from '../../types';
 import { ShipFlightController } from '../ShipFlightController';
-import { SIDES } from '../shieldRecharge';
 import type { SpaceCombatEngine } from '../spaceCombatEngine';
 import type { HuntingZoneController, Pilot } from './HuntingZoneController';
+import { burnOut, drifting } from './zoneShips';
 
 export const PACK_TUNING = {
   /** Metres between the prey and the circling pack. The leader stays further out. */
@@ -139,9 +139,8 @@ export class Pack {
   scatter(engine: SpaceCombatEngine) {
     this.flying.forEach((ship) => {
       if (ship.isDestroyed) return;
-      ship.mob!.cast = null;
       if (ship.mob!.run) this.stopRun(ship);
-      this.burnOut(ship, T.spent.scattered);
+      burnOut(ship, T.spent.scattered);
       engine.emitEffect({ kind: 'sparks', position: { ...ship.position }, color: T.run.color, count: 14, surface: 'hull' });
     });
     this.runners = [];
@@ -158,27 +157,12 @@ export class Pack {
     linearVelocity.z *= 0.12;
   }
 
-  private burnOut(ship: ShipEntity, seconds: number) {
-    const mob = ship.mob!;
-    if (mob.vent <= 0) {
-      mob.kept = SIDES.map((side) => ship.shields[side].current);
-      SIDES.forEach((side) => (ship.shields[side].current = 0));
-    }
-    mob.vent = Math.max(mob.vent, seconds);
-  }
-
   /** One member, once per step. */
   fly(dt: number, engine: SpaceCombatEngine, ship: ShipEntity, prey: Pilot, power: number) {
     const mob = ship.mob!;
     const { def } = mob;
     if (mob.run) return this.dash(dt, engine, ship, power);
-    if (mob.vent > 0) {
-      mob.vent -= dt;
-      ship.targetSpeed = 0;
-      ship.targetAngularVelocity = 0;
-      if (mob.vent <= 0) SIDES.forEach((side, i) => (ship.shields[side].current = mob.kept[i]));
-      return;
-    }
+    if (drifting(ship, dt)) return;
     if (mob.cast) {
       const { cast } = mob;
       ship.targetSpeed = 0;
@@ -236,7 +220,7 @@ export class Pack {
     if (run.left > 0) return;
     const hit = run.struck.length > 0;
     this.stopRun(ship);
-    this.burnOut(ship, hit ? T.spent.hit : T.spent.miss);
+    burnOut(ship, hit ? T.spent.hit : T.spent.miss);
     mob.attackIn = 1;
     if (!hit && run.at === this.zone.player.ship.id) this.zone.say(ship.position, 'Missed', 'note', '#8fe9ff');
   }

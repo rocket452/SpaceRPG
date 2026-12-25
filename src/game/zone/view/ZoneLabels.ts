@@ -69,6 +69,12 @@ export class ZoneLabels extends ScreenLabels<FloatText['kind']> {
       this.text(cast.name, at.x, y - 10, 12, '#ffd9a0', 700);
       y -= 24;
     }
+    const open = ship.mob && !ship.mob.def.siege ? ship.mob.vent : 0;
+    if (open > 0) {
+      this.bar(at.x, y, 54, 4, Math.min(1, open / 6.5), '#5ff0a8');
+      this.text('Open', at.x, y - 9, 12, '#8fffc0', 700);
+      y -= 22;
+    }
     if (bar) {
       const wide = chosen ? 74 : 54;
       const shield = ship.shields[side];

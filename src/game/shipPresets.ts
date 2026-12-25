@@ -354,12 +354,24 @@ export const MISSIONS: Mission[] = [
     difficulty: 'Cadet',
     objectives: [
       'Fight your way from level 1 to 10 through four areas',
-      'Pull a few mobs at a time, take out Mender Drones first',
-      'Step out of the marked ground when a Slag Hauler or Ember Bell attacks',
+      'Pull a few mobs at a time, fly through the line of a Mender Drone to cut it',
+      'Every enemy has a habit: find out where to fly, and it opens up',
       'Fly back to the outpost for quick repairs'
     ],
     enemies: [],
     isHuntingZone: true,
+  },
+  {
+    id: 'mission_combat_test',
+    title: 'Combat Test',
+    description: 'An empty arena for trying out fights. Choose your ship, the enemy and how many of them, and start again as often as you like. Nothing here counts towards your progress.',
+    difficulty: 'Cadet',
+    objectives: [
+      'Choose a ship, an enemy and a number at the top left',
+      'Press R to start the fight again'
+    ],
+    enemies: [],
+    isCombatTest: true,
   },
   {
     id: 'mission_boss_raid',

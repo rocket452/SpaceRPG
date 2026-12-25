@@ -19,6 +19,7 @@ import { MissionSelectModal } from './components/MissionSelectModal';
 import { BossRaidModeController, RaidRole } from './game/BossRaidModeController';
 import { RaidScreen } from './components/raid/RaidScreen';
 import { RAIDS } from './components/raid/raids';
+import { CombatTest } from './components/zone/CombatTest';
 import { HuntingZone } from './components/zone/HuntingZone';
 import { DuelResult } from './components/duel/DuelResult';
 import { DuelSetup } from './components/duel/DuelSetup';
@@ -30,10 +31,10 @@ import { soundManager } from './audio/soundManager';
 export default function App() {
   const [currentShipClass, setCurrentShipClass] = useState<ShipClass>(PLAYABLE_SHIP_ARCHETYPES.vanguard_brawler);
   const [currentMission, setCurrentMission] = useState<Mission>(() => {
-    // ?duel, ?storm, ?sun and ?zone open the duel, a raid or the hunting zone, and so does the published page (see scripts/build-page.mjs)
+    // ?duel, ?storm, ?sun, ?zone and ?test open the duel, a raid, the hunting zone or the combat test, and so does the published page (see scripts/build-page.mjs)
     const asked = new URLSearchParams(window.location.search);
-    const start = ['duel', 'storm', 'sun', 'zone'].find((name) => asked.has(name)) ?? document.documentElement.dataset.start;
-    return MISSIONS.find((m) => (start === 'duel' ? m.isDuel : start === 'storm' ? m.raid === 'singingStorm' : start === 'sun' ? m.raid === 'hollowSun' : start === 'zone' ? m.isHuntingZone : m.isBossRaidMode)) ?? MISSIONS[0];
+    const start = ['duel', 'storm', 'sun', 'zone', 'test'].find((name) => asked.has(name)) ?? document.documentElement.dataset.start;
+    return MISSIONS.find((m) => (start === 'duel' ? m.isDuel : start === 'storm' ? m.raid === 'singingStorm' : start === 'sun' ? m.raid === 'hollowSun' : start === 'zone' ? m.isHuntingZone : start === 'test' ? m.isCombatTest : m.isBossRaidMode)) ?? MISSIONS[0];
   });
   const [raidRole, setRaidRole] = useState<RaidRole>('tank');
 
@@ -284,7 +285,7 @@ export default function App() {
   // Initialize engine on first load or mission change
   useEffect(() => {
     if (currentMission.isDuel) startDuel(duelRecord);
-    else if (!currentMission.isHuntingZone && !currentMission.raid) initEngine(currentShipClass, currentMission, raidRole);
+    else if (!currentMission.isHuntingZone && !currentMission.isCombatTest && !currentMission.raid) initEngine(currentShipClass, currentMission, raidRole);
   }, []);
 
   const handleTakeControlOfShip = useCallback((targetId: string) => {
@@ -434,12 +435,13 @@ export default function App() {
     setRaidRole(role);
     setShowHangar(!!mission.isDuel); // the duel starts with the choice of weapons
     if (mission.isDuel) startDuel(duelRecord);
-    else if (mission.isHuntingZone || mission.raid) engineRef.current = null; // it runs its own engine
+    else if (mission.isHuntingZone || mission.isCombatTest || mission.raid) engineRef.current = null; // it runs its own engine
     else initEngine(currentShipClass, mission, role);
   };
 
   const raidKit = RAIDS.find((kit) => kit.id === currentMission.raid);
   if (raidKit) return <RaidScreen key={raidKit.id} kit={raidKit} mission={currentMission} onSelectMission={selectMission} />;
+  if (currentMission.isCombatTest) return <CombatTest mission={currentMission} onSelectMission={selectMission} />;
   if (currentMission.isHuntingZone) return <HuntingZone mission={currentMission} onSelectMission={selectMission} />;
 
   const engine = engineRef.current;

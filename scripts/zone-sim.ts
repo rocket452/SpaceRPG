@@ -56,7 +56,11 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
     const { level } = zone.progress;
     while (levelAt.length < level) levelAt.push(time / 60);
     if (ship.isDestroyed) {
-      if (!wasLost) deaths++;
+      if (!wasLost) {
+        deaths++;
+        const by = zone.mobs.filter((m) => m.mob!.mode === 'fight' && gap(m.position, ship.position) < 70);
+        console.log(`${ship.name} ${classId} ${style}: lost at level ${level} to ${[...new Set(by.map((m) => m.mob!.camp.id))].join('+')}: ${by.map((m) => m.mob!.kind).join(' ')}`);
+      }
       wasLost = true;
       continue;
     }

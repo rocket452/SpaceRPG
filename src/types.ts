@@ -394,6 +394,8 @@ export interface Mission {
   isSiegeMode?: boolean;
   isBossRaidMode?: boolean;
   isHuntingZone?: boolean;
+  /** The arena for trying out fights. */
+  isCombatTest?: boolean;
   /** A raid with rules and screens of its own. */
   raid?: 'hollowSun' | 'singingStorm';
   /** One cruiser against an equal one. */

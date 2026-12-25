@@ -90,18 +90,23 @@ After changing shared code, run the simulations of both raids. On normal, good p
 
 `src/game/zone/` is Haven Reach, an open map for hunting common mobs; `?zone` in the address opens it directly. It has its own screen in `src/components/zone/` with ship select, controls and display. It runs on one computer: there is no server, and the other captains are flown by the game.
 
+The combat test (`?test`, `components/zone/CombatTest.tsx`) is an empty arena with the same rules: three lists choose the ship, the enemy and the number, `R` or Reset starts again. It is a `HuntingZoneController` with a `Trial` (`trial.ts`): one camp, no captains, outpost, loot or XP, and it never touches the saved progress. Add new enemies to `LINEUPS` there. Keyboard and gamepad are shared with Haven Reach in `useZoneControls.ts`.
+
 - `zoneData.ts` holds every number: ships, mobs, camps, contracts, gear and `ZONE_TUNING`.
 - `HuntingZoneController.ts` holds the rules: mobs, captains, experience, loot and contracts. `view/` draws the map.
 - Progress is kept in the browser's local storage (`zoneProgress.ts`).
 - Common enemies follow one rule: one habit you can see, one answer to it that is about where to fly, and a clear payoff. Ignoring the habit costs time and shields, hardly ever the ship. Aim for about 20 seconds when flown well and 35 when not.
 - The Slag Hauler is the first one built like that (`siege` and `sides` in `MOBS`, `siege()` in the controller): four shield sides with a bare back, and a rhythm of lining up, charging and cooling down in which it can only turn during the first. Hull hits from behind do 50% more, and enough of them while it charges make the shot blow up inside. It always fights alone. One in eight is a loaded one that fires twice and carries gear.
 - Skiffs fight as a pack (`packs.ts`, one `Pack` for each camp, numbers in `PACK_TUNING`): they circle, and take turns at an attack run down a marked lane. After a run they are burnt out, without engines and shields, and for much longer if they missed; that is when to shoot, and `Tab` picks them first. A Pack Leader sends two at once from opposite sides, the first at the weakest shield. When it dies the others are burnt out too. The warning over the guns and the orange marks on the shield ring come from `incoming()`.
+- Ember Bells (`bells.ts`, numbers in `MobDef.swell`): one at a time swells, follows its prey and bursts in a ring. The others trail behind the ship, so a ship that keeps flying leaves them in the ring: the burst burns them and leaves them and the Bell itself limp. A Bell that hits a ship is limp only for a moment. The ring turns green when it would hit other mobs and not you.
+- Mender Drones (`menders.ts`, numbers in `MobDef.mend`) repair one friend at a time through a line on the ground. A ship that flies through the line takes the repair for its weakest shield side and shorts the drone out. The drone goes to a place where the line passes near its prey, and does nothing once it is alone.
+- All of them follow one pattern: a habit you can see, one answer about where to fly, then the enemy is open (`mob.vent > 0`: no shields, cannot fly, takes `weak` times the damage). `burnOut` and `drifting` in `zoneShips.ts` do that part. `zone.alert()` gives the one line above the weapons, `zone.advice()` the line below the target. Ignoring the habit costs time and shields, but should still win at least 95 of 100 fights; check with the simulators below.
 
 The hunt should stay relaxed: common mobs, small packs, one announced attack at a time against a ship. After changing numbers or rules, check the pace:
 
     npx tsx scripts/zone-sim.ts 8 Wisp 1      # minutes, ship, runs; leave out the ship for all three
     npx tsx scripts/mob-sim.ts 40 Wisp 1      # one Slag Hauler: fights, ship, level; add "loaded" for the rare one
-    npx tsx scripts/pack-sim.ts 16 Wisp 1 2   # one pack: fights, ship, level, skiffs besides the leader
+    npx tsx scripts/group-sim.ts pack 16 Wisp 1 2     # one group: pack, bells or mender, then fights, ship, level, others besides the first
 
 Expect 3 to 12 seconds per kill, level 3 to 6 after 5 minutes and at most one lost ship.
 

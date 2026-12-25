@@ -3,6 +3,8 @@ import type { ShieldArcKey, ShipClass, ShipEntity } from '../../types';
 import { PLAYABLE_SHIP_ARCHETYPES } from '../ShipArchetypeDefinitions';
 import { getShipAbilities } from '../shipPresets';
 import { MobDef, MOBS, Camp, MobKind, ZONE_TUNING, ZoneShip } from './zoneData';
+import type { Link } from './menders';
+import { SIDES } from '../shieldRecharge';
 import type { ZoneProgress } from './zoneProgress';
 
 export interface MobCast {
@@ -16,7 +18,7 @@ export interface MobCast {
   color: string;
   left: number;
   total: number;
-  /** Damage taken since it began, for siege ships only what reached the hull from the sides or behind. Enough of it breaks the attack off. */
+  /** Damage that reached the hull of a siege ship from the sides or behind since it began. Enough of it breaks the shot. */
   hurt: number;
   /** The second shot of a loaded ship. */
   again?: boolean;
@@ -41,13 +43,14 @@ export interface MobState {
   behind: number;
   attackIn: number;
   castIn: number;
-  stagger: number;
-  /** Seconds that its engines are burnt out: it neither moves nor turns. */
+  /** Seconds that it is still wide open for, see burnOut(). A siege ship cools down for as long. */
   vent: number;
   /** A rare one, see ZONE_TUNING.loaded. */
   loaded: boolean;
   /** The player was told about it. */
   seen: boolean;
+  /** The line through which a Mender Drone repairs, see menders.ts. */
+  link: Link | null;
   /** An attack run that is under way: metres left, whom it hit and whom it was meant for. */
   run: { angle: number; left: number; struck: string[]; at: string } | null;
   /** What its four sides had left when it burnt out. */
@@ -133,7 +136,7 @@ export function buildMob(id: string, kind: MobKind, camp: Camp, home: { x: numbe
   const def = MOBS[kind];
   const mob: MobState = {
     kind, def, camp, level: 1, home, mode: 'idle', timer: Math.random() * 6, goal: { ...home }, threat: new Map(), prey: null,
-    side: Math.random() < 0.5 ? 1 : -1, behind: 0, attackIn: 1, castIn: 2, stagger: 0, vent: 0, loaded: false, seen: false, run: null, kept: [0, 0, 0, 0], ran: 0, hurtAt: -99, age: 99, cast: null,
+    side: Math.random() < 0.5 ? 1 : -1, behind: 0, attackIn: 1, castIn: 2, vent: 0, link: null, loaded: false, seen: false, run: null, kept: [0, 0, 0, 0], ran: 0, hurtAt: -99, age: 99, cast: null,
   };
   const ship: ShipEntity = {
     id,
@@ -166,6 +169,31 @@ export function buildMob(id: string, kind: MobKind, camp: Camp, home: { x: numbe
   };
   setMobLevel(ship);
   return ship;
+}
+
+/**
+ * It made its move and is wide open: it cannot fly, has no shields and takes `weak` times the damage.
+ * Every common enemy but the siege ship pays for its habit like this.
+ */
+export function burnOut(ship: ShipEntity, seconds: number) {
+  const mob = ship.mob!;
+  if (mob.vent <= 0) {
+    mob.kept = SIDES.map((side) => ship.shields[side].current);
+    SIDES.forEach((side) => (ship.shields[side].current = 0));
+  }
+  mob.cast = null;
+  mob.vent = Math.max(mob.vent, seconds);
+}
+
+/** True for as long as it is open. Its shields come back afterwards. */
+export function drifting(ship: ShipEntity, dt: number): boolean {
+  const mob = ship.mob!;
+  if (mob.vent <= 0) return false;
+  mob.vent -= dt;
+  ship.targetSpeed = 0;
+  ship.targetAngularVelocity = 0;
+  if (mob.vent <= 0) SIDES.forEach((side, i) => (ship.shields[side].current = mob.kept[i]));
+  return true;
 }
 
 /** Rolls a level from the camp's range and makes the mob whole. */

@@ -11,6 +11,9 @@ import { ZoneScenery } from './ZoneScenery';
 import { zoneFog, ZoneSky } from './ZoneSky';
 
 const PODS = 40;
+const GOOD = 0x5ff0a8;
+/** Length that a repair line is built with, it is stretched to fit. */
+const LINE = 40;
 
 /** Draws what only the hunting zone has: its scenery, marked ground, loot, target ring and names. */
 export class ZoneView implements MapView {
@@ -23,6 +26,7 @@ export class ZoneView implements MapView {
   private readonly ring: THREE.Mesh;
   /** The open side behind a siege ship. */
   private readonly behind: THREE.Mesh;
+  private readonly lines = [0, 1].map(() => createLane(7, LINE, GOOD));
   private readonly lamp = new THREE.HemisphereLight(0x9fd6e6, 0x31506a, 1.5);
   private readonly before: { fog: THREE.Scene['fog'] };
   private readonly matrix = new THREE.Matrix4();
@@ -36,7 +40,7 @@ export class ZoneView implements MapView {
   private readonly hit = new THREE.Vector3();
 
   constructor(private readonly scene: THREE.Scene, private readonly container: HTMLElement, private readonly zone: HuntingZoneController, engine: SpaceCombatEngine) {
-    this.scenery = new ZoneScenery(engine.asteroids);
+    this.scenery = new ZoneScenery(engine.asteroids, !!zone.trial);
     this.pods = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), new THREE.MeshBasicMaterial(), PODS);
     this.pods.frustumCulled = false;
     this.pods.setColorAt(0, new THREE.Color());
@@ -44,7 +48,8 @@ export class ZoneView implements MapView {
     this.ring.rotation.x = -Math.PI / 2;
     this.behind = createSector(6, 27, Math.PI / 4, Math.PI / 2, 0xffffff);
     this.behind.rotation.order = 'YXZ';
-    this.group.add(this.sky.group, this.scenery.group, this.pods, this.ring, this.behind, this.lamp);
+    this.lines.forEach((mesh) => (mesh.rotation.order = 'YXZ'));
+    this.group.add(this.sky.group, this.scenery.group, this.pods, this.ring, this.behind, this.lamp, ...this.lines);
     scene.add(this.group);
     this.before = { fog: scene.fog };
     scene.fog = zoneFog();
@@ -58,7 +63,7 @@ export class ZoneView implements MapView {
     this.sky.dispose();
     this.group.traverse((child) => {
       if (child instanceof THREE.InstancedMesh) child.dispose();
-      if (child instanceof THREE.Mesh || child instanceof THREE.Points) {
+      if (child instanceof THREE.Mesh || child instanceof THREE.Points || child instanceof THREE.Line) {
         child.geometry.dispose();
         (child.material as THREE.Material).dispose();
       }
@@ -86,9 +91,21 @@ export class ZoneView implements MapView {
     model.rotation.z = THREE.MathUtils.lerp(model.rotation.z, -turning * (ship.mob.def.siege ? 0.12 : 0.3), 0.1);
     model.scale.setScalar(Math.min(1, 0.05 + ship.mob.age * 1.6) * (ship.mob.loaded ? 1.18 : 1));
     if (ship.mob.def.siege) this.recoil(ship, ship.mob, model);
+    if (ship.mob.def.swell) this.swell(ship.mob, model);
+    else if (creature === false && ship.mob.def.mend) model.rotation.z = ship.mob.vent > 0 ? 0.45 + 0.08 * Math.sin(time * 9) : model.rotation.z;
     const sway = model.userData.sway as { value: number } | undefined;
     if (sway) sway.value = time * (ship.mob.mode === 'fight' ? 1.7 : 1) + phase;
     return true;
+  }
+
+  /** A Bell blows itself up before it bursts and trembles at the end, and hangs limp afterwards. */
+  private swell({ cast, vent }: MobState, model: THREE.Group) {
+    const part = cast ? 1 - cast.left / cast.total : 0;
+    const shiver = cast && cast.left < 1.5 ? 0.05 * Math.sin(this.zone.time * 55) : 0;
+    const limp = Math.min(1, vent / 0.8);
+    model.scale.multiplyScalar(1 + 0.6 * part + shiver - 0.22 * limp);
+    model.rotation.x = THREE.MathUtils.lerp(model.rotation.x, vent > 0 ? -0.9 : 0, 0.08);
+    model.position.y -= 1.1 * limp;
   }
 
   /** The gun throws the ship back when it goes off, and shakes it just before. */
@@ -123,6 +140,7 @@ export class ZoneView implements MapView {
     this.sky.update(dt, camera.position, me.position);
     this.scenery.update(zone.time, zone.player.safe);
     this.drawMarks();
+    this.drawLines();
     this.drawPods();
 
     const target = zone.mobById(me.targetId) ?? zone.pilotById(me.targetId)?.ship;
@@ -181,9 +199,32 @@ export class ZoneView implements MapView {
         this.group.add(mesh);
       }
       const part = 1 - cast.left / cast.total;
-      lightZone(mark.mesh, new THREE.Color(cast.color).getHex(), 0.35 + 0.75 * part, 0.8 + 0.5 * part, true);
+      let colour = new THREE.Color(cast.color).getHex();
+      if (ship.mob!.def.swell) {
+        // This one moves. It turns green once it is a danger to the others only
+        mark.mesh.position.set(cast.x, -0.3, cast.z);
+        if (ship.mob!.prey === this.zone.player.ship.id && !this.zone.inRing(ship) && this.zone.caughtBy(ship)) colour = GOOD;
+      }
+      lightZone(mark.mesh, colour, 0.35 + 0.75 * part, 0.8 + 0.5 * part, true);
     });
     [...this.marks.keys()].forEach((id) => !current.has(id) && this.drop(id));
+  }
+
+  /** Repair lines that the player can cut. Green ground is where to fly, as behind a siege ship. */
+  private drawLines() {
+    const me = this.zone.player.ship;
+    const links = me.isDestroyed ? [] : this.zone.mobs.filter((m) => !m.isDestroyed && m.mob!.link && m.mob!.prey === me.id);
+    this.lines.forEach((mesh, i) => {
+      const drone = links[i];
+      mesh.visible = !!drone;
+      if (!drone) return;
+      const { position: a } = drone;
+      const { position: b } = drone.mob!.link!.to;
+      mesh.position.set((a.x + b.x) / 2, -0.35, (a.z + b.z) / 2);
+      mesh.rotation.set(-Math.PI / 2, Math.atan2(b.x - a.x, b.z - a.z) + Math.PI, 0);
+      mesh.scale.y = Math.hypot(b.x - a.x, b.z - a.z) / LINE;
+      lightZone(mesh, GOOD, 0.22, 0.5, true);
+    });
   }
 
   private drop(id: string) {

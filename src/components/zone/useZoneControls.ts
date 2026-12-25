@@ -1,0 +1,145 @@
+import { useCallback, useEffect, useRef } from 'react';
+import { SIDE_KEYS } from '../../game/shieldRecharge';
+import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
+import type { HuntingZoneController } from '../../game/zone/HuntingZoneController';
+import { PAD, useGamepad } from '../useGamepad';
+import { useHelm } from '../useHelm';
+
+export interface Hunt {
+  zone: HuntingZoneController;
+  engine: SpaceCombatEngine;
+}
+
+interface Extras {
+  /** More keys, by their code. */
+  keys: Record<string, () => void>;
+  /** More buttons of a gamepad. */
+  buttons?: Record<number, () => void>;
+}
+
+/** An ability pressed this many seconds too early is used as soon as it is ready. */
+const EARLY = 0.45;
+const isWisp = (zone: HuntingZoneController) => zone.player.setup.classId === 'vector_dragoon';
+
+/** Keyboard and gamepad for every map with the rules of Haven Reach. Returns what the buttons on the screen do. */
+export function useZoneControls(hunt: Hunt | null, busy: boolean, extras: Extras) {
+  const keys = useRef(new Set<string>());
+  const early = useRef<{ what: 'skill' | 'special'; until: number } | null>(null);
+  const holdingSkill = useRef(false);
+  const more = useRef(extras);
+  more.current = extras;
+  useHelm(hunt?.engine ?? null, !busy);
+
+  const attack = useCallback(() => {
+    if (!hunt) return;
+    const { zone, engine } = hunt;
+    if (zone.player.attacking && zone.mobById(zone.player.ship.targetId)) zone.stopAttack();
+    else zone.attack(engine);
+  }, [hunt]);
+  const skillDown = useCallback(() => {
+    if (!hunt) return;
+    const { zone, engine } = hunt;
+    holdingSkill.current = true;
+    const wait = zone.skillWait();
+    // The Wisp charges for as long as the key is held, so it can wait longer
+    if (wait > 0 && (isWisp(zone) || wait < EARLY)) early.current = { what: 'skill', until: zone.time + wait + 0.1 };
+    else if (isWisp(zone)) zone.charge(engine);
+    else zone.useSkill(engine);
+  }, [hunt]);
+  const skillUp = useCallback(() => {
+    holdingSkill.current = false;
+    if (!hunt || !hunt.zone.player.ship.plasmaCharge?.isCharging) return;
+    const { zone, engine } = hunt;
+    engine.releasePlasmaCharge(zone.player.ship, zone.mobById(zone.player.ship.targetId));
+  }, [hunt]);
+  const special = useCallback(() => {
+    if (!hunt || hunt.zone.player.ship.isDestroyed) return;
+    const { zone, engine } = hunt;
+    const wait = zone.specialWait();
+    if (wait > 0 && wait < EARLY) early.current = { what: 'special', until: zone.time + wait + 0.1 };
+    else zone.useSpecial(engine);
+  }, [hunt]);
+
+  // Abilities that were pressed a moment too early
+  useEffect(() => {
+    if (!hunt) return;
+    const { zone, engine } = hunt;
+    early.current = null;
+    const timer = setInterval(() => {
+      const next = early.current;
+      if (!next || zone.paused) return;
+      const charging = next.what === 'skill' && isWisp(zone);
+      if (zone.time > next.until + 0.3 || zone.player.ship.isDestroyed || (charging && !holdingSkill.current)) early.current = null;
+      else if ((next.what === 'skill' ? zone.skillWait() : zone.specialWait()) <= 0) {
+        early.current = null;
+        if (next.what === 'special') zone.useSpecial(engine);
+        else if (charging) zone.charge(engine);
+        else zone.useSkill(engine);
+      }
+    }, 16);
+    return () => clearInterval(timer);
+  }, [hunt]);
+
+  useGamepad(!!hunt && !busy, {
+    onSticks: () => {},
+    onPress: (button) => {
+      const { zone, engine } = hunt!;
+      if (button === PAD.a || button === PAD.rt) attack();
+      else if (button === PAD.x) skillDown();
+      else if (button === PAD.y) special();
+      else if (button === PAD.lb || button === PAD.rb) {
+        zone.cycle(engine);
+      } else more.current.buttons?.[button]?.();
+    },
+    onRelease: (button) => button === PAD.x && skillUp(),
+  });
+
+  useEffect(() => {
+    if (!hunt || busy) {
+      keys.current.clear();
+      return;
+    }
+    const { zone, engine } = hunt;
+    const press = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const first = !keys.current.has(e.code);
+      const known = e.code in SIDE_KEYS || ['Space', 'Tab', 'KeyH', 'KeyE', 'KeyQ', 'Escape', 'Digit1', 'Digit2', 'Digit3'].includes(e.code) || e.code in more.current.keys;
+      if (!known) return;
+      e.preventDefault();
+      keys.current.add(e.code);
+      if (!first) return;
+      if (e.code in SIDE_KEYS) engine.rechargeSide(SIDE_KEYS[e.code]);
+      switch (e.code) {
+        case 'Space': case 'Digit1': attack(); break;
+        case 'KeyE': case 'Digit2': skillDown(); break;
+        case 'KeyQ': case 'Digit3': special(); break;
+        case 'Tab': case 'KeyH':
+          zone.cycle(engine);
+          break;
+        case 'Escape':
+          zone.stopAttack();
+          zone.player.ship.targetId = null;
+          break;
+      }
+      more.current.keys[e.code]?.();
+    };
+    const release = (e: KeyboardEvent) => {
+      keys.current.delete(e.code);
+      if (e.code === 'KeyE' || e.code === 'Digit2') skillUp();
+    };
+    const blur = () => {
+      keys.current.clear();
+      skillUp();
+    };
+    window.addEventListener('keydown', press);
+    window.addEventListener('keyup', release);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', press);
+      window.removeEventListener('keyup', release);
+      window.removeEventListener('blur', blur);
+    };
+  }, [hunt, busy, attack, skillDown, skillUp, special]);
+
+  return { attack, skillDown, skillUp, special };
+}

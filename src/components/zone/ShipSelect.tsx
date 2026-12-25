@@ -14,6 +14,7 @@ interface ShipSelectProps {
   onStartOver: () => void;
   onLeave: () => void;
   onRaid: () => void;
+  onTest: () => void;
 }
 
 const KEYS: [string, string][] = [
@@ -27,7 +28,7 @@ const KEYS: [string, string][] = [
   ['M', 'map'],
 ];
 
-export const ShipSelect: React.FC<ShipSelectProps> = ({ progress, onClose, onLaunch, onStartOver, onLeave, onRaid }) => {
+export const ShipSelect: React.FC<ShipSelectProps> = ({ progress, onClose, onLaunch, onStartOver, onLeave, onRaid, onTest }) => {
   const [chosen, setChosen] = useState(progress?.classId ?? ZONE_SHIPS[0].classId);
   const [sure, setSure] = useState(false);
   const stages = useShipStages(
@@ -57,6 +58,7 @@ export const ShipSelect: React.FC<ShipSelectProps> = ({ progress, onClose, onLau
           <div className="flex gap-2 text-sm">
             {onClose && <button onClick={onClose} className="rounded-lg border border-slate-600 px-4 py-2 text-slate-200 hover:bg-slate-800">Back to the hunt</button>}
             <button onClick={onRaid} className="rounded-lg border border-amber-300/60 px-4 py-2 text-amber-100 hover:bg-amber-300/10">To the raids</button>
+            <button onClick={onTest} className="rounded-lg border border-emerald-300/60 px-4 py-2 text-emerald-100 hover:bg-emerald-300/10">Combat test</button>
             <button onClick={onLeave} className="rounded-lg border border-slate-600 px-4 py-2 text-slate-200 hover:bg-slate-800">Other missions</button>
             <FullscreenButton note="below" className="rounded-lg border border-slate-600 px-3 py-2 text-slate-200 hover:bg-slate-800" />
           </div>

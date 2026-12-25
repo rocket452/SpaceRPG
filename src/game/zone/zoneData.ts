@@ -66,10 +66,26 @@ export interface MobDef {
   attack?: { damage: number; cooldown: number; range: number; color: string; pulse?: number };
   /** Slow attack that is announced on the ground first. */
   cast?: { name: string; shape: 'lane' | 'circle'; damage: number; time: number; cooldown: number; length: number; width: number; within: number; color: string };
-  mend?: { amount: number; cooldown: number; range: number };
+  /**
+   * Swells up and bursts, see bells.ts. It drifts after its prey with `chase` metres per second, and mobs that are
+   * caught in the burst lose the share `burns` of their hull. Everybody involved is open for `spent` seconds, but the
+   * one that burst only for `sated` seconds if it hit a ship.
+   */
+  swell?: { chase: number; burns: number; spent: number; sated: number };
+  /** Repairs a friend within `reach` through a line that can be cut, see menders.ts. */
+  mend?: {
+    /** Points per second, for `time` seconds, with `rest` seconds in between. */
+    heal: number; time: number; rest: number; reach: number;
+    /** How far round its prey it stays from that friend, in radians. */
+    across: number;
+    /** A ship cuts the line when it is within `wide` metres of it for `touch` seconds. */
+    wide: number; touch: number;
+    /** The share of one shield side that the cut gives it, and how long the drone is open afterwards. */
+    feeds: number; spent: number;
+  };
   /** Four shield sides of their own, instead of one shield all around. */
   sides?: Record<ShieldArcKey, number>;
-  /** Damage from behind is multiplied by this, or for a pack all damage while it is burnt out. */
+  /** All damage is multiplied by this while it is open, or for a siege ship the damage from behind. */
   weak?: number;
   /** Fights as part of a pack, see packs.ts. `damage` is that of an attack run, a leader sends the others. */
   pack?: { damage: number; leads?: boolean };
@@ -120,15 +136,17 @@ export const MOBS: Record<MobKind, MobDef> = {
   },
   mender: {
     name: 'Mender Drone', model: 'mob_mender', hostile: true, creature: false,
-    hull: 94, shield: 78, xp: 34, speed: 13, turn: 50, aggro: 0, distance: 40,
-    mend: { amount: 11, cooldown: 2.2, range: 42 },
-    drop: 'Mender Circuit', tip: 'Repairs its camp. Take it out first.',
+    hull: 110, shield: 0, xp: 45, speed: 13, turn: 50, aggro: 0, distance: 27,
+    sides: { front: 60, port: 60, starboard: 60, back: 60 }, weak: 2,
+    mend: { heal: 13, time: 10, rest: 3.5, reach: 66, across: 2.3, wide: 5, touch: 0.3, feeds: 0.5, spent: 7 },
+    drop: 'Mender Circuit', tip: 'Repairs the others through a line. Fly through the line, and your shields get it instead.',
   },
   jelly: {
     name: 'Ember Bell', model: 'mob_jelly', hostile: true, creature: true,
-    hull: 215, shield: 0, xp: 40, speed: 9.5, turn: 35, aggro: 30, distance: 7,
-    cast: { name: 'Flare', shape: 'circle', damage: 105, time: 3.2, cooldown: 5.5, length: 19, width: 19, within: 17, color: '#ff5fa8' },
-    drop: 'Ember Core', tip: 'Drifts in and flares. Keep your distance or outrun the ring.',
+    hull: 300, shield: 0, xp: 52, speed: 9.5, turn: 45, aggro: 34, distance: 27, weak: 2,
+    swell: { chase: 5.5, burns: 0.45, spent: 7, sated: 1.5 },
+    cast: { name: 'Swelling', shape: 'circle', damage: 115, time: 6.5, cooldown: 2.5, length: 17, width: 17, within: 38, color: '#ff5fa8' },
+    drop: 'Ember Core', tip: 'Swells up, follows you and bursts. Fly on: the others trail behind you and get caught in it.',
   },
 };
 
@@ -173,19 +191,21 @@ export const CAMPS: Camp[] = [
   camp('shoals5', 'shoals', 168, 205, [2, 3], ['leader', 'skiff', 'skiff']),
   camp('shoals8', 'shoals', 138, 66, [1, 2], ['leader', 'skiff', 'skiff'], 14, 28),
   camp('shoals6', 'shoals', -42, 126, [1, 2], ['hauler'], 8, 24),
+  camp('shoals9', 'shoals', -52, 216, [2, 2], ['jelly', 'jelly'], 16, 28),
+  camp('shoals10', 'shoals', 195, 135, [2, 2], ['skiff', 'mender'], 11, 28),
   camp('shoals7', 'shoals', 12, 286, [2, 3], ['hauler'], 8, 24),
   camp('yard1', 'yard', 218, 62, [3, 3], ['leader', 'skiff', 'skiff']),
   camp('yard2', 'yard', 276, -34, [3, 4], ['skiff', 'skiff', 'mender']),
   camp('yard3', 'yard', 352, 44, [4, 4], ['hauler'], 8, 28),
   camp('yard4', 'yard', 296, 122, [4, 5], ['hauler'], 8, 28),
-  camp('yard5', 'yard', 378, -56, [5, 5], ['leader', 'skiff', 'skiff', 'mender']),
+  camp('yard5', 'yard', 378, -56, [5, 5], ['leader', 'skiff', 'mender']),
   camp('yard6', 'yard', 205, -30, [3, 3], ['hauler'], 8, 28),
   camp('yard7', 'yard', 306, -104, [5, 5], ['hauler'], 8, 28),
   camp('ember1', 'ember', -168, 122, [4, 4], ['jelly', 'jelly'], 20),
   camp('ember2', 'ember', -232, 236, [4, 5], ['ray', 'ray', 'ray', 'ray'], 26),
   camp('ember3', 'ember', -288, 132, [5, 5], ['jelly', 'jelly', 'jelly'], 22),
   camp('ember4', 'ember', -346, 224, [6, 6], ['jelly', 'jelly', 'ray', 'ray'], 26),
-  camp('works1', 'works', -12, -208, [6, 6], ['leader', 'skiff', 'skiff', 'mender']),
+  camp('works1', 'works', -12, -208, [6, 6], ['leader', 'skiff', 'mender']),
   camp('works2', 'works', -112, -252, [7, 7], ['hauler'], 8, 28),
   camp('works3', 'works', 16, -318, [7, 7], ['leader', 'skiff', 'skiff', 'skiff'], 20),
   camp('works4', 'works', -84, -372, [8, 8], ['hauler'], 8, 28),
@@ -209,6 +229,8 @@ export const CONTRACTS: ContractDef[] = [
   { id: 'herd', title: 'Thin the Herd', goal: { type: 'kill', kind: 'ray', count: 6 }, level: 1, xp: 70, area: 'shoals' },
   { id: 'scrap', title: 'Scrap Tax', goal: { type: 'kill', kind: 'skiff', count: 8 }, level: 2, xp: 130, area: 'shoals' },
   { id: 'pack', title: 'Break the Pack', goal: { type: 'kill', kind: 'leader', count: 2 }, level: 2, xp: 200, area: 'shoals' },
+  { id: 'bells', title: 'Handle with Care', goal: { type: 'kill', kind: 'jelly', count: 4 }, level: 2, xp: 170, area: 'shoals' },
+  { id: 'line', title: 'Cut the Line', goal: { type: 'kill', kind: 'mender', count: 2 }, level: 2, xp: 170, area: 'shoals' },
   { id: 'silk', title: 'Silk for the Sails', goal: { type: 'collect', kind: 'ray', count: 5 }, level: 1, xp: 80, area: 'shoals' },
   { id: 'heavy', title: 'Heavy Haul', goal: { type: 'kill', kind: 'hauler', count: 3 }, level: 3, xp: 260, area: 'yard' },
   { id: 'circuits', title: 'Spare Circuits', goal: { type: 'collect', kind: 'mender', count: 3 }, level: 3, xp: 260, area: 'yard' },

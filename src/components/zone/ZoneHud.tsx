@@ -11,16 +11,16 @@ import { ShieldArcs, shieldColor } from '../ShieldArcs';
 import { FlightPanel } from '../FlightPanel';
 import { ZoneMap } from './ZoneMap';
 
-const SIDE_NAMES = { front: 'front', port: 'left', starboard: 'right', back: 'back' };
-
 interface ZoneHudProps {
+  /** The panel of the combat test. It takes the place of level, map, contracts and messages. */
+  test?: React.ReactNode;
   zone: HuntingZoneController;
   engine: SpaceCombatEngine;
   isMuted: boolean;
-  showMap: boolean;
-  onToggleMap: () => void;
+  showMap?: boolean;
+  onToggleMap?: () => void;
   onToggleMute: () => void;
-  onShips: () => void;
+  onShips?: () => void;
   onAttack: () => void;
   onSkillDown: () => void;
   onSkillUp: () => void;
@@ -28,7 +28,7 @@ interface ZoneHudProps {
 }
 
 export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
-  const { zone, engine, isMuted, showMap } = props;
+  const { zone, engine, isMuted, showMap, test } = props;
   const { ship, setup, safe, calm, gone, attacking, jump } = zone.player;
   const p = zone.progress;
   const [chatOpen, setChatOpen] = useState(true);
@@ -38,7 +38,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
   const facing = target && SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, ship.position);
   const range = target && Math.hypot(target.position.x - ship.position.x, target.position.z - ship.position.z);
   const advice = mob ? zone.advice(mob) : null;
-  const runs = zone.incoming();
+  const alert = zone.alert();
   const special = ship.abilities.find((a) => a.id === setup.special.ability);
   const charge = ship.plasmaCharge?.isCharging ? ship.plasmaCharge.chargeTime / ship.plasmaCharge.maxChargeTime : 0;
   const atTop = p.level >= ZONE_TUNING.maxLevel;
@@ -48,7 +48,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
   return (
     <div className="pointer-events-none absolute inset-0 z-20 select-none font-sans">
       {/* Your ship */}
-      <div className={`${PANEL} absolute left-3 top-3 w-60 px-3 py-2.5`}>
+      {test ?? <div className={`${PANEL} absolute left-3 top-3 w-60 px-3 py-2.5`}>
         <div className="flex items-baseline justify-between">
           <span className="font-bold text-white">{setup.title}</span>
           <span className="text-sm text-amber-200">Level {p.level}</span>
@@ -67,7 +67,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
             );
           })}
         </div>}
-      </div>
+      </div>}
 
       {/* Target */}
       {target && (
@@ -98,7 +98,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
       )}
 
       {/* Map and contracts */}
-      <div className="absolute right-3 top-3 flex w-60 flex-col items-end gap-2">
+      {!test && <div className="absolute right-3 top-3 flex w-60 flex-col items-end gap-2">
         <div className="flex w-full items-center justify-between">
           <span className="rounded-lg bg-[#071621]/80 px-2.5 py-1.5 text-sm font-semibold text-white">{place}</span>
           <div className="pointer-events-auto flex gap-1">
@@ -131,10 +131,10 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
             );
           })}
         </div>
-      </div>
+      </div>}
 
       {/* What happened */}
-      <div className="absolute bottom-3 left-3 w-[270px] max-[1260px]:bottom-[232px]">
+      {!test && <div className="absolute bottom-3 left-3 w-[270px] max-[1260px]:bottom-[232px]">
         {chatOpen && (
           <div className="flex h-36 flex-col justify-end overflow-hidden text-[13px] leading-snug [mask-image:linear-gradient(transparent,#000_30%)] [text-shadow:0_1px_2px_#000,0_0_3px_#000]" aria-live="off">
             {zone.chat.slice(-8).map((line) => (
@@ -147,12 +147,12 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
         <button onClick={() => setChatOpen(!chatOpen)} className="pointer-events-auto mt-1 text-xs text-slate-300 hover:text-white">
           {chatOpen ? 'Hide messages' : 'Show messages'}
         </button>
-      </div>
+      </div>}
 
       {/* Shields, skills and engines */}
       <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-end gap-2.5">
         <div className={`${PANEL} h-[196px] w-[172px] shrink-0 p-2.5`}>
-          <ShieldArcs ship={ship} filling={ship.recharge?.to} threats={runs.map((r) => r.from)} className="mx-auto h-[152px] w-[152px]" />
+          <ShieldArcs ship={ship} filling={ship.recharge?.to} threats={zone.incoming().map((r) => r.from)} className="mx-auto h-[152px] w-[152px]" />
           <div className="mt-1.5">
             <Bar part={ship.hull} whole={ship.maxHull} color={ship.hull / ship.maxHull > 0.3 ? '#2f9a63' : '#d2564a'} label={`Hull ${Math.ceil(ship.hull)} / ${ship.maxHull}`} />
           </div>
@@ -164,8 +164,8 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
             <span className="h-1 w-16 overflow-hidden rounded bg-black/60"><span className="block h-full bg-violet-300" style={{ width: percent(zone.chain.left, zone.chain.total) }} /></span>
           </div>
         )}
-        {runs.length > 0 ? <div className="rounded-md bg-[#2a1405]/85 px-2.5 py-1 text-sm font-semibold text-orange-300">
-          {runs.length > 1 ? 'Pincer' : 'Attack run'}: {[...new Set(runs.map((r) => SIDE_NAMES[r.side]))].join(' and ')} in {Math.max(0, runs[0].left).toFixed(1)} s
+        {alert ? <div className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm font-semibold ${alert.good ? 'bg-[#062318]/85 text-emerald-300' : 'bg-[#2a1405]/85 text-orange-300'}`}>
+          {alert.text}
         </div> : zone.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{zone.aim}</div>}
         <Guns list={gunsOf(ship)} />
         <div className="pointer-events-auto flex gap-2">
@@ -174,10 +174,10 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
             charge={charge} active={charge > 0} onDown={props.onSkillDown} onUp={props.onSkillUp} />
           <Slot hotkey="Q" name={setup.special.name} hint={setup.special.hint} wait={special?.currentCooldown ?? 0} total={setup.special.cooldown} onDown={props.onSpecial} />
         </div>
-        <div className="w-full">
+        {!test && <div className="w-full">
           <Bar part={atTop ? 1 : p.xp} whole={atTop ? 1 : xpToNext(p.level)} color="#8d6bd6" high="h-3.5"
             label={atTop ? `Level ${p.level}, the highest here` : `${p.xp} / ${xpToNext(p.level)} XP to level ${p.level + 1}`} />
-        </div>
+        </div>}
         </div>
         <div className={`${PANEL} pointer-events-auto h-[196px] w-[154px] shrink-0 p-3`}>
           <FlightPanel engine={engine} status={jump.running ? 'Jump' : jump.wound > 0.1 ? `Jump in ${Math.max(0, ZONE_TUNING.jump.wind - jump.wound).toFixed(1)} s` : undefined} />
@@ -197,7 +197,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
           <span><b className="text-white">{zone.hint.title}.</b> {zone.hint.text}</span>
         </div>
       )}
-      {ship.isDestroyed && (
+      {ship.isDestroyed && !test && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#10060a]/55 text-center">
           <div className="text-3xl font-bold text-white">Your ship was lost</div>
           <div className="mt-2 text-lg text-slate-200">Back at the outpost in {Math.max(1, Math.ceil(ZONE_TUNING.respawn - gone))}. You keep everything.</div>
@@ -213,7 +213,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
               <span className="text-sm text-slate-300">Click to fly there</span>
               <button onClick={props.onToggleMap} aria-label="Close map" className="rounded p-1 text-slate-200 hover:bg-slate-700"><X size={16} /></button>
             </div>
-            <ZoneMap zone={zone} size={Math.min(620, window.innerHeight - 110, window.innerWidth - 40)} whole onFly={(x, z) => { setCourse(ship, x, z); props.onToggleMap(); }} />
+            <ZoneMap zone={zone} size={Math.min(620, window.innerHeight - 110, window.innerWidth - 40)} whole onFly={(x, z) => { setCourse(ship, x, z); props.onToggleMap?.(); }} />
             <div className="mt-2 flex gap-4 text-xs text-slate-300">
               {[[3, 'too strong'], [1, 'a challenge'], [0, 'your level'], [-2, 'easy']].map(([over, label]) => (
                 <span key={label} className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full" style={{ background: threatColor(p.level + Number(over), p.level) }} />{label}</span>

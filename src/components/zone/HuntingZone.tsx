@@ -1,31 +1,21 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { soundManager } from '../../audio/soundManager';
 import { MISSIONS } from '../../game/shipPresets';
-import { SIDE_KEYS } from '../../game/shieldRecharge';
 import type { RaidRole } from '../../game/BossRaidModeController';
-import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { HuntingZoneController } from '../../game/zone/HuntingZoneController';
 import { forgetProgress, loadProgress, newProgress, saveProgress } from '../../game/zone/zoneProgress';
 import { MissionSelectModal } from '../MissionSelectModal';
 import { ThreeCanvas } from '../ThreeCanvas';
 import type { Mission } from '../../types';
-import { PAD, useGamepad } from '../useGamepad';
-import { useHelm } from '../useHelm';
+import { PAD } from '../useGamepad';
 import { ShipSelect } from './ShipSelect';
+import { Hunt, useZoneControls } from './useZoneControls';
 import { ZoneHud } from './ZoneHud';
 
 interface HuntingZoneProps {
   mission: Mission;
   onSelectMission: (mission: Mission, role?: RaidRole) => void;
 }
-
-interface Hunt {
-  zone: HuntingZoneController;
-  engine: SpaceCombatEngine;
-}
-
-/** An ability pressed this many seconds too early is used as soon as it is ready. */
-const EARLY = 0.45;
 
 /** The open hunting map: its own screen with ship select, controls and display. */
 export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMission }) => {
@@ -36,13 +26,9 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
   const [showMap, setShowMap] = useState(false);
   const [isMuted, setIsMuted] = useState(soundManager.getMuted());
   const [, redraw] = useState(0);
-  const keys = useRef(new Set<string>());
-  const early = useRef<{ what: 'skill' | 'special'; until: number } | null>(null);
-  const holdingSkill = useRef(false);
 
   const busy = choosing || showMissions;
   if (hunt) hunt.zone.paused = busy;
-  useHelm(hunt?.engine ?? null, !busy);
 
   const launch = (classId: string) => {
     const progress = hunt?.zone.progress ?? saved ?? newProgress(classId);
@@ -84,119 +70,10 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
     };
   }, [hunt]);
 
-  const attack = useCallback(() => {
-    if (!hunt) return;
-    const { zone, engine } = hunt;
-    if (zone.player.attacking && zone.mobById(zone.player.ship.targetId)) zone.stopAttack();
-    else zone.attack(engine);
-  }, [hunt]);
-  const isWisp = (zone: HuntingZoneController) => zone.player.setup.classId === 'vector_dragoon';
-  const skillDown = useCallback(() => {
-    if (!hunt) return;
-    const { zone, engine } = hunt;
-    holdingSkill.current = true;
-    const wait = zone.skillWait();
-    // The Wisp charges for as long as the key is held, so it can wait longer
-    if (wait > 0 && (isWisp(zone) || wait < EARLY)) early.current = { what: 'skill', until: zone.time + wait + 0.1 };
-    else if (isWisp(zone)) zone.charge(engine);
-    else zone.useSkill(engine);
-  }, [hunt]);
-  const skillUp = useCallback(() => {
-    holdingSkill.current = false;
-    if (!hunt || !hunt.zone.player.ship.plasmaCharge?.isCharging) return;
-    const { zone, engine } = hunt;
-    engine.releasePlasmaCharge(zone.player.ship, zone.mobById(zone.player.ship.targetId));
-  }, [hunt]);
-  const special = useCallback(() => {
-    if (!hunt || hunt.zone.player.ship.isDestroyed) return;
-    const { zone, engine } = hunt;
-    const wait = zone.specialWait();
-    if (wait > 0 && wait < EARLY) early.current = { what: 'special', until: zone.time + wait + 0.1 };
-    else zone.useSpecial(engine);
-  }, [hunt]);
-
-  // Abilities that were pressed a moment too early
-  useEffect(() => {
-    if (!hunt) return;
-    const { zone, engine } = hunt;
-    early.current = null;
-    const timer = setInterval(() => {
-      const next = early.current;
-      if (!next || zone.paused) return;
-      const charging = next.what === 'skill' && isWisp(zone);
-      if (zone.time > next.until + 0.3 || zone.player.ship.isDestroyed || (charging && !holdingSkill.current)) early.current = null;
-      else if ((next.what === 'skill' ? zone.skillWait() : zone.specialWait()) <= 0) {
-        early.current = null;
-        if (next.what === 'special') zone.useSpecial(engine);
-        else if (charging) zone.charge(engine);
-        else zone.useSkill(engine);
-      }
-    }, 16);
-    return () => clearInterval(timer);
-  }, [hunt]);
-
-  useGamepad(!!hunt && !busy, {
-    onSticks: () => {},
-    onPress: (button) => {
-      const { zone, engine } = hunt!;
-      if (button === PAD.a || button === PAD.rt) attack();
-      else if (button === PAD.x) skillDown();
-      else if (button === PAD.y) special();
-      else if (button === PAD.lb || button === PAD.rb) {
-        zone.cycle(engine);
-      } else if (button === PAD.up) setShowMap((on) => !on);
-      else if (button === PAD.start) setChoosing(true);
-    },
-    onRelease: (button) => button === PAD.x && skillUp(),
+  const { attack, skillDown, skillUp, special } = useZoneControls(hunt, busy, {
+    keys: { KeyM: () => setShowMap((on) => !on), Escape: () => setShowMap(false) },
+    buttons: { [PAD.up]: () => setShowMap((on) => !on), [PAD.start]: () => setChoosing(true) },
   });
-
-  useEffect(() => {
-    if (!hunt || busy) {
-      keys.current.clear();
-      return;
-    }
-    const { zone, engine } = hunt;
-    const press = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const first = !keys.current.has(e.code);
-      const known = e.code in SIDE_KEYS || ['Space', 'Tab', 'KeyH', 'KeyE', 'KeyQ', 'KeyM', 'Escape', 'Digit1', 'Digit2', 'Digit3'].includes(e.code);
-      if (!known) return;
-      e.preventDefault();
-      keys.current.add(e.code);
-      if (!first) return;
-      if (e.code in SIDE_KEYS) engine.rechargeSide(SIDE_KEYS[e.code]);
-      switch (e.code) {
-        case 'Space': case 'Digit1': attack(); break;
-        case 'KeyE': case 'Digit2': skillDown(); break;
-        case 'KeyQ': case 'Digit3': special(); break;
-        case 'Tab': case 'KeyH':
-          zone.cycle(engine);
-          break;
-        case 'KeyM': setShowMap((on) => !on); break;
-        case 'Escape':
-          setShowMap(false);
-          zone.stopAttack();
-          zone.player.ship.targetId = null;
-          break;
-      }
-    };
-    const release = (e: KeyboardEvent) => {
-      keys.current.delete(e.code);
-      if (e.code === 'KeyE' || e.code === 'Digit2') skillUp();
-    };
-    const blur = () => {
-      keys.current.clear();
-      skillUp();
-    };
-    window.addEventListener('keydown', press);
-    window.addEventListener('keyup', release);
-    window.addEventListener('blur', blur);
-    return () => {
-      window.removeEventListener('keydown', press);
-      window.removeEventListener('keyup', release);
-      window.removeEventListener('blur', blur);
-    };
-  }, [hunt, busy, attack, skillDown, skillUp, special]);
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#06131d]">
@@ -233,6 +110,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
           onLaunch={launch}
           onStartOver={startOver}
           onLeave={() => setShowMissions(true)}
+          onTest={() => onSelectMission(MISSIONS.find((m) => m.isCombatTest)!)}
           onRaid={() => onSelectMission(MISSIONS.find((m) => m.raid === 'singingStorm')!)}
         />
       )}
