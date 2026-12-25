@@ -979,6 +979,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       }
 
       waypointBeacon.position.set(waypoint.x, 0, waypoint.z);
+      waypointBeacon.getObjectByName('beam')!.visible = !combatEngine.huntingZone;
       waypointBeacon.visible = true;
 
       // Pulse and spin waypoint ring
