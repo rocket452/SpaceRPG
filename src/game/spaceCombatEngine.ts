@@ -1,3 +1,4 @@
+import { runFlow, ShieldFlow, startFlow } from './shieldFlow';
 import {
   Asteroid,
   BeamEffect,
@@ -40,6 +41,12 @@ export class SpaceCombatEngine {
   public shieldImpacts: ShieldImpactEffect[] = [];
   public effectEvents: EffectEvent[] = []; // emptied by the view
   public combatLogs: CombatLogEntry[] = [];
+  /** Shield strength on its way to one side of the player's ship, outside of Haven Reach and the raids. */
+  public shieldFlow: ShieldFlow | null = null;
+  /** While a menu is open. */
+  public paused = false;
+  /** Where the camera looks, as a bearing. The radar has the same side up. */
+  public viewYaw = 0;
   public siegeController: StarbaseSiegeModeController | null = null;
   public bossRaidController: BossRaidModeController | null = null;
   public huntingZone: HuntingZoneController | null = null;
@@ -69,9 +76,10 @@ export class SpaceCombatEngine {
 
   public startPlasmaCharge(ship: ShipEntity): boolean {
     if (ship.isDestroyed) return false;
+    if ((ship.weapons.find((w) => w.isTorpedo)?.currentCooldown ?? 0) > 0) return false;
     if (ship.hardpointOverheatTimer && ship.hardpointOverheatTimer > 0) {
       if (ship.isPlayer) {
-        this.addLog(`HARDPOINT OVERHEAT: Containment locked for ${ship.hardpointOverheatTimer.toFixed(1)}s!`, 'system');
+        this.addLog(`The plasma is overheated for another ${ship.hardpointOverheatTimer.toFixed(1)} s.`, 'system');
         soundManager.playErrorAlert?.();
       }
       return false;
@@ -81,7 +89,6 @@ export class SpaceCombatEngine {
     if (!pc.isCharging) {
       pc.isCharging = true;
       pc.chargeTime = 0;
-      this.addLog(`PLASMA CHARGE INITIATED: ${ship.name} drawing containment power to bow hardpoint!`, 'ability');
       if (this.onPlasmaChargeStarted) {
         this.onPlasmaChargeStarted(ship);
       }
@@ -165,7 +172,7 @@ export class SpaceCombatEngine {
 
     soundManager.playTorpedoLaunch();
     this.addLog(
-      `CHARGED PLASMA BALL LAUNCHED: ${ship.name} unleashed Bow Plasma Ball (${Math.round(r * 100)}% charge, ${baseDamage} damage at ${Math.round(projectileSpeed)}m/s)!`,
+      `${ship.name} fired a Plasma Shot at ${Math.round(r * 100)}% charge.`,
       'ability',
       0,
       ship.isPlayer ? 'player' : 'enemy'
@@ -190,7 +197,6 @@ export class SpaceCombatEngine {
       }
     });
     this.generateAsteroids();
-    this.addLog('Tactical systems initialized. All 4 shield arcs operational.', 'system');
   }
 
   public generateAsteroids(isMoba: boolean = false) {
@@ -271,14 +277,9 @@ export class SpaceCombatEngine {
     if (asteroid.health <= 0) {
       this.emitEffect({ kind: 'explosion', position: { ...asteroid.position }, size: asteroid.radius * 1.3, rock: true });
       soundManager.playExplosion();
-      this.addLog(`${attackerName}'s ${weaponName} destroyed an asteroid!`, 'system');
       this.asteroids = this.asteroids.filter((a) => a.id !== asteroid.id);
     } else {
       soundManager.playHullImpact();
-      this.addLog(
-        `${attackerName}'s ${weaponName} struck an asteroid for ${Math.round(damage)} damage! (${Math.max(0, Math.round(asteroid.health))}/${asteroid.maxHealth} HP)`,
-        'system'
-      );
     }
   }
 
@@ -724,7 +725,7 @@ export class SpaceCombatEngine {
   }
 
   public update(delta: number) {
-    if (this.huntingZone?.paused || this.raid?.paused) return;
+    if (this.paused || this.huntingZone?.paused || this.raid?.paused) return;
     if (this.raid) {
       this.raid.update(delta, this);
       this.updateEffects(Math.min(delta, 0.1));
@@ -830,7 +831,7 @@ export class SpaceCombatEngine {
           // Halts its forward momentum via counter-thrusters
           ord.velocity = { x: 0, y: 0, z: 0 };
           this.addLog(
-            `INERTIAL MINE ARMED: 30m Gravity Hazard Field Active!`,
+            `The Gravity Mine is armed.`,
             'ability',
             0,
             ord.ownerId === this.player?.id ? 'player' : 'enemy'
@@ -970,23 +971,17 @@ export class SpaceCombatEngine {
 
         if (isShotDownEarly) {
           this.addLog(
-            `MINE INTERCEPTED: Shot down mid-flight! Detonated with 30% reduced splash (${Math.round(blastRadius)}m, ${baseDamage} HP)!`,
+            `A Gravity Mine was shot down and hit for ${baseDamage}.`,
             'system'
           );
         } else {
           this.addLog(
-            `MAGNETIC MINE DETONATED: ${ship.name} caught in ${Math.round(blastRadius)}m hazard field! Took ${baseDamage} Kinetic damage & shockwave push!`,
+            `A Gravity Mine hit ${ship.name} for ${baseDamage}.`,
             'system'
           );
         }
       }
     });
-
-    if (isShotDownEarly) {
-      this.addLog(`INERTIAL MINE INTERCEPTED MID-FLIGHT`, 'ability', 0, 'player');
-    } else {
-      this.addLog(`INERTIAL MINE HAZARD TRIGGERED`, 'ability', 0, 'player');
-    }
   }
 
   public deployInertialMine(owner: ShipEntity): ZoningOrdnance {
@@ -1028,7 +1023,7 @@ export class SpaceCombatEngine {
 
     this.ordnances.push(mine);
     this.addLog(
-      `${owner.name} deployed stationary Inertial Magnetic Mine! [E] (Arming in 1.2s at position)`,
+      `${owner.name} dropped a Gravity Mine.`,
       'ability',
       0,
       owner.isPlayer ? 'player' : 'enemy'
@@ -1054,6 +1049,7 @@ export class SpaceCombatEngine {
   // Shield regeneration & Subsystem recovery
   private updateShipRecharge(ship: ShipEntity, delta: number) {
     DirectionalShieldSystem.regenerateShields(ship, delta);
+    if (ship === this.player && this.shieldFlow && !runFlow(ship.shields, this.shieldFlow, delta)) this.shieldFlow = null;
 
     // Hazard Emitters hull repair over time
     if (ship.hazardActiveTimer && ship.hazardActiveTimer > 0) {
@@ -1144,7 +1140,7 @@ export class SpaceCombatEngine {
           soundManager.playExplosion();
 
           this.addLog(
-            `OVERCHARGE BACKFIRE! ${ship.name}'s Plasma Containment failed! Suffered ${selfDamage} self-damage & 2.0s Hardpoint Overheat!`,
+            `The plasma blew up in ${ship.name} for ${selfDamage}.`,
             'system',
             0,
             ship.isPlayer ? 'player' : 'enemy'
@@ -1159,7 +1155,7 @@ export class SpaceCombatEngine {
 
           if (ship.hull <= 0) {
             ship.isDestroyed = true;
-            this.addLog(`DESTROYED: ${ship.name} was destroyed by plasma backfire explosion!`, 'kill');
+            this.addLog(`${ship.name} was destroyed by its own plasma.`, 'kill');
             this.explodeShip(ship);
           }
         }
@@ -1283,7 +1279,7 @@ export class SpaceCombatEngine {
       const dist = this.getDistance(shooter.position, target.position);
       if (dist > weapon.range) {
         if (shooter.isPlayer) {
-          this.addLog(`Target out of range for ${weapon.name} (${Math.round(dist)}u / ${weapon.range}u)`, 'system');
+          this.addLog(`Too far away for ${weapon.name}: ${Math.round(dist)} m of ${weapon.range} m.`, 'system');
         }
         return false;
       }
@@ -1291,7 +1287,7 @@ export class SpaceCombatEngine {
       // Check firing arc
       if (!SpaceCombatEngine.isInFiringArc(shooter.position, shooter.rotation.y, target.position, weapon.firingArc, weapon)) {
         if (shooter.isPlayer) {
-          this.addLog(`${weapon.name} cannot fire - Target outside firing arc!`, 'system');
+          this.addLog(`${weapon.name} does not point at the target.`, 'system');
         }
         return false;
       }
@@ -1308,7 +1304,7 @@ export class SpaceCombatEngine {
     if (weapon.isTorpedo && shooter.highYieldTimer && shooter.highYieldTimer > 0) {
       finalDamage *= 1.8;
       shooter.highYieldTimer = 0; // Consume charge
-      this.addLog(`HIGH YIELD TORPEDO LAUNCHED by ${shooter.name}!`, 'ability');
+      this.addLog(`${shooter.name} fired a High Yield shot.`, 'ability');
     }
 
     const sourcePos = SpaceCombatEngine.getWeaponHardpointPosition(shooter, weapon, weaponIndex, target?.position);
@@ -1337,11 +1333,6 @@ export class SpaceCombatEngine {
       });
 
       soundManager.playTorpedoLaunch(weapon.type === 'quantum_torpedo');
-      if (target) {
-        this.addLog(`${shooter.name} fired ${weapon.name} at ${target.name}`, 'system');
-      } else {
-        this.addLog(`${shooter.name} fired ${weapon.name} straight ahead`, 'system');
-      }
     } else if (isPulseWeapon) {
       if (!target) return false;
       // Check if pulse is blocked by an asteroid along line of sight
@@ -1394,8 +1385,6 @@ export class SpaceCombatEngine {
           lifetime: 2.5,
         });
       }
-
-      this.addLog(`${shooter.name} fired ${weapon.name} (3-round pulse burst) at ${target.name}`, 'system');
     } else {
       if (!target) return false;
 
@@ -1528,7 +1517,7 @@ export class SpaceCombatEngine {
 
     if (!chosenAlly) {
       if (shooter.isPlayer) {
-        this.addLog(`${weapon.name}: No allied vessel within ${weapon.range}m range.`, 'system');
+        this.addLog(`No friend within ${weapon.range} m for ${weapon.name}.`, 'system');
         soundManager.playErrorAlert?.();
       }
       return false;
@@ -1570,7 +1559,7 @@ export class SpaceCombatEngine {
         soundManager.playPowerPreset();
       }
       this.addLog(
-        `SHIELD TRANSFER: ${shooter.name} restored +${restored} shields to ${chosenAlly.name}!`,
+        `${shooter.name} gave ${chosenAlly.name} ${restored} shields.`,
         'heal',
         restored,
         shooter.isPlayer ? 'player' : 'system'
@@ -1585,7 +1574,7 @@ export class SpaceCombatEngine {
         soundManager.playPowerPreset();
       }
       this.addLog(
-        `NANITE REPAIR: ${shooter.name} repaired +${repaired} hull HP on ${chosenAlly.name}!`,
+        `${shooter.name} repaired ${repaired} hull of ${chosenAlly.name}.`,
         'heal',
         repaired,
         shooter.isPlayer ? 'player' : 'system'
@@ -1639,7 +1628,7 @@ export class SpaceCombatEngine {
     if (!firedAny && readyCount > 0 && outOfArcCount > 0 && shooter.isPlayer && target) {
       const firstW = shooter.weapons[weaponIndices[0]];
       const wName = firstW ? firstW.name : 'Weapon';
-      this.addLog(`${wName.toUpperCase()} OFFLINE: Target outside firing arc!`, 'system');
+      this.addLog(`${wName} does not point at the target.`, 'system');
       soundManager.playErrorAlert?.();
     }
 
@@ -1670,7 +1659,7 @@ export class SpaceCombatEngine {
     });
 
     if (!firedAny && readyCount > 0 && outOfArcCount > 0 && shooter.isPlayer) {
-      this.addLog(`PHASERS OFFLINE: Target outside Broadside Arc! (Align Port/Starboard flanks)`, 'system');
+      this.addLog(`The guns do not point at the target.`, 'system');
       soundManager.playErrorAlert?.();
     }
 
@@ -1755,7 +1744,7 @@ export class SpaceCombatEngine {
     if (target.iFrameTimer && target.iFrameTimer > 0) {
       this.createImpactSparks(customImpactPos || target.position, '#38bdf8', 12);
       this.addLog(
-        `I-FRAME DODGE! ${target.name} evaded incoming strike with Vector Burst!`,
+        `${target.name} dodged a hit with Vector Burst.`,
         'heal',
         0,
         target.isPlayer ? 'player' : 'enemy'
@@ -1840,7 +1829,7 @@ export class SpaceCombatEngine {
         soundManager.playExplosion();
         this.explodeShip(target);
         this.addLog(
-          `MINION DESTROYED! ${shooter ? shooter.name : 'Unknown'} scored fatal blow on ${target.name}!`,
+          `${shooter ? `${shooter.name} destroyed ${target.name}` : `${target.name} was destroyed`}.`,
           'kill',
           0,
           hitLogSource
@@ -1848,7 +1837,7 @@ export class SpaceCombatEngine {
 
         if (shooter && shooter.isPlayer) {
           this.addLog(
-            `LAST-HIT REWARD! +120 Scrap harvested from ${target.name}!`,
+            `120 scrap from ${target.name}.`,
             'heal',
             120,
             'player'
@@ -1974,7 +1963,7 @@ export class SpaceCombatEngine {
 
     // Check Ship Destruction
     if (target.hull <= 0 && !target.isDestroyed) {
-      this.destroyShip(target, `DESTROYED: ${target.name} exploded! Kinetic shockwave detected.`);
+      this.destroyShip(target, `${target.name} was destroyed.`);
     }
   }
 
@@ -2039,7 +2028,7 @@ export class SpaceCombatEngine {
       case 'shield_rebalance': {
         const res = DirectionalShieldSystem.executeShieldRebalance(ship.shields, ship);
         this.addLog(
-          `SHIELD REBALANCE: ${ship.name} harvested healthy quadrant capacity to restore +${Math.round(res.totalRestored)} shield HP to collapsing ${res.targetArc.toUpperCase()} arc!`,
+          `${ship.name} moved ${Math.round(res.totalRestored)} shields to its weakest side.`,
           'heal'
         );
         if (this.duelManager) {
@@ -2052,7 +2041,7 @@ export class SpaceCombatEngine {
         const res = ShipFlightController.executeVectorBurst(ship, movementDir);
         this.emitEffect({ kind: 'burst', shipId: ship.id });
         this.addLog(
-          `VECTOR BURST: ${ship.name} canceled active drift momentum & applied 25m/s impulse thrust (heading ${res.boostDirectionDeg}°) with 0.2s I-Frame!`,
+          `${ship.name} used Vector Burst.`,
           'ability'
         );
         soundManager.playPowerPreset();
@@ -2074,23 +2063,24 @@ export class SpaceCombatEngine {
       }
       case 'distribute_shields': {
         DirectionalShieldSystem.equalizeShields(ship.shields, ship);
-        this.addLog(`${ship.name} redistributed shield energy evenly across all 4 arcs!`, 'heal');
+        if (ship === this.player) this.shieldFlow = null;
+        this.addLog(`${ship.name} evened out its shields.`, 'heal');
         break;
       }
       case 'fire_at_will': {
         ship.beamFireAtWillTimer = ability.duration || 8;
-        this.addLog(`${ship.name} activated BEAMS: FIRE AT WILL!`, 'ability');
+        this.addLog(`${ship.name} used Fire at Will.`, 'ability');
         break;
       }
       case 'torpedo_high_yield': {
         ship.highYieldTimer = ability.duration || 10;
-        this.addLog(`${ship.name} loaded HIGH YIELD TORPEDO payload!`, 'ability');
+        this.addLog(`${ship.name} loaded a High Yield shot.`, 'ability');
         break;
       }
       case 'evasive_maneuvers': {
         ship.evasiveActiveTimer = ability.duration || 3.6;
         ship.targetSpeed = ship.shipClass.maxSpeed * 1.75;
-        this.addLog(`${ship.name} engaged EVASIVE MANEUVERS! Speed boosted +75%, turning radius expanded.`, 'ability');
+        this.addLog(`${ship.name} speeds up to evade.`, 'ability');
         break;
       }
       case 'tachyon_beam': {
@@ -2130,7 +2120,7 @@ export class SpaceCombatEngine {
 
             this.createImpactSparks(impactPos, '#06b6d4', 12);
 
-            this.addLog(`TACHYON SIPHON: Drained ${Math.round(drained)} shields from ${target.name}!`, 'ability');
+            this.addLog(`${Math.round(drained)} shields drained from ${target.name}.`, 'ability');
           }
         }
         break;
@@ -2143,7 +2133,7 @@ export class SpaceCombatEngine {
         ship.subsystems.engines = 100;
         ship.subsystems.auxiliary = 100;
 
-        this.addLog(`${ship.name} deployed Hazard Emitters - Cleaning subsystems & repairing hull.`, 'heal');
+        this.addLog(`${ship.name} repairs its own hull.`, 'heal');
         break;
       }
       case 'aegis_restoration_pulse': {
@@ -2187,7 +2177,7 @@ export class SpaceCombatEngine {
         });
 
         this.addLog(
-          `AEGIS RESTORATION WAVE: ${ship.name} pulsed fleet healing (+${totalShieldRestored} shields, +${totalHullRestored} hull across ${allies.length} ships)!`,
+          `Aegis Wave: ${totalShieldRestored} shields and ${totalHullRestored} hull for ${allies.length} ships.`,
           'heal',
           totalShieldRestored + totalHullRestored,
           ship.isPlayer ? 'player' : 'system'
@@ -2225,40 +2215,26 @@ export class SpaceCombatEngine {
     }
 
     if (ship.isPlayer) {
-      this.addLog(`POWER SHUNT: Subsystem power redirected to [${preset.toUpperCase()}].`, 'system');
+      this.addLog(`Power: ${preset}.`, 'system');
     }
   }
 
-  public rerouteShields(arcKey: ShieldArcKey) {
-    if (this.player.isDestroyed) return;
-    const transferred = DirectionalShieldSystem.rerouteShieldsToArc(this.player.shields, arcKey, this.player);
-    const arcNames: Record<ShieldArcKey, string> = {
-      front: 'FORWARD',
-      back: 'AFT',
-      port: 'PORT',
-      starboard: 'STARBOARD',
-    };
-    if (transferred > 0) {
-      soundManager.playPowerPreset();
-      this.addLog(
-        `SHIELD REROUTE: Transferred +${Math.round(transferred)} HP to ${arcNames[arcKey]} shield arc!`,
-        'heal'
-      );
-    } else {
-      soundManager.playErrorAlert?.();
-      this.addLog(
-        `SHIELD REROUTE: ${arcNames[arcKey]} shield arc is at maximum or no auxiliary shield HP available.`,
-        'system'
-      );
-    }
+  public rerouteShields(side: ShieldArcKey) {
+    const { player } = this;
+    if (player.isDestroyed) return;
+    delete player.shieldTargets; // the shields that were being evened out
+    this.shieldFlow = startFlow(player.shields, side);
+    if (this.shieldFlow) soundManager.playPowerPreset();
+    else soundManager.playErrorAlert();
   }
 
   public equalizeShields(ship: ShipEntity = this.player) {
     if (ship.isDestroyed) return;
     DirectionalShieldSystem.equalizeShields(ship.shields, ship);
+    if (ship === this.player) this.shieldFlow = null;
     soundManager.playPowerPreset();
     if (ship.isPlayer) {
-      this.addLog(`SHIELD EQUALIZE: Balanced shield health evenly across all 4 arcs.`, 'heal');
+      this.addLog(`Shields evened out.`, 'heal');
     }
   }
 
@@ -3412,7 +3388,7 @@ export class SpaceCombatEngine {
 
     soundManager.playPowerPreset();
     this.addLog(
-      `DRONE LAUNCH: ${ship.name} deployed Interceptor Drone ${readyIndex + 1} from hangar bay!`,
+      `${ship.name} launched fighter ${readyIndex + 1}.`,
       'ability',
       0,
       ship.isPlayer ? 'player' : 'enemy'
@@ -3438,7 +3414,7 @@ export class SpaceCombatEngine {
       carrier.hangarState.targetEntityId = targetEntityId || null;
       carrier.hangarState.isRecalled = false;
       this.addLog(
-        `SWARM WAYPOINT: Interceptor Drones maneuvering to designated spatial target (${Math.round(x)}, ${Math.round(z)})!`,
+        `The fighters are on their way.`,
         'system',
         0,
         carrier.isPlayer ? 'player' : 'enemy'
@@ -3454,7 +3430,7 @@ export class SpaceCombatEngine {
       carrier.hangarState.swarmWaypoint = null;
       carrier.hangarState.targetEntityId = null;
       this.addLog(
-        `SWARM RECALL: Active Interceptor Drones returning to Mothership defensive orbit (15m radius)!`,
+        `The fighters return to the carrier.`,
         'system',
         0,
         carrier.isPlayer ? 'player' : 'enemy'
@@ -3470,7 +3446,7 @@ export class SpaceCombatEngine {
     const activeDrones = hs.drones.filter((d) => d.state === 'active');
     if (activeDrones.length === 0) {
       if (carrier.isPlayer) {
-        this.addLog('SWARM DETONATION FAILED: No active deployed drones available!', 'system');
+        this.addLog('No fighters in space to detonate.', 'system');
         soundManager.playErrorAlert?.();
       }
       return false;
@@ -3482,7 +3458,7 @@ export class SpaceCombatEngine {
     });
 
     this.addLog(
-      `SWARM DETONATION INITIATED: ${carrier.name} overloaded fusion cores on ${activeDrones.length} drones (+40% speed)!`,
+      `${activeDrones.length} fighters of ${carrier.name} fly at the target to blow up.`,
       'ability',
       0,
       carrier.isPlayer ? 'player' : 'enemy'
@@ -3528,7 +3504,7 @@ export class SpaceCombatEngine {
             delete drone.isDetonating;
             delete drone.fuseTimer;
             this.addLog(
-              `HANGAR REBUILD COMPLETE: Interceptor Drone ${slotIndex + 1} ready for launch in bay!`,
+              `Fighter ${slotIndex + 1} is rebuilt.`,
               'system',
               0,
               carrier.isPlayer ? 'player' : 'enemy'
@@ -3559,7 +3535,7 @@ export class SpaceCombatEngine {
             this.enemies = this.enemies.filter((e) => e.id !== deadId);
           }
           this.addLog(
-            `DRONE DESTROYED: Interceptor Drone ${slotIndex + 1} destroyed! Queueing 8.0s rebuild.`,
+            `Fighter ${slotIndex + 1} was lost. A new one is ready in 8 s.`,
             'damage_hull',
             0,
             carrier.isPlayer ? 'player' : 'enemy'

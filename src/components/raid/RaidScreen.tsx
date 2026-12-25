@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { soundManager } from '../../audio/soundManager';
+import type { RaidRole } from '../../game/BossRaidModeController';
 import type { RaidBattle } from '../../game/raid/RaidBattle';
 import { loadRecord, RaidRecord, saveRecord } from '../../game/raid/raidProgress';
 import { gearBonus } from '../../game/raid/raidRewards';
@@ -18,7 +19,7 @@ import { usePilot } from './usePilot';
 interface RaidScreenProps {
   kit: RaidKit;
   mission: Mission;
-  onSelectMission: (mission: Mission) => void;
+  onSelectMission: (mission: Mission, role?: RaidRole) => void;
 }
 interface Attempt {
   raid: RaidBattle<any, any>;
@@ -124,9 +125,7 @@ export const RaidScreen: React.FC<RaidScreenProps> = ({ kit, mission, onSelectMi
       {showMissions && (
         <MissionSelectModal
           currentMission={mission}
-          selectedRaidRole="tank"
-          onSelectMission={onSelectMission}
-          onSelectRaidRole={() => undefined}
+          onStart={onSelectMission}
           onClose={() => setShowMissions(false)}
         />
       )}

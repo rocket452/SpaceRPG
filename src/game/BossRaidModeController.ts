@@ -240,7 +240,7 @@ export class BossRaidModeController {
       this.matchResult = 'victory';
       this.targetedAttack.state = 'idle';
       engine.addLog(
-        `RAID VICTORY! Omega Leviathan Dreadnought neutralized in ${Math.round(this.elapsedTime)}s!`,
+        `The Omega Leviathan is destroyed after ${Math.round(this.elapsedTime)} s.`,
         'kill'
       );
       return;
@@ -363,7 +363,7 @@ export class BossRaidModeController {
     delete this.bossShip.shieldTargets; // a shield transfer in progress would refill the open side
     engine.destroyShip(
       generator.ship,
-      `SHIELD DOWN! ${GENERATOR_NAMES[generator.arc]} side of ${this.bossShip.name} is open for ${openTime}s. Hit it with plasma!`
+      `A side of the Leviathan has no shield for ${openTime} s.`
     );
     if (engine.player.targetId === generator.ship.id) engine.player.targetId = this.bossShip.id;
   }
@@ -382,7 +382,7 @@ export class BossRaidModeController {
           g.state = 'rebuilding';
           g.timer = RAID_TUNING.generator.rebuildTime;
           side.current = side.max;
-          engine.addLog(`${GENERATOR_NAMES[g.arc]} shield of ${this.bossShip.name} is back up.`, 'system');
+          engine.addLog(`A shield side of the Leviathan is back.`, 'system');
         }
       } else if (g.timer <= 0) {
         g.state = 'online';
@@ -415,7 +415,7 @@ export class BossRaidModeController {
       this.fire = { shipId: victim.id, repairsLeft: repairsNeeded, burnTime: 0 };
       soundManager.playErrorAlert?.();
       engine.addLog(
-        `REACTOR FIRE on ${victim.name}! Repair its hull ${repairsNeeded} times to put it out!`,
+        `${victim.name} is on fire. ${repairsNeeded} hull repairs put it out.`,
         'system'
       );
       return;
@@ -432,7 +432,7 @@ export class BossRaidModeController {
 
     if (ship.hull <= 0) {
       this.fire = null;
-      engine.destroyShip(ship, `DESTROYED: ${ship.name} burned up in a reactor fire!`);
+      engine.destroyShip(ship, `${ship.name} burned up.`);
     }
   }
 
@@ -442,7 +442,7 @@ export class BossRaidModeController {
     this.fire.repairsLeft--;
     if (this.fire.repairsLeft > 0) return;
     this.fire = null;
-    engine.addLog(`FIRE OUT! ${ship.name} is safe.`, 'heal');
+    engine.addLog(`The fire on ${ship.name} is out.`, 'heal');
   }
 
   // ---------------------------------------------------------------- Boss
@@ -539,8 +539,8 @@ export class BossRaidModeController {
         soundManager.playErrorAlert?.();
         engine.addLog(
           target.id === this.tankShip.id
-            ? `BOSS LOCK-ON: ${this.bossShip.name} charging OBLITERATION BEAM on ${target.name}!`
-            : `BOSS LOCK-ON: ${this.bossShip.name} charging OBLITERATION BEAM on ${target.name}! Get behind ${this.tankShip.name}!`,
+            ? `The Leviathan aims its beam at ${target.name}.`
+            : `The Leviathan aims its beam at ${target.name}.`,
           'system'
         );
       }
@@ -592,7 +592,7 @@ export class BossRaidModeController {
     if (!blocked) {
       soundManager.playHullImpact();
       engine.addLog(
-        `DIRECT HIT! Obliteration Beam struck ${target.name} for ${damage}! Get behind ${this.tankShip.name} next time!`,
+        `The beam hit ${target.name} for ${damage}.`,
         'damage_hull',
         damage,
         target.isPlayer ? 'enemy' : 'system'
@@ -600,7 +600,7 @@ export class BossRaidModeController {
     } else if (target.id !== this.tankShip.id) {
       soundManager.playShieldHit();
       engine.addLog(
-        `BEAM INTERCEPTED! ${this.tankShip.name} blocked the Obliteration Beam for ${target.name}!`,
+        `${this.tankShip.name} blocked the beam for ${target.name}.`,
         'ability',
         damage,
         'player'

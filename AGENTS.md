@@ -16,6 +16,16 @@ There is no automated test suite. Run lint and build, then check the change in t
 - Letter keys steer. The arrow keys move shield strength to that side (`src/game/shieldFlow.ts`).
 - Every weapon has a cooldown, and the player sees it (`shipGuns.ts`, `Guns` in `hudParts.tsx`).
 
+## One interface for every map
+
+Every map uses the same look and layout: crew or ship at the top left, boss or target at the top centre with one line of advice, menu buttons and radar at the top right, messages at the bottom left, and shield sides, weapons and throttle at the bottom centre. Panels, bars, ability buttons and gun cooldowns are in `components/hudParts.tsx`, the shield picture in `ShieldArcs.tsx`.
+
+- Raids: `components/raid/RaidHud.tsx`. Haven Reach: `components/zone/ZoneHud.tsx`. The Leviathan fight, duel, patrol, defense and siege: `components/fleet/FleetHud.tsx`.
+- `components/fleet/FleetTouch.tsx` is the same display for phones and tablets, with steering buttons. Only the missions of `fleet/` have a touch layout.
+- `fleet/controls.ts` lists the buttons of each ship. The keys themselves are in `App.tsx`, so change both together.
+- `game/leviathanAdvice.ts` picks the one instruction shown in the Leviathan fight.
+- Text is short and plain, without words in capitals. Everything has to fit at 1024 x 600.
+
 ## Published page
 
 The game is also published as a private claude.ai page called SpaceRPG. The owner wants every finished and tested change on `main` and on this page without being asked again (25 December 2026). Build it with the script below, which uses relative paths, starts on the role select of The Singing Storm and copies only the models the game loads, then republish the folder in full:
@@ -28,7 +38,7 @@ The game is also published as a private claude.ai page called SpaceRPG. The owne
 
     npx tsx scripts/raid-sim.ts        # or: raid-sim.ts 8 autopilot
 
-The computer-flown crew should win nearly every time in 5 to 7 minutes with the support ship under 20% of the damage, and every row with an idle player should be a defeat.
+The computer-flown crew should win nearly every time in 7 to 11 minutes with the support ship under 20% of the damage, and every row with an idle player should be a defeat.
 
 ## Five-ship raids
 

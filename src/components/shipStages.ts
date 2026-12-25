@@ -1,13 +1,13 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { ShipModelBuilder } from '../game/shipModelBuilder';
-import type { Faction, ModelType } from '../types';
+import type { CarrierDesignId, Faction, ModelType } from '../types';
 
 /**
  * Turning models for a row of ship cards. One renderer draws all of them and copies each picture to its card.
  * Returns the refs of the elements that hold the pictures. `ships` is only read once.
  */
-export function useShipStages(ships: { model: ModelType; faction: Faction }[], chosen: number) {
+export function useShipStages(ships: { model: ModelType; faction: Faction; design?: CarrierDesignId }[], chosen: number) {
   const stages = useRef<(HTMLDivElement | null)[]>([]);
   const first = useRef(ships);
   const chosenRef = useRef(chosen);
@@ -24,10 +24,9 @@ export function useShipStages(ships: { model: ModelType; faction: Faction }[], c
     rim.position.set(-5, -2, -7);
     scene.add(sun, rim);
     const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
-    const models = first.current.map(({ model: type, faction }) => {
-      const model = ShipModelBuilder.createShipMesh(type, faction);
-      const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()).length();
-      return { model, reach: size * 1.5 };
+    const models = first.current.map(({ model: type, faction, design }) => {
+      const model = ShipModelBuilder.createShipMesh(type, faction, undefined, design);
+      return { model, parts: 0, reach: 1 };
     });
     const canvases = stages.current.map((stage) => {
       const canvas = document.createElement('canvas');
@@ -42,7 +41,17 @@ export function useShipStages(ships: { model: ModelType; faction: Faction }[], c
       frame = requestAnimationFrame(draw);
       const time = still ? 1.2 : (performance.now() - start) / 1000;
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
-      models.forEach(({ model, reach }, i) => {
+      models.forEach((stand, i) => {
+        const { model } = stand;
+        let parts = 0;
+        model.traverse(() => parts++);
+        if (parts !== stand.parts) { // some hulls load later
+          stand.parts = parts;
+          model.rotation.y = 0;
+          model.updateMatrixWorld(true);
+          stand.reach = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()).length() * 1.5;
+        }
+        const { reach } = stand;
         const stage = stages.current[i];
         const pen = canvases[i].getContext('2d');
         const width = Math.round((stage?.clientWidth ?? 0) * ratio);

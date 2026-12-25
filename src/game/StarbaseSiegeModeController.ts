@@ -100,7 +100,7 @@ export class StarbaseSiegeModeController {
       const betaMinions = this.waveSpawnerBeta.spawnWave();
 
       engine.enemies.push(...alphaMinions, ...betaMinions);
-      engine.addLog(`[WAVE ${this.currentWaveCount}] Reinforcements launched down central lane!`, 'system');
+      engine.addLog(`Wave ${this.currentWaveCount} is on its way.`, 'system');
     }
 
     // B. Minion AI Execution
@@ -167,10 +167,10 @@ export class StarbaseSiegeModeController {
     // D. Starbase Siege Win / Loss Evaluation
     if (this.betaStarbase.isDestroyed && this.matchResult === 'in_progress') {
       this.matchResult = 'victory';
-      engine.addLog('=== VICTORY! Enemy Starbase Destroyed! Sector Secured! ===', 'kill');
+      engine.addLog('The enemy starbase is destroyed.', 'kill');
     } else if ((this.alphaStarbase.isDestroyed || engine.player.isDestroyed) && this.matchResult === 'in_progress') {
       this.matchResult = 'defeat';
-      engine.addLog('=== DEFEAT! Starbase Alpha has fallen! ===', 'kill');
+      engine.addLog('Your side has lost the siege.', 'kill');
     }
   }
 }

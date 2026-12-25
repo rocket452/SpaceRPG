@@ -2,6 +2,7 @@
 import { soundManager } from '../../audio/soundManager';
 import type { Asteroid, ShieldArcKey, ShipEntity } from '../../types';
 import { flightOf, stopping } from '../flight';
+import { whyNoGun } from '../shipGuns';
 import { runFlow, ShieldFlow, startFlow } from '../shieldFlow';
 import { AsteroidObject } from '../Asteroid';
 import { DirectionalShieldSystem } from '../DirectionalShieldSystem';
@@ -247,20 +248,9 @@ export class HuntingZoneController {
     const { ship, attacking, safe } = this.me;
     const target = attacking ? this.mobById(ship.targetId) : undefined;
     if (target?.mob!.mode === 'return') this.stopAttack(); // it gave up and cannot be hurt on its way home
-    const wrong = target && (safe ? 'Weapons are off here, leave the ring first' : this.whyNoGun(ship, target));
+    const wrong = target && (safe ? 'Weapons are off here, leave the ring first' : whyNoGun(ship, target));
     this.aimless = wrong ? this.aimless + dt : 0;
     this.aim = wrong && this.aimless > 0.4 ? wrong : null;
-  }
-
-  private whyNoGun(ship: ShipEntity, target: ShipEntity): string | null {
-    const guns = ship.weapons.filter((w) => !w.isTorpedo && !w.isHealHull && !w.isHealShield && gap(target.position, ship.position) <= w.range - 1);
-    if (!guns.length) return 'Too far away, fly closer';
-    const bears = (turn: number) => guns.some((w) => SpaceCombatEngine.isInFiringArc(ship.position, ship.rotation.y + turn, target.position, w.firingArc, w));
-    for (let turn = 0; turn < Math.PI; turn += 0.1) {
-      if (bears(turn)) return turn ? 'Turn left to aim' : null;
-      if (bears(-turn)) return 'Turn right to aim';
-    }
-    return null;
   }
 
   /** Arrow keys: moves shield strength to one side. */

@@ -376,27 +376,26 @@ export const MISSIONS: Mission[] = [
   },
   {
     id: 'mission_boss_raid',
-    title: 'MMO Boss Raid: Omega Leviathan',
-    description: 'Holy-Trinity MMO Raid: Pilot Vanguard (Tank), Dragoon (DPS), or Sanctuary (Support). The stationary Boss fires on the Tank, charges its Obliteration Beam on a different ship each time and sets allies on fire. If your ship is lost, you carry on in a surviving one.',
+    title: 'Raid: The Omega Leviathan',
+    description: 'A crew of three against a dreadnought that holds its place. It fires at the tank, aims its Obliteration Beam at a different ship each time and sets ships on fire. You can change ships during the fight, and if yours is lost you carry on in another.',
     difficulty: 'Admiral',
     objectives: [
-      'Vanguard (Tank): move between the Boss and its next beam target to block the Obliteration Beam',
-      'Dragoon (DPS): break a shield generator with charged plasma, then hit the open side for 20 seconds',
-      'Sanctuary (Support): repair burning allies twice to put the fire out, and keep hulls topped up',
-      'Destroy the Omega Leviathan Dreadnought'
+      'Vanguard: fly between the Leviathan and the ship its beam is aimed at',
+      'Dragoon: break a shield generator with a charged Plasma Shot, then attack the open side for 20 seconds',
+      'Sanctuary: repair a burning ship twice to put the fire out, and keep the hulls up'
     ],
     isBossRaidMode: true,
     enemies: [],
   },
   {
     id: 'mission_1v1_duel',
-    title: '1v1 Asymmetric Duel',
-    description: 'High-stakes tactical 1v1 duel between The Vanguard Brawler and The Vector Dragoon. Master broadsides, shield cycling, and 90° thrust-vector bursts!',
+    title: 'Duel: Vanguard and Dragoon',
+    description: 'A heavy ship against a fast one. Turn a fresh shield side to each attack and choose your moment to strike.',
     difficulty: 'Admiral',
     objectives: [
-      'Deplete target shield quadrant to trigger hull bleed-through',
-      'Use Shield_Rebalance or Vector_Burst active utilities',
-      'Destroy target primary hull health'
+      'Wear down one shield side, then hit the hull behind it',
+      'Move shield strength to the side that is being hit',
+      'Destroy the other ship'
     ],
     enemies: [
       { shipClassId: 'vector_dragoon', count: 1, namePrefix: 'Vector Dragoon Skirmisher' },
@@ -405,9 +404,9 @@ export const MISSIONS: Mission[] = [
   {
     id: 'mission_1',
     title: 'Neutral Zone Patrol',
-    description: 'Scout Sector 001 near the asteroid field. Intercept an enemy Vector Dragoon skirmisher in a tactical 1v1 duel.',
+    description: 'One enemy Dragoon near an asteroid field. A good first fight.',
     difficulty: 'Cadet',
-    objectives: ['Eliminate the Vector Dragoon Skirmisher', 'Protect your ship\'s 4 shield arcs from being depleted'],
+    objectives: ['Destroy the enemy Dragoon', 'Keep all four shield sides up'],
     enemies: [
       { shipClassId: 'vector_dragoon', count: 1, namePrefix: 'IKS Dragoon' },
     ],
@@ -415,9 +414,9 @@ export const MISSIONS: Mission[] = [
   {
     id: 'mission_2',
     title: 'Starbase Sector Defense',
-    description: 'An enemy flagship has arrived near Starbase 47. Protect the starbase in 1v1 combat!',
+    description: 'An enemy flagship has arrived at one of your starbases. Protect it.',
     difficulty: 'Commander',
-    objectives: ['Defend Starbase 47', 'Destroy opposing flagship in 1v1 combat', 'Target enemy subsystems'],
+    objectives: ['Destroy the enemy flagship'],
     hasStation: true,
     enemies: [
       { shipClassId: 'vector_dragoon', count: 1, namePrefix: 'Vector Dragoon Leader' },
@@ -425,14 +424,13 @@ export const MISSIONS: Mission[] = [
   },
   {
     id: 'mission_4',
-    title: 'Starbase Siege (MOBA Wave Push)',
-    description: 'Tactical MOBA match: Escort automated drone waves down the central lane. Draw Starbase turret aggro with allied minions, strip enemy base directional shields, and destroy the enemy station!',
+    title: 'Starbase Siege',
+    description: 'Two starbases send waves of small ships at each other. Fly with your waves and bring down the enemy base before yours falls.',
     difficulty: 'Admiral',
     objectives: [
-      'Escort allied drone waves down the central lane',
-      'Use minion wave to absorb Starbase turret aggro',
-      'Maneuver to strip Starbase 4-quadrant shields',
-      'Destroy Starbase Beta before Alpha falls'
+      'Fly along with your waves to the enemy starbase',
+      'Let them draw the fire of its guns',
+      'Wear down one of its shield sides, then hit the hull behind it'
     ],
     hasStation: true,
     isSiegeMode: true,

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { soundManager } from '../../audio/soundManager';
 import { MISSIONS } from '../../game/shipPresets';
 import { DIVERT_KEYS } from '../../game/shieldFlow';
+import type { RaidRole } from '../../game/BossRaidModeController';
 import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { HuntingZoneController } from '../../game/zone/HuntingZoneController';
 import { forgetProgress, loadProgress, newProgress, saveProgress } from '../../game/zone/zoneProgress';
@@ -14,7 +15,7 @@ import { ZoneHud } from './ZoneHud';
 
 interface HuntingZoneProps {
   mission: Mission;
-  onSelectMission: (mission: Mission) => void;
+  onSelectMission: (mission: Mission, role?: RaidRole) => void;
 }
 
 interface Hunt {
@@ -268,9 +269,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
       {showMissions && (
         <MissionSelectModal
           currentMission={mission}
-          selectedRaidRole="tank"
-          onSelectMission={onSelectMission}
-          onSelectRaidRole={() => undefined}
+          onStart={onSelectMission}
           onClose={() => setShowMissions(false)}
         />
       )}

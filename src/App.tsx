@@ -7,28 +7,19 @@ import { DIVERT_KEYS } from './game/shieldFlow';
 import { ShieldArcKey, ShipClass, ShipEntity, SubsystemType, Mission, Weapon } from './types';
 import { WeaponHardpoint } from './game/WeaponHardpoint';
 import { ThreeCanvas } from './components/ThreeCanvas';
-import { ShieldStatusWidget } from './components/ShieldStatusWidget';
-import { PowerManagementHUD } from './components/PowerManagementHUD';
-import { TargetPanel } from './components/TargetPanel';
-import { HelmControls } from './components/HelmControls';
-import { WeaponsBar } from './components/WeaponsBar';
-import { AbilitiesBar } from './components/AbilitiesBar';
-import { CombatLogWidget } from './components/CombatLogWidget';
-import { HeaderBar } from './components/HeaderBar';
-import { MobileHUD } from './components/MobileHUD';
-import { Minimap } from './components/Minimap';
-import { ShipCustomizerModal } from './components/ShipCustomizerModal';
+import { clock } from './components/raid/RaidHud';
+import { FleetHud } from './components/fleet/FleetHud';
+import { FleetResult } from './components/fleet/FleetResult';
+import { FleetShips } from './components/fleet/FleetShips';
+import { FleetTouch } from './components/fleet/FleetTouch';
+import { isCarrier } from './components/fleet/controls';
 import { MissionSelectModal } from './components/MissionSelectModal';
-import { HangarStatusHUD } from './components/HangarStatusHUD';
-import { HotkeysGuideWidget } from './components/HotkeysGuideWidget';
-import { BossRaidHUD } from './components/BossRaidHUD';
 import { BossRaidModeController, RaidRole } from './game/BossRaidModeController';
 import { RaidScreen } from './components/raid/RaidScreen';
 import { RAIDS } from './components/raid/raids';
 import { HuntingZone } from './components/zone/HuntingZone';
 import { soundManager } from './audio/soundManager';
 import { groupShipWeapons } from './utils/weaponUtils';
-import { Shield, Skull, Trophy, RefreshCw } from 'lucide-react';
 
 export default function App() {
   const [currentShipClass, setCurrentShipClass] = useState<ShipClass>(PLAYABLE_SHIP_ARCHETYPES.vanguard_brawler);
@@ -52,7 +43,7 @@ export default function App() {
   // Auto-detect mobile / tablet / small screens, but allow user toggle
   const detectCompactMode = () => {
     if (typeof window === 'undefined') return false;
-    const isSmallWidth = window.innerWidth < 1024;
+    const isSmallWidth = window.innerWidth < 960;
     const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     return isSmallWidth || (isTouchDevice && window.innerWidth < 1280);
   };
@@ -191,15 +182,6 @@ export default function App() {
             Math.hypot(a.position.x - bossShip.position.x, a.position.z - bossShip.position.z) > 90
         );
 
-        engine.addLog(
-          `BOSS RAID ENGAGED: Vanguard (Tank), Dragoon (DPS), and Sanctuary (Support) vs ${bossShip.name}!`,
-          'system'
-        );
-        engine.addLog(
-          `RAID ORDERS: Break shield generators to open the boss, put out fires, and get behind the Vanguard when the Obliteration Beam locks on!`,
-          'ability'
-        );
-
         setCurrentShipClass(playerEntity.shipClass);
         setCameraMode('isometric');
         engineRef.current = engine;
@@ -328,6 +310,7 @@ export default function App() {
 
     // Swap in engine
     engine.player = targetShip;
+    engine.shieldFlow = null;
     engine.enemies[targetEnemyIdx] = oldPlayer;
 
     if (targetShip.raidRole === 'tank' || targetShip.raidRole === 'dps' || targetShip.raidRole === 'support') {
@@ -335,7 +318,7 @@ export default function App() {
     }
 
     engine.addLog(
-      `[COMMAND TRANSFER] Transferred pilot authority to ${targetShip.name} (${targetShip.shipClass.name})!`,
+      `You now fly ${targetShip.name}.`,
       'system'
     );
 
@@ -357,7 +340,7 @@ export default function App() {
       // Raid: when your ship goes down you carry on in a surviving one
       const survivor = engine.player.isDestroyed ? engine.bossRaidController?.getSurvivors()[0] : undefined;
       if (survivor) handleTakeControlOfShip(survivor.id);
-      if (engine.player.isDestroyed) return;
+      if (engine.player.isDestroyed || engine.paused) return;
 
       const player = engine.player;
       const keys = pressedKeysRef.current;
@@ -452,7 +435,11 @@ export default function App() {
       }
 
       const engine = engineRef.current;
-      if (!engine || !engine.player || engine.player.isDestroyed) return;
+      if (engine?.paused && e.code === 'Escape') {
+        setShowHangar(false);
+        setShowMissions(false);
+      }
+      if (!engine || !engine.player || engine.player.isDestroyed || engine.paused) return;
 
       const player = engine.player;
 
@@ -518,6 +505,7 @@ export default function App() {
           case 'KeyX':
             // All Stop
             player.targetSpeed = 0;
+            player.waypoint = null;
             break;
           case 'Digit1':
             // [1] MAX WEAPONS
@@ -560,13 +548,7 @@ export default function App() {
           case 'Space':
             // Spacebar: Launch Drone on Carrier, or Fire Primary Weapon Group
             {
-              const isCarrier =
-                player.shipClass.modelType === 'carrier' ||
-                player.shipClass.id.includes('carrier') ||
-                player.shipClass.id.includes('aegis') ||
-                player.shipClass.id.includes('hive') ||
-                !!player.hangarState;
-              if (isCarrier) {
+              if (isCarrier(player)) {
                 engine.launchDrone(player);
               } else {
                 const groups = groupShipWeapons(player.weapons);
@@ -587,6 +569,8 @@ export default function App() {
               const isDragoon = player.shipClass.id.includes('dragoon') || player.shipClass.id.includes('interceptor');
               if (isDragoon) {
                 engine.startPlasmaCharge(player);
+              } else if (isCarrier(player)) {
+                engine.useAbility(player, 'swarm_detonation');
               } else {
                 const groups = groupShipWeapons(player.weapons);
                 if (groups[1]) {
@@ -613,13 +597,14 @@ export default function App() {
             // Hotkey T: Fire Weapon Group 3 or Ability 1
             {
               const groups = groupShipWeapons(player.weapons);
-              if (groups[2]) {
-                const isHealGroup = groups[2].weapons.some((w) => w.isHealShield || w.isHealHull);
+              const group = isCarrier(player) ? groups[0] : groups[2];
+              if (group) {
+                const isHealGroup = group.weapons.some((w) => w.isHealShield || w.isHealHull);
                 const currentSelected = player.targetId
                   ? engine.enemies.find((en) => en.id === player.targetId && !en.isDestroyed) || null
                   : null;
                 const target = isHealGroup ? currentSelected : getOrAcquireTarget();
-                engine.fireWeaponGroup(player, groups[2].indices, target || undefined);
+                engine.fireWeaponGroup(player, group.indices, target || undefined);
               } else if (player.abilities[0]) {
                 engine.useAbility(player, player.abilities[0].id);
               }
@@ -628,13 +613,7 @@ export default function App() {
           case 'KeyR':
             // Hotkey [R]: Recall Drone Swarm for Carrier, or BOff Skill 2
             {
-              const isCarrier =
-                player.shipClass.modelType === 'carrier' ||
-                player.shipClass.id.includes('carrier') ||
-                player.shipClass.id.includes('aegis') ||
-                player.shipClass.id.includes('hive') ||
-                !!player.hangarState;
-              if (isCarrier) {
+              if (isCarrier(player)) {
                 engine.recallSwarm(player);
               } else if (player.abilities[1]) {
                 engine.useAbility(player, player.abilities[1].id);
@@ -713,10 +692,11 @@ export default function App() {
     };
   }, []);
 
-  const selectMission = (mission: Mission) => {
+  const selectMission = (mission: Mission, role = raidRole) => {
     setCurrentMission(mission);
+    setRaidRole(role);
     if (mission.isHuntingZone || mission.raid) engineRef.current = null; // it runs its own engine
-    else initEngine(currentShipClass, mission, raidRole);
+    else initEngine(currentShipClass, mission, role);
   };
 
   const raidKit = RAIDS.find((kit) => kit.id === currentMission.raid);
@@ -733,277 +713,69 @@ export default function App() {
   );
   const targetEnemy = engine.enemies.find((e) => e.id === player.targetId && !e.isDestroyed) || null;
 
-  const targetDistance = targetEnemy
-    ? Math.hypot(
-        targetEnemy.position.x - player.position.x,
-        targetEnemy.position.y - player.position.y,
-        targetEnemy.position.z - player.position.z
-      )
-    : null;
-
-  const isVictory = engine.bossRaidController
-    ? engine.bossRaidController.matchResult === 'victory'
-    : activeHostiles.length === 0;
-  const isDefeat = engine.bossRaidController
-    ? engine.bossRaidController.matchResult === 'defeat'
-    : player.isDestroyed;
+  const { bossRaidController: raid, siegeController: siege } = engine;
+  const result = (raid ?? siege)?.matchResult;
+  const won = result ? result === 'victory' : activeHostiles.length === 0;
+  const lost = result ? result === 'defeat' : player.isDestroyed;
+  const restart = () => initEngine(currentShipClass, currentMission, raidRole);
+  const Hud = useCompactHud ? FleetTouch : FleetHud;
+  engine.paused = showHangar || showMissions;
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-slate-950 font-sans text-slate-100 overflow-hidden select-none">
-      {/* Top Navigation Header (Desktop / Full HUD Mode) */}
-      {!useCompactHud && (
-        <div className="h-[50px] w-full shrink-0 z-20 relative overflow-visible">
-          <div className="w-[109.89%] origin-top-left transform scale-[0.91]">
-            <HeaderBar
-              cameraMode={cameraMode}
-              useCompactHud={useCompactHud}
-              onSetCameraMode={setCameraMode}
-              onToggleCompactHud={() => setUseCompactHud(!useCompactHud)}
-              onOpenHangar={() => setShowHangar(true)}
-              onOpenMissions={() => setShowMissions(true)}
-              onRestart={() => initEngine(currentShipClass, currentMission, raidRole)}
-              isMuted={isMuted}
-              onToggleMute={() => setIsMuted(soundManager.toggleMute())}
-            />
-          </div>
-        </div>
+    <div className="relative h-screen w-screen select-none overflow-hidden bg-[#050c14] font-sans text-slate-100">
+      <ThreeCanvas
+        engine={engine}
+        cameraMode={cameraMode}
+        selectedTargetId={player.targetId}
+        onSelectShip={(id) => (player.targetId = id)}
+        cornerClass={useCompactHud ? 'top-[160px] right-2 max-sm:top-[256px]' : 'bottom-[222px] right-3'}
+      />
+
+      <Hud
+        engine={engine}
+        mission={currentMission}
+        target={targetEnemy}
+        autoFire={autoFire}
+        cameraMode={cameraMode}
+        isMuted={isMuted}
+        onAutoFire={() => setAutoFire(!autoFire)}
+        onCamera={setCameraMode}
+        onMute={() => setIsMuted(soundManager.toggleMute())}
+        onShips={() => setShowHangar(true)}
+        onMissions={() => setShowMissions(true)}
+        onRestart={restart}
+        onTakeOver={handleTakeControlOfShip}
+        onLayout={() => setUseCompactHud(!useCompactHud)}
+      />
+
+      {(won || lost) && (
+        <FleetResult
+          won={won}
+          title={won ? 'Victory' : raid ? 'The crew was lost' : siege && !player.isDestroyed ? 'Your starbase was destroyed' : 'Your ship was lost'}
+          text={won ? (raid ? `You brought down the Omega Leviathan in ${clock(raid.elapsedTime)}.` : `${currentMission.title} is done.`)
+            : raid ? `The Omega Leviathan had ${Math.ceil((raid.bossShip.hull / raid.bossShip.maxHull) * 100)}% of its hull left. Block every beam, break its shield generators and put out fires fast.`
+              : 'Keep your strongest shield side towards the enemy. The arrow keys move strength to the side that needs it.'}
+          onAgain={restart}
+          onShips={() => setShowHangar(true)}
+          onMissions={() => setShowMissions(true)}
+        />
       )}
 
-      {/* Main 3D Viewport with HUD Overlays */}
-      <div className="relative flex-1 w-full h-full">
-        {/* Three.js 3D WebGL Canvas */}
-        <ThreeCanvas
-          engine={engine}
-          cameraMode={cameraMode}
-          selectedTargetId={player.targetId}
-          onSelectShip={(id) => (player.targetId = id)}
-          cornerClass={useCompactHud ? 'top-[124px] right-2' : undefined}
-        />
-
-        {useCompactHud ? (
-          <MobileHUD
-            engine={engine}
-            player={player}
-            targetEnemy={targetEnemy}
-            targetDistance={targetDistance}
-            autoFire={autoFire}
-            cameraMode={cameraMode}
-            isMuted={isMuted}
-            useCompactHud={useCompactHud}
-            onSetCameraMode={setCameraMode}
-            onToggleCompactHud={() => setUseCompactHud(!useCompactHud)}
-            onOpenHangar={() => setShowHangar(true)}
-            onOpenMissions={() => setShowMissions(true)}
-            onRestart={() => initEngine(currentShipClass, currentMission, raidRole)}
-            onToggleMute={() => setIsMuted(soundManager.toggleMute())}
-            onToggleAutoFire={() => setAutoFire(!autoFire)}
-            onCycleTarget={() => engine.cycleTarget(player)}
-          />
-        ) : (
-          <>
-            {/* Top-Center Boss Raid HUD Overlay */}
-            {engine.bossRaidController && (
-              <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 origin-top transform scale-[0.91] w-full max-w-[540px] pointer-events-none">
-                <BossRaidHUD
-                  raidController={engine.bossRaidController}
-                  playerShipId={player.id}
-                  selectedTargetId={player.targetId}
-                  onSelectTarget={(id) => {
-                    player.targetId = id;
-                    setTick((t) => t + 1);
-                  }}
-                  onTakeControlOfShip={handleTakeControlOfShip}
-                />
-              </div>
-            )}
-
-            {/* HUD Left Column: Hotkeys Reference, 4 Shield Arcs, Power Shunt Core, & Tactical Radar */}
-            <div className="absolute top-2 left-2 z-20 flex flex-col gap-1.5 origin-top-left transform scale-[0.88] pointer-events-none [&>*]:pointer-events-auto max-h-[calc(100vh-16px)] overflow-y-auto no-scrollbar">
-              {/* 0. Collapsible Command Hotkeys Reference */}
-              <HotkeysGuideWidget ship={player} />
-
-              {/* 1. Shield Status & 4 Arcs */}
-              <ShieldStatusWidget
-                shields={player.shields}
-                shieldTargets={player.shieldTargets}
-                hull={player.hull}
-                maxHull={player.maxHull}
-                shipName={player.name}
-                modelType={player.shipClass.modelType}
-                rebalanceCooldown={
-                  player.abilities.find((a) => a.id === 'distribute_shields')?.currentCooldown ?? 0
-                }
-                maxRebalanceCooldown={
-                  player.abilities.find((a) => a.id === 'distribute_shields')?.cooldown ?? 12
-                }
-                onDistributeShields={() => {
-                  engine.useAbility(player, 'distribute_shields');
-                }}
-                onRerouteShields={(arcKey) => engine.rerouteShields(arcKey)}
-              />
-
-              {/* 2. Subsystem Power Re-routing ("POWER SHUNT CORE") */}
-              {player.powerController && (
-                <PowerManagementHUD
-                  controller={player.powerController}
-                  onSelectProfile={(p) => engine.setPowerPreset(player, p)}
-                />
-              )}
-
-              {/* 3. Tactical Minimap Radar */}
-              <Minimap
-                engine={engine}
-                onSelectTarget={(id) => (player.targetId = id)}
-              />
-            </div>
-
-            {/* HUD Top Right: Target Inspector & Sector Telemetry */}
-            <div className="absolute top-2 right-2 z-10 space-y-3 origin-top-right transform scale-[0.91]">
-              <TargetPanel
-                target={targetEnemy}
-                playerPos={player.position}
-                playerRotY={player.rotation.y}
-                playerTeam={playerTeam}
-                onClearTarget={() => (player.targetId = null)}
-              />
-
-              {/* Tactical Telemetry Log */}
-              <CombatLogWidget logs={engine.combatLogs} />
-            </div>
-
-            {/* HUD Bottom Right: Helm Controls */}
-            <div className="absolute bottom-2 right-2 z-10 origin-bottom-right transform scale-[0.91]">
-              <HelmControls
-                speed={player.speed}
-                maxSpeed={player.shipClass.maxSpeed}
-                targetSpeed={player.targetSpeed}
-                rotationY={player.rotation.y}
-                onSetTargetSpeed={(val) => (player.targetSpeed = val)}
-                onTurnLeft={() => {
-                  const turnRateRad = (player.shipClass.turnRate * Math.PI) / 180;
-                  player.targetAngularVelocity = turnRateRad;
-                }}
-                onTurnRight={() => {
-                  const turnRateRad = (player.shipClass.turnRate * Math.PI) / 180;
-                  player.targetAngularVelocity = -turnRateRad;
-                }}
-                onStopTurning={() => {
-                  player.targetAngularVelocity = 0;
-                }}
-                onStop={() => (player.targetSpeed = 0)}
-                onFullSpeed={() => (player.targetSpeed = player.shipClass.maxSpeed)}
-              />
-            </div>
-
-            {/* HUD Bottom Center: Tactical Weapons & Class Utility Bar */}
-            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-2 origin-bottom transform scale-[0.91]">
-              <WeaponsBar
-                weapons={player.weapons}
-                abilities={player.abilities}
-                autoFire={autoFire}
-                player={player}
-                target={targetEnemy}
-                onFireWeaponGroup={(indices) => {
-                  engine.fireWeaponGroup(player, indices, targetEnemy || undefined);
-                }}
-                onUseAbility={(id) => engine.useAbility(player, id)}
-                onToggleAutoFire={() => setAutoFire(!autoFire)}
-              />
-            </div>
-
-            {/* Aegis Hive-Carrier Swarm HUD Overlay */}
-            <HangarStatusHUD
-              ship={player}
-              onLaunch={() => engine.launchDrone(player)}
-              onRecall={() => engine.recallSwarm(player)}
-              onDetonate={() => engine.useAbility(player, 'swarm_detonation')}
-              onSelectCarrierDesign={(designId) => {
-                player.carrierDesign = designId;
-                player.shipClass.carrierDesign = designId;
-                setCurrentShipClass({
-                  ...player.shipClass,
-                  carrierDesign: designId,
-                });
-                setTick((t) => t + 1);
-              }}
-            />
-          </>
-        )}
-
-        {/* Victory Banner */}
-        {isVictory && (
-          <div className="absolute inset-0 z-40 bg-black/75 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center">
-            <Trophy className="w-16 h-16 text-amber-400 mb-2 animate-bounce" />
-            <h2 className="text-3xl font-black uppercase text-amber-400 tracking-widest mb-1">
-              SECTOR VICTORY ACQUIRED!
-            </h2>
-            <p className="text-sm text-slate-300 mb-6 max-w-md">
-              All hostile contacts in Sector {currentMission.title} eliminated. All 4 shield arcs held operational.
-            </p>
-            <button
-              onClick={() => initEngine(currentShipClass, currentMission, raidRole)}
-              className="px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold tracking-wide transition shadow-lg shadow-amber-500/20 flex items-center gap-2"
-            >
-              <RefreshCw className="w-5 h-5" /> RE-ENGAGE SIMULATION
-            </button>
-          </div>
-        )}
-
-        {/* Defeat Banner */}
-        {isDefeat && (
-          <div className="absolute inset-0 z-40 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center">
-            <Skull className="w-16 h-16 text-red-500 mb-2 animate-pulse" />
-            <h2 className="text-3xl font-black uppercase text-red-500 tracking-widest mb-1">
-              {engine.bossRaidController ? 'ALL THREE SHIPS LOST' : 'SHIP DESTROYED - HULL BREACHED'}
-            </h2>
-            <p className="text-sm text-slate-300 mb-6 max-w-md">
-              {engine.bossRaidController
-                ? `The Omega Leviathan had ${Math.ceil((engine.bossRaidController.bossShip.hull / engine.bossRaidController.bossShip.maxHull) * 100)}% hull left. Block every beam, break its shield generators and put out fires fast.`
-                : 'Your starship was destroyed after shield arc failure. Redistribute power and equalize shields in next engagement.'}
-            </p>
-            <button
-              onClick={() => initEngine(currentShipClass, currentMission, raidRole)}
-              className="px-6 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold tracking-wide transition shadow-lg shadow-red-600/30 flex items-center gap-2"
-            >
-              <RefreshCw className="w-5 h-5" /> REBUILD SHIP & RETRY
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Modals */}
       {showHangar && (
-        <ShipCustomizerModal
-          currentShipClass={currentShipClass}
-          onSelectShipClass={(sc) => {
-            setCurrentShipClass(sc);
-            let nextRole = raidRole;
-            if (currentMission.isBossRaidMode) {
-              if (sc.id.includes('brawler') || sc.id.includes('dreadnought')) nextRole = 'tank';
-              else if (sc.id.includes('dragoon') || sc.id.includes('interceptor')) nextRole = 'dps';
-              else if (sc.id.includes('support') || sc.id.includes('sanctuary')) nextRole = 'support';
-              setRaidRole(nextRole);
-            }
-            initEngine(sc, currentMission, nextRole);
+        <FleetShips
+          current={currentShipClass}
+          crewOnly={!!raid}
+          onLaunch={(shipClass) => {
+            const role = shipClass.id === 'vanguard_brawler' ? 'tank' : shipClass.id === 'vector_dragoon' ? 'dps' : 'support';
+            setShowHangar(false);
+            setCurrentShipClass(shipClass);
+            if (raid) setRaidRole(role);
+            initEngine(shipClass, currentMission, raid ? role : raidRole);
           }}
           onClose={() => setShowHangar(false)}
         />
       )}
-
-      {showMissions && (
-        <MissionSelectModal
-          currentMission={currentMission}
-          selectedRaidRole={raidRole}
-          onSelectMission={selectMission}
-          onSelectRaidRole={(role) => {
-            setRaidRole(role);
-            if (currentMission.isBossRaidMode) {
-              initEngine(currentShipClass, currentMission, role);
-            }
-          }}
-          onClose={() => setShowMissions(false)}
-        />
-      )}
+      {showMissions && <MissionSelectModal currentMission={currentMission} selectedRaidRole={raidRole} onStart={selectMission} onClose={() => setShowMissions(false)} />}
     </div>
   );
 }

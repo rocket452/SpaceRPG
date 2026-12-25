@@ -244,57 +244,6 @@ export class DirectionalShieldSystem {
   }
 
   /**
-   * Reroutes current shield HP from all other shield arcs to bolster the target arc.
-   * Drains proportionally from other healthy shield arcs.
-   */
-  public static rerouteShieldsToArc(
-    shields: ShieldArcs,
-    targetArcKey: ShieldArcKey,
-    ship?: ShipEntity
-  ): number {
-    const targetArc = shields[targetArcKey];
-    const needed = targetArc.max - targetArc.current;
-    if (needed <= 0) return 0;
-
-    const otherKeys: ShieldArcKey[] = (['front', 'starboard', 'back', 'port'] as ShieldArcKey[])
-      .filter((k) => k !== targetArcKey);
-
-    const totalAvailable = otherKeys.reduce((sum, k) => sum + shields[k].current, 0);
-    if (totalAvailable <= 0) return 0;
-
-    const amountToTransfer = Math.min(needed, totalAvailable);
-
-    const targets: Record<ShieldArcKey, number> = {
-      front: shields.front.current,
-      starboard: shields.starboard.current,
-      back: shields.back.current,
-      port: shields.port.current,
-    };
-
-    // Drain from each other arc proportional to its current shield amount
-    otherKeys.forEach((key) => {
-      if (shields[key].current > 0) {
-        const share = shields[key].current / totalAvailable;
-        const drain = amountToTransfer * share;
-        targets[key] = Math.max(0, Math.round((shields[key].current - drain) * 10) / 10);
-      }
-    });
-
-    targets[targetArcKey] = Math.min(targetArc.max, Math.round((targetArc.current + amountToTransfer) * 10) / 10);
-
-    if (ship) {
-      ship.shieldTargets = targets;
-    } else {
-      otherKeys.forEach((key) => {
-        shields[key].current = targets[key];
-      });
-      targetArc.current = targets[targetArcKey];
-    }
-
-    return Math.round(amountToTransfer * 10) / 10;
-  }
-
-  /**
    * Smoothly interpolates active shield levels toward shieldTargets over time.
    * Transfer rate: ~120 HP/s so a typical transfer takes ~1.5s.
    */

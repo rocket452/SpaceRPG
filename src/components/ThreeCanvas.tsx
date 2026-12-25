@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { RotateCcw, Crosshair } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { SpaceCombatEngine, DRONE_CONTROL_RANGE } from '../game/spaceCombatEngine';
 import { ShipModelBuilder } from '../game/shipModelBuilder';
 import { FiringArc } from '../types';
@@ -14,7 +14,6 @@ import { SingingStormRaid } from '../game/singingStorm/SingingStormRaid';
 import { StormView } from '../game/singingStorm/view/StormView';
 import type { MapView } from '../game/mapView';
 import { ZoneView } from '../game/zone/view/ZoneView';
-import { DragoonReticleHUD } from './DragoonReticleHUD';
 import { FpsReadout } from './FpsReadout';
 
 interface ThreeCanvasProps {
@@ -25,6 +24,9 @@ interface ThreeCanvasProps {
   /** Where the frame rate and the camera button go. */
   cornerClass?: string;
 }
+
+/** The view from above starts with the Leviathan ahead of its attackers. */
+const startYaw = (engine: SpaceCombatEngine) => (engine.bossRaidController ? Math.PI : Math.PI / 4);
 
 /** Brightness of the weapon ranges in Haven Reach, whose bright dust needs more: out of combat, and in it. */
 const ZONE_RANGES = { calm: 1.3, combat: 1.8 };
@@ -65,7 +67,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
   const mouseDownPosRef = useRef({ x: 0, y: 0 });
   const previousMousePosition = useRef({ x: 0, y: 0 });
   const cameraOrbitAngleRef = useRef({ theta: 0, phi: 0.35 });
-  const isoYawRef = useRef<number>(Math.PI / 4);
+  const isoYawRef = useRef<number>(startYaw(engine));
   const isoPitchRef = useRef<number>(Math.atan2(0.85, 1.0));
   const cameraZoomLevelRef = useRef<number>(1.0);
   const initialPinchDistRef = useRef<number>(0);
@@ -100,6 +102,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
   useEffect(() => {
     const isNewEngine = engineRef.current !== engine;
     engineRef.current = engine;
+    if (isNewEngine) isoYawRef.current = startYaw(engine);
 
     if (isNewEngine && sceneRef.current) {
       const scene = sceneRef.current;
@@ -450,7 +453,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     const handleDoubleClick = () => {
       if (mapViewRef.current) return; // there a second click attacks
       cameraOrbitAngleRef.current = { theta: 0, phi: 0.35 };
-      isoYawRef.current = Math.PI / 4;
+      isoYawRef.current = startYaw(engineRef.current);
       isoPitchRef.current = Math.atan2(0.85, 1.0);
       cameraZoomLevelRef.current = 1.0;
     };
@@ -1127,7 +1130,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     } else {
       // 'isometric' or 'target' Camera Mode
       const isSiege = !!combatEngine.siegeController;
-      const baseDist = isSiege ? (isPortrait ? 234 : 338) : (isPortrait ? 45.5 : 84.5);
+      const boss = !!combatEngine.bossRaidController;
+      const baseDist = isSiege ? (isPortrait ? 234 : 338) : isPortrait ? (boss ? 110 : 45.5) : 84.5;
       const isoDist = baseDist * zoomLevel;
 
       if (camMode === 'target') {
@@ -1154,16 +1158,23 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       const offsetZ = horizRadius * Math.cos(isoYawRef.current);
       const offsetY = isoDist * Math.sin(isoPitchRef.current);
 
-      const targetCamX = player.position.x + offsetX;
+      // The Leviathan would be under the display at the top, so there the view looks past the ship
+      const past = boss ? (isPortrait ? 0.1 : 0.24) * isoDist : 0;
+      const pastX = -Math.sin(isoYawRef.current) * past;
+      const pastZ = -Math.cos(isoYawRef.current) * past;
+
+      const targetCamX = player.position.x + offsetX + pastX;
       const targetCamY = player.position.y + offsetY;
-      const targetCamZ = player.position.z + offsetZ;
+      const targetCamZ = player.position.z + offsetZ + pastZ;
 
       camera.position.x = THREE.MathUtils.lerp(camera.position.x, targetCamX, 0.18);
       camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetCamY, 0.18);
       camera.position.z = THREE.MathUtils.lerp(camera.position.z, targetCamZ, 0.18);
 
-      camera.lookAt(player.position.x, player.position.y + (isPortrait ? 1.5 : 0.5), player.position.z);
+      camera.lookAt(player.position.x + pastX, player.position.y + (isPortrait ? 1.5 : 0.5), player.position.z + pastZ);
     }
+
+    combatEngine.viewYaw = Math.atan2(player.position.x - camera.position.x, player.position.z - camera.position.z);
 
     // 3. Render Zoning Ordnance Field Barriers
     updateOrdnancesInScene(scene, combatEngine);
@@ -1467,49 +1478,26 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
   const resetCamera = () => {
     cameraOrbitAngleRef.current = { theta: 0, phi: 0.35 };
-    isoYawRef.current = Math.PI / 4;
+    isoYawRef.current = startYaw(engineRef.current);
     isoPitchRef.current = Math.atan2(0.85, 1.0);
     cameraZoomLevelRef.current = 1.0;
   };
 
-  const targetEnemy =
-    engine.enemies.find((e) => e.id === (selectedTargetId || engine.player.targetId) && !e.isDestroyed) ||
-    engine.enemies.find((e) => !e.isDestroyed) ||
-    null;
-
   return (
     <div
       ref={mountRef}
-      className="relative w-full h-full cursor-crosshair overflow-hidden rounded-xl border border-slate-800 bg-black shadow-2xl select-none touch-none"
+      className="relative w-full h-full cursor-crosshair overflow-hidden bg-black select-none touch-none"
     >
-      {/* Dragoon Charging HUD Reticle Widget */}
-      {!engine.huntingZone && !engine.raid && (
-        <DragoonReticleHUD ship={engine.player} targetEnemy={targetEnemy} atBottom={!!engine.bossRaidController} />
-      )}
-
-      {cameraMode === 'target' && (
-        <div className="absolute top-3 left-3 z-20 flex items-center gap-2 px-3 py-1.5 text-xs font-mono font-bold bg-slate-900/90 border border-cyan-500/50 rounded-lg text-cyan-300 shadow-xl">
-          <Crosshair className="w-4 h-4 text-cyan-400 animate-pulse" />
-          <span>
-            TARGET CAM:{' '}
-            {
-              ([engine.player, ...engine.enemies].find(
-                (s) => s.id === (selectedTargetId || engine.player.targetId) && !s.isDestroyed
-              ) || engine.enemies.find((e) => !e.isDestroyed) || engine.player).name
-            }
-          </span>
-        </div>
-      )}
-
       <div className={`absolute ${cornerClass} z-20 flex items-center gap-1.5`}>
         <FpsReadout />
         <button
           onClick={resetCamera}
           className="flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#071621]/80 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-[#12384a] cursor-pointer"
-          title="Reset Camera Angle to Rear"
+          title="Recenter View"
+          aria-label="Recenter View"
         >
           <RotateCcw className="w-3.5 h-3.5 text-cyan-400" />
-          <span>Recenter View</span>
+          <span className="max-sm:hidden">Recenter View</span>
         </button>
         <FullscreenButton className="rounded-lg bg-[#071621]/80 px-2 py-1.5 text-cyan-400 hover:bg-[#12384a] cursor-pointer" />
       </div>
