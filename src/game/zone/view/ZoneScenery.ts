@@ -68,7 +68,8 @@ export class ZoneScenery {
       const r = ZONE_TUNING.edge + 16 + random() * 70;
       rocks.push({ x: Math.cos(turn) * r, y: -26 + random() * 44, z: Math.sin(turn) * r, size: 9 + random() * 17, area: null });
     }
-    const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
+    // Matt, so the simple lighting looks the same here and costs far less on something that fills the screen
+    const white = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
     [1, 2, 3].forEach((shape) => {
       const own = rocks.filter((_, i) => i % 3 === shape - 1);
       this.group.add(copies(rockGeometry(shape), white, own, (p) => pick(p.area ? ROCK[p.area] : PLAIN), random, 1));

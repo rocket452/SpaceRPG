@@ -35,11 +35,15 @@ The hunt should stay relaxed: common mobs, small packs, one announced attack at 
 
     npx tsx scripts/zone-sim.ts 8 Wisp 1      # minutes, ship, runs; leave out the ship for all three
 
-Expect 3 to 7 seconds per kill, level 4 to 7 after 8 minutes and at most one lost ship. A "lazy" row that spends far less time fighting than the others means the flight assist got stuck.
+Expect 3 to 12 seconds per kill, level 3 to 6 after 5 minutes and at most one lost ship. A "lazy" row that spends far less time fighting than the others means the flight assist got stuck.
 
 ## Combat effects
 
-`src/fx/` draws beams, shields, explosions, trails and glow. The engine never draws: it reports one-off events with `emitEffect`, and `CombatEffects` reads the rest from its state each frame. Each kind of effect is one instanced draw call, so add new looks as styles of an existing batch where possible. Colours above 1 glow. On a slow machine `PostFx` lowers the picture quality by itself; add `?fullfx` to the address to keep it at full quality while comparing pictures.
+`src/fx/` draws beams, shields, explosions, trails and glow. The engine never draws: it reports one-off events with `emitEffect`, and `CombatEffects` reads the rest from its state each frame. Each kind of effect is one instanced draw call, so add new looks as styles of an existing batch where possible. Colours above 1 glow. Below 50 frames per second `PostFx` lowers the resolution in small steps, and keeps it if that does not help; add `?fullfx` to the address to keep it at full quality while comparing pictures.
+
+The number of lights must never change during a battle: with every change all hull shaders compile again and the game stops for a moment. Move one of the existing lights instead. `PostFx.prepare` compiles everything that is in the scene when a battle starts, so put the first copy of a new effect there from the start.
+
+Shields are four separate plates per ship. +X is on a ship's left when you look along its nose, so `port` is at +90 degrees and `starboard` at -90. `ShieldArcs.tsx` draws the same four sides in the display.
 
 ## Skills
 

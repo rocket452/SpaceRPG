@@ -72,8 +72,8 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
         pulseCount: 3,
         soundName: 'phaser',
         arcAngleDegrees: 90, // 90° flank arc
-        localFacingAngle: -Math.PI / 2, // Port (-90°)
-        localPosition: { x: -8, y: 0, z: 0 },
+        localFacingAngle: Math.PI / 2, // Port (+90°)
+        localPosition: { x: 8, y: 0, z: 0 },
       },
       {
         id: 'brawler_starboard_pulse_battery',
@@ -90,8 +90,8 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
         pulseCount: 3,
         soundName: 'phaser',
         arcAngleDegrees: 90, // 90° flank arc
-        localFacingAngle: Math.PI / 2, // Starboard (+90°)
-        localPosition: { x: 8, y: 0, z: 0 },
+        localFacingAngle: -Math.PI / 2, // Starboard (-90°)
+        localPosition: { x: -8, y: 0, z: 0 },
       },
     ],
     get weaponSlots(): Weapon[] {

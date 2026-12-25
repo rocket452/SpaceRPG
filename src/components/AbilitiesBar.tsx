@@ -21,7 +21,7 @@ export const AbilitiesBar: React.FC<AbilitiesBarProps> = ({ abilities, onUseAbil
   };
 
   return (
-    <div className="p-3 rounded-xl bg-slate-900/90 backdrop-blur border border-slate-800 text-slate-100 shadow-2xl flex items-center gap-2 max-w-xl">
+    <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-slate-100 shadow-2xl flex items-center gap-2 max-w-xl">
       <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest px-1 shrink-0">
         BOff Skills
       </div>

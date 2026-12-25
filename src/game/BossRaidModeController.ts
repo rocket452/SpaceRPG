@@ -66,9 +66,9 @@ export interface ReactorFire {
 /** Bearing of each shield side from the bow, matching SpaceCombatEngine.calculateShieldArcHit. */
 const ARC_BEARING: Record<ShieldArcKey, number> = {
   front: 0,
-  starboard: Math.PI / 2,
+  starboard: -Math.PI / 2,
   back: Math.PI,
-  port: -Math.PI / 2,
+  port: Math.PI / 2,
 };
 
 const GENERATOR_NAMES: Record<ShieldArcKey, string> = {

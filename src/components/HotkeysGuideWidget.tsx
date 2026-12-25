@@ -50,7 +50,7 @@ export const HotkeysGuideWidget: React.FC<HotkeysGuideWidgetProps> = ({
       {/* Collapsible Trigger Button */}
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className={`px-3 py-1.5 rounded-xl border transition-all flex items-center gap-2 shadow-lg backdrop-blur text-xs font-bold ${
+        className={`px-3 py-1.5 rounded-xl border transition-all flex items-center gap-2 shadow-lg text-xs font-bold ${
           isOpen
             ? 'bg-amber-500/20 border-amber-500/60 text-amber-300 shadow-amber-500/10'
             : 'bg-slate-900/90 hover:bg-slate-800/90 border-slate-700/80 text-slate-200 hover:text-white'
@@ -71,7 +71,7 @@ export const HotkeysGuideWidget: React.FC<HotkeysGuideWidgetProps> = ({
 
       {/* Expanded Hotkeys Guide Panel */}
       {isOpen && (
-        <div className="absolute top-11 left-0 z-50 w-80 sm:w-96 p-4 rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-amber-500/30 text-slate-100 shadow-2xl shadow-black/80 origin-top-left animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="absolute top-11 left-0 z-50 w-80 sm:w-96 p-4 rounded-2xl bg-slate-950/95 border border-amber-500/30 text-slate-100 shadow-2xl shadow-black/80 origin-top-left animate-in fade-in slide-in-from-top-2 duration-200">
           {/* Header Bar */}
           <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-800">
             <div className="flex items-center gap-2">

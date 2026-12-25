@@ -2,9 +2,9 @@ import { ShieldArcKey, ShieldArcs, ShipEntity } from '../types';
 
 export enum ShieldQuadrant {
   FORE = 'FORE',           // Fore Arc (-45° to +45°)
-  STARBOARD = 'STARBOARD', // Starboard Flank (+45° to +135°)
+  STARBOARD = 'STARBOARD', // Starboard Flank (-135° to -45°)
   AFT = 'AFT',             // Aft Arc (+135° to +180° / -180° to -135°)
-  PORT = 'PORT'            // Port Flank (-135° to -45°)
+  PORT = 'PORT'            // Port Flank (+45° to +135°)
 }
 
 export interface ShieldImpactResult {
@@ -25,9 +25,9 @@ export class DirectionalShieldSystem {
    * 
    * Angle Mapping relative to target's heading (targetRotY):
    * - Fore:      -45° to +45°
-   * - Starboard: +45° to +135°
+   * - Port:      +45° to +135°
    * - Aft:       +135° to +180° / -180° to -135°
-   * - Port:      -135° to -45°
+   * - Starboard: -135° to -45°
    */
   public static calculateImpactQuadrant(
     targetPos: { x: number; y: number; z: number },
@@ -53,14 +53,14 @@ export class DirectionalShieldSystem {
       quadrant = ShieldQuadrant.FORE;
       arcKey = 'front';
     } else if (deg > 45 && deg < 135) {
-      quadrant = ShieldQuadrant.STARBOARD;
-      arcKey = 'starboard';
+      quadrant = ShieldQuadrant.PORT;
+      arcKey = 'port';
     } else if (deg >= 135 || deg <= -135) {
       quadrant = ShieldQuadrant.AFT;
       arcKey = 'back';
     } else {
-      quadrant = ShieldQuadrant.PORT;
-      arcKey = 'port';
+      quadrant = ShieldQuadrant.STARBOARD;
+      arcKey = 'starboard';
     }
 
     return { quadrant, arcKey };

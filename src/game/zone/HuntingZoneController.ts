@@ -218,6 +218,11 @@ export class HuntingZoneController {
     this.course = { x, z };
   }
 
+  /** True while the ship flies itself to a target or to a place the player picked. */
+  get autopilot() {
+    return this.chasing || !!this.course;
+  }
+
   /** The player steers by hand. */
   takeHelm() {
     this.chasing = false;

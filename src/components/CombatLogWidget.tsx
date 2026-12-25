@@ -49,7 +49,7 @@ export const CombatLogWidget: React.FC<CombatLogWidgetProps> = ({ logs }) => {
   };
 
   return (
-    <div className="rounded-xl bg-slate-900/90 backdrop-blur border border-slate-800 text-slate-100 shadow-2xl w-80 overflow-hidden">
+    <div className="rounded-xl bg-slate-900/90 border border-slate-800 text-slate-100 shadow-2xl w-80 overflow-hidden">
       {/* Header */}
       <button
         onClick={() => setIsExpanded(!isExpanded)}

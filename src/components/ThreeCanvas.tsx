@@ -9,12 +9,15 @@ import { PostFx } from '../fx/PostFx';
 import { createLane, createSector, lightZone } from '../fx/zones';
 import { ZoneView } from '../game/zone/view/ZoneView';
 import { DragoonReticleHUD } from './DragoonReticleHUD';
+import { FpsReadout } from './FpsReadout';
 
 interface ThreeCanvasProps {
   engine: SpaceCombatEngine;
   cameraMode: 'follow' | 'target' | 'isometric';
   selectedTargetId: string | null;
   onSelectShip: (id: string) => void;
+  /** Where the frame rate and the camera button go. */
+  cornerClass?: string;
 }
 
 export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
@@ -22,10 +25,13 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
   cameraMode,
   selectedTargetId,
   onSelectShip,
+  cornerClass = 'bottom-3 right-3',
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const targetLightRef = useRef<THREE.PointLight | null>(null);
+  const mineLightRef = useRef<THREE.PointLight | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
 
   // Ship mesh caches
@@ -180,10 +186,11 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     cameraRef.current = camera;
 
     // 3. Renderer Setup
-    const renderer = new THREE.WebGLRenderer(); // edges are smoothed in PostFx
+    // PostFx draws the scene elsewhere first and smooths its edges, so the canvas itself needs no depth.
+    // On laptops with two graphics chips this asks for the fast one.
+    const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance', depth: false });
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
@@ -202,6 +209,14 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     // 5. Deep Space Background (Starfield & Dust)
     createStarfield(scene);
     createAsteroidBelt(scene);
+
+    // One light for whichever ship is targeted and one for the newest mine. The number of lights must stay the same:
+    // with every change all hull shaders compile again, which stops the game for a moment.
+    const targetLight = new THREE.PointLight(0xffffff, 0, 120);
+    const mineLight = new THREE.PointLight(0x00e5ff, 0, 35);
+    scene.add(targetLight, mineLight);
+    targetLightRef.current = targetLight;
+    mineLightRef.current = mineLight;
 
     const effects = new CombatEffects(scene);
     effectsRef.current = effects;
@@ -526,6 +541,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
       effects.update(delta, activeEngine, shipMeshesRef.current);
       effects.shakeCamera(camera);
+      postFx.prepare(activeEngine);
       postFx.render(delta);
       effects.steady(camera);
       animationFrameId = requestAnimationFrame(animate);
@@ -620,6 +636,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     });
 
     // 1. Sync Ship Meshes
+    if (targetLightRef.current) targetLightRef.current.intensity = 0;
     allShips.forEach((ship) => {
       let shipGroup = shipMeshesRef.current.get(ship.id);
       const currentDesign = ship.carrierDesign || ship.shipClass.carrierDesign || 'solaris';
@@ -815,24 +832,18 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       const isAllyShip = (ship.team || (ship.isPlayer ? 'alpha' : 'beta')) === playerTeam;
 
       // 1. Target Highlight Light (PointLight that illuminates the ship brighter when targeted; disabled on Boss)
-      let highlightLight = shipGroup.getObjectByName('target_highlight_light') as THREE.PointLight;
-      if (!highlightLight) {
-        const highlightColor = isAllyShip ? 0x38bdf8 : 0xef4444;
-        highlightLight = new THREE.PointLight(highlightColor, 0, isStation ? 350 : 120);
-        highlightLight.name = 'target_highlight_light';
-        highlightLight.position.set(0, isStation ? 25 : 6, 0);
-        shipGroup.add(highlightLight);
-      } else {
-        highlightLight.color.setHex(isAllyShip ? 0x38bdf8 : 0xef4444);
-      }
-
       // Calculate pulsing flash factor for targeted ship (oscillates between brighter and darker)
       const flashTime = performance.now() * 0.007;
       const flashFactor = (Math.sin(flashTime) + 1) / 2; // 0 to 1 oscillation
 
-      highlightLight.visible = isTargeted && !isBoss;
-      const baseLight = isStation ? 16.0 : 7.0;
-      highlightLight.intensity = isTargeted && !isBoss ? baseLight * (0.2 + 0.8 * flashFactor) : 0;
+      const targetLight = targetLightRef.current;
+      if (targetLight && isTargeted && !isBoss) {
+        targetLight.color.setHex(isAllyShip ? 0x38bdf8 : 0xef4444);
+        targetLight.distance = isStation ? 350 : 120;
+        targetLight.intensity = (isStation ? 16.0 : 7.0) * (0.2 + 0.8 * flashFactor);
+        shipGroup.updateMatrixWorld();
+        shipGroup.localToWorld(targetLight.position.set(0, isStation ? 25 : 6, 0));
+      }
 
       // 2. Modulate ship hull materials emissive glow when targeted (never flash the Boss hull)
       if (!isBoss) {
@@ -1243,6 +1254,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       }
     });
 
+    const mineLight = mineLightRef.current;
+    if (mineLight) mineLight.intensity = 0;
     // Add / update current active Inertial Mines
     combatEngine.ordnances.forEach((ord) => {
       let group = ordnanceMeshesRef.current.get(ord.id);
@@ -1315,11 +1328,6 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         ringMesh.name = 'hazard_ring';
         group.add(ringMesh);
 
-        // Point light for spatial illumination
-        const mineLight = new THREE.PointLight(0x00e5ff, 2.5, 35);
-        mineLight.name = 'mine_light';
-        group.add(mineLight);
-
         scene.add(group);
         ordnanceMeshesRef.current.set(ord.id, group);
       }
@@ -1329,7 +1337,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       const hazardRing = group.getObjectByName('hazard_ring') as THREE.Mesh | undefined;
       const lattice = group.getObjectByName('lattice');
       const beacons = group.getObjectByName('beacons');
-      const mineLight = group.getObjectByName('mine_light') as THREE.PointLight;
+      mineLight?.position.copy(group.position);
 
       if (!ord.isArmed) {
         // Arming phase (1.2s): pulse warning amber light, hide 30m hazard ring
@@ -1446,7 +1454,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       )}
 
       {cameraMode === 'target' && (
-        <div className="absolute top-3 left-3 z-20 flex items-center gap-2 px-3 py-1.5 text-xs font-mono font-bold bg-slate-900/90 border border-cyan-500/50 rounded-lg text-cyan-300 shadow-xl backdrop-blur">
+        <div className="absolute top-3 left-3 z-20 flex items-center gap-2 px-3 py-1.5 text-xs font-mono font-bold bg-slate-900/90 border border-cyan-500/50 rounded-lg text-cyan-300 shadow-xl">
           <Crosshair className="w-4 h-4 text-cyan-400 animate-pulse" />
           <span>
             TARGET CAM:{' '}
@@ -1459,14 +1467,17 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         </div>
       )}
 
-      <button
-        onClick={resetCamera}
-        className="absolute bottom-3 right-3 z-20 flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-300 bg-slate-900/80 hover:bg-slate-800 border border-slate-700/60 rounded-lg shadow-lg backdrop-blur-sm transition-all active:scale-95 cursor-pointer"
-        title="Reset Camera Angle to Rear"
-      >
-        <RotateCcw className="w-3.5 h-3.5 text-cyan-400" />
-        <span>Recenter View</span>
-      </button>
+      <div className={`absolute ${cornerClass} z-20 flex items-center gap-1.5`}>
+        <FpsReadout />
+        <button
+          onClick={resetCamera}
+          className="flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#071621]/80 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-[#12384a] cursor-pointer"
+          title="Reset Camera Angle to Rear"
+        >
+          <RotateCcw className="w-3.5 h-3.5 text-cyan-400" />
+          <span>Recenter View</span>
+        </button>
+      </div>
     </div>
   );
 };

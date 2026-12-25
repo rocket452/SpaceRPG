@@ -783,6 +783,7 @@ export default function App() {
           cameraMode={cameraMode}
           selectedTargetId={player.targetId}
           onSelectShip={(id) => (player.targetId = id)}
+          cornerClass={useCompactHud ? 'top-[124px] right-2' : undefined}
         />
 
         {useCompactHud ? (

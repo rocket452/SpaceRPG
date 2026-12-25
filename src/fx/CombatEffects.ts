@@ -8,7 +8,7 @@ import { Ribbons } from './Ribbons';
 import { approach, between, colourOf, Vec3Like } from './shared';
 import { Shields } from './Shields';
 import { Trails } from './Trails';
-import { zoneTime } from './zones';
+import { createLane, createSector, zoneTime } from './zones';
 
 const WHITE = colourOf('#ffffff');
 const FIRE = colourOf('#ff7a1c');
@@ -79,7 +79,11 @@ export class CombatEffects {
   constructor(private readonly scene: THREE.Scene) {
     // A fixed number of lights: adding one later would make every hull shader compile again
     this.lights = [0, 1, 2].map(() => ({ light: new THREE.PointLight(0xffffff, 0, 140, 1.6), fade: 8 }));
+    // Never drawn. They keep the shaders for marked ground loaded, which come and go during a battle.
+    const spare = [createLane(1, 1, 0), createSector(0.5, 1, 0, 1, 0)];
+    spare.forEach((mesh) => (mesh.visible = false));
     this.objects = [
+      ...spare,
       ...this.particles.meshes,
       this.ribbons.pool.mesh,
       this.glows.pool.mesh,

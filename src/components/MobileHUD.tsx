@@ -142,7 +142,7 @@ export const MobileHUD: React.FC<MobileHUDProps> = ({
       {/* --- TOP HUD BAR --- */}
       <div className="pointer-events-auto flex flex-col gap-1.5 w-full">
         {/* Top Header Row */}
-        <div className="flex items-center justify-between bg-slate-900/90 backdrop-blur border border-slate-800 rounded-xl p-2 px-3 shadow-lg">
+        <div className="flex items-center justify-between bg-slate-900/90 border border-slate-800 rounded-xl p-2 px-3 shadow-lg">
           {/* App Title */}
           <div className="flex items-center gap-2">
             <div className="w-7 h-7 rounded-lg bg-cyan-500/20 border border-cyan-500/50 flex items-center justify-center text-cyan-400 font-black text-xs">
@@ -202,7 +202,7 @@ export const MobileHUD: React.FC<MobileHUDProps> = ({
           {/* Player Compact Box */}
           <div
             onClick={() => setActiveTab(activeTab === 'shields' ? null : 'shields')}
-            className="bg-slate-900/90 backdrop-blur border border-slate-800 rounded-xl p-2 flex flex-col justify-center gap-1 cursor-pointer active:bg-slate-800 transition"
+            className="bg-slate-900/90 border border-slate-800 rounded-xl p-2 flex flex-col justify-center gap-1 cursor-pointer active:bg-slate-800 transition"
           >
             <div className="flex justify-between items-center text-[10px] font-bold">
               <span className="text-slate-300 flex items-center gap-1">
@@ -227,17 +227,17 @@ export const MobileHUD: React.FC<MobileHUDProps> = ({
             </div>
             {/* Shield Quadrants Grid */}
             <div className="grid grid-cols-4 gap-1 text-[9px] font-mono font-bold text-center">
-              <span className={frontShield < 30 ? 'text-red-400' : 'text-cyan-400'}>F:{frontShield}%</span>
-              <span className={portShield < 30 ? 'text-red-400' : 'text-cyan-400'}>P:{portShield}%</span>
-              <span className={starboardShield < 30 ? 'text-red-400' : 'text-cyan-400'}>S:{starboardShield}%</span>
-              <span className={backShield < 30 ? 'text-red-400' : 'text-cyan-400'}>B:{backShield}%</span>
+              <span className={frontShield < 30 ? 'text-red-400' : 'text-cyan-400'}>F {Math.round(player.shields.front.current)}</span>
+              <span className={portShield < 30 ? 'text-red-400' : 'text-cyan-400'}>P {Math.round(player.shields.port.current)}</span>
+              <span className={starboardShield < 30 ? 'text-red-400' : 'text-cyan-400'}>S {Math.round(player.shields.starboard.current)}</span>
+              <span className={backShield < 30 ? 'text-red-400' : 'text-cyan-400'}>B {Math.round(player.shields.back.current)}</span>
             </div>
           </div>
 
           {/* Target Compact Box */}
           <div
             onClick={onCycleTarget}
-            className={`bg-slate-900/90 backdrop-blur border rounded-xl p-2 flex flex-col justify-center gap-1 cursor-pointer active:bg-slate-800 transition ${
+            className={`bg-slate-900/90 border rounded-xl p-2 flex flex-col justify-center gap-1 cursor-pointer active:bg-slate-800 transition ${
               targetEnemy ? 'border-red-900/70' : 'border-slate-800'
             }`}
           >
@@ -276,7 +276,7 @@ export const MobileHUD: React.FC<MobileHUDProps> = ({
 
         {/* Compact Boss Raid Strip (Mobile / Tablet) */}
         {engine.bossRaidController && (
-          <div className="bg-slate-950/90 backdrop-blur border border-red-900/70 rounded-xl px-2.5 py-1.5 text-[10px] font-mono tabular-nums flex items-center justify-between gap-2">
+          <div className="bg-slate-950/90 border border-red-900/70 rounded-xl px-2.5 py-1.5 text-[10px] font-mono tabular-nums flex items-center justify-between gap-2">
             <span className="text-red-300 font-bold truncate">
               BOSS: {Math.round(engine.bossRaidController.bossShip.hull)}/{engine.bossRaidController.bossShip.maxHull}
             </span>
@@ -304,7 +304,7 @@ export const MobileHUD: React.FC<MobileHUDProps> = ({
 
       {/* --- MIDDLE DRAWER SHEET (If tab selected) --- */}
       {activeTab && (
-        <div className="pointer-events-auto bg-slate-900/95 backdrop-blur border border-slate-800 rounded-2xl p-3 shadow-2xl my-auto max-h-[50vh] overflow-y-auto z-30 animate-in fade-in slide-in-from-bottom-4">
+        <div className="pointer-events-auto bg-slate-900/95 border border-slate-800 rounded-2xl p-3 shadow-2xl my-auto max-h-[50vh] overflow-y-auto z-30 animate-in fade-in slide-in-from-bottom-4">
           <div className="flex justify-between items-center pb-2 mb-2 border-b border-slate-800">
             <span className="font-bold text-xs tracking-wider uppercase text-cyan-400 flex items-center gap-1.5">
               {activeTab === 'map' && <MapPin className="w-4 h-4" />}
@@ -340,19 +340,19 @@ export const MobileHUD: React.FC<MobileHUDProps> = ({
               <div className="grid grid-cols-2 gap-2 text-center text-xs font-mono">
                 <div className="p-2 bg-slate-950 border border-slate-800 rounded-lg">
                   <span className="text-[10px] text-slate-500 block">FRONT</span>
-                  <span className="font-bold text-cyan-400">{frontShield}%</span>
+                  <span className="font-bold text-cyan-400">{Math.round(player.shields.front.current)} / {player.shields.front.max}</span>
                 </div>
                 <div className="p-2 bg-slate-950 border border-slate-800 rounded-lg">
                   <span className="text-[10px] text-slate-500 block">PORT</span>
-                  <span className="font-bold text-cyan-400">{portShield}%</span>
+                  <span className="font-bold text-cyan-400">{Math.round(player.shields.port.current)} / {player.shields.port.max}</span>
                 </div>
                 <div className="p-2 bg-slate-950 border border-slate-800 rounded-lg">
                   <span className="text-[10px] text-slate-500 block">STARBOARD</span>
-                  <span className="font-bold text-cyan-400">{starboardShield}%</span>
+                  <span className="font-bold text-cyan-400">{Math.round(player.shields.starboard.current)} / {player.shields.starboard.max}</span>
                 </div>
                 <div className="p-2 bg-slate-950 border border-slate-800 rounded-lg">
                   <span className="text-[10px] text-slate-500 block">BACK</span>
-                  <span className="font-bold text-cyan-400">{backShield}%</span>
+                  <span className="font-bold text-cyan-400">{Math.round(player.shields.back.current)} / {player.shields.back.max}</span>
                 </div>
               </div>
               <button
@@ -648,7 +648,7 @@ export const MobileHUD: React.FC<MobileHUDProps> = ({
         </div>
 
         {/* Floating System Dock Tabs */}
-        <div className="grid grid-cols-6 gap-1 bg-slate-900/95 backdrop-blur border border-slate-800 rounded-xl p-1 shadow-2xl">
+        <div className="grid grid-cols-6 gap-1 bg-slate-900/95 border border-slate-800 rounded-xl p-1 shadow-2xl">
           <button
             onClick={() => setActiveTab(activeTab === 'map' ? null : 'map')}
             className={`py-2 rounded-lg text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 transition ${
@@ -703,7 +703,7 @@ export const MobileHUD: React.FC<MobileHUDProps> = ({
 
       {/* --- MOBILE FULL MENU OVERLAY MODAL --- */}
       {showMenuModal && (
-        <div className="pointer-events-auto fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex flex-col p-6 animate-in fade-in">
+        <div className="pointer-events-auto fixed inset-0 bg-slate-950/90 z-50 flex flex-col p-6 animate-in fade-in">
           <div className="flex items-center justify-between pb-4 border-b border-slate-800">
             <h2 className="text-lg font-black tracking-widest text-slate-100 uppercase flex items-center gap-2">
               <Ship className="w-5 h-5 text-cyan-400" /> TACTICAL COMMAND MENU

@@ -602,7 +602,7 @@ export class SpaceCombatEngine {
     const cosR = Math.cos(targetRotY);
 
     const localZ = dx * sinR + dz * cosR; // Forward (+) / Aft (-)
-    const localX = dx * cosR - dz * sinR; // Starboard/Right (+) / Port/Left (-)
+    const localX = dx * cosR - dz * sinR; // Port/Left (+) / Starboard/Right (-), looking along the nose
 
     const angle = Math.atan2(localX, localZ);
     const deg = (angle * 180) / Math.PI;
@@ -610,11 +610,11 @@ export class SpaceCombatEngine {
     if (deg >= -45 && deg <= 45) {
       return 'front';
     } else if (deg > 45 && deg < 135) {
-      return 'starboard';
+      return 'port';
     } else if (deg >= 135 || deg <= -135) {
       return 'back';
     } else {
-      return 'port';
+      return 'starboard';
     }
   }
 

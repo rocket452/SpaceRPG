@@ -1311,8 +1311,9 @@ export class ShipModelBuilder {
     };
     const [x, y, z] = spots[modelType] ?? [1.8, 0.2, 1.0];
 
-    this.addVoxel(group, x, y, z, 0.12, 0.12, 0.12, greenMat);
-    this.addVoxel(group, -x, y, z, 0.12, 0.12, 0.12, redMat);
+    // Looking along the nose, +X is on the left
+    this.addVoxel(group, -x, y, z, 0.12, 0.12, 0.12, greenMat);
+    this.addVoxel(group, x, y, z, 0.12, 0.12, 0.12, redMat);
   }
 
   // Asteroid Mesh Generator (Voxel Jagged Style)

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShipEntity, Weapon, Ability, ShieldArcKey } from '../types';
+import { ShipEntity, Weapon, Ability } from '../types';
 import { SpaceCombatEngine } from '../game/spaceCombatEngine';
 import { groupShipWeapons, getWeaponColorTheme } from '../utils/weaponUtils';
 import { Zap, Flame, Shield, Navigation, RotateCw, Radio } from 'lucide-react';
@@ -43,24 +43,7 @@ export const WeaponsBar: React.FC<WeaponsBarProps> = ({
   const isFacingQuadrantCollapsed = (): boolean => {
     if (!player || !target || target.isDestroyed) return false;
 
-    const dxT = player.position.x - target.position.x;
-    const dzT = player.position.z - target.position.z;
-    const angleToPlayer = Math.atan2(dxT, dzT);
-    let targetRelAngle = angleToPlayer - target.rotation.y;
-    targetRelAngle = Math.atan2(Math.sin(targetRelAngle), Math.cos(targetRelAngle));
-    const targetRelDeg = (targetRelAngle * 180) / Math.PI;
-
-    let arcKey: ShieldArcKey = 'front';
-    if (targetRelDeg >= -45 && targetRelDeg <= 45) {
-      arcKey = 'front';
-    } else if (targetRelDeg > 45 && targetRelDeg < 135) {
-      arcKey = 'starboard';
-    } else if (targetRelDeg > -135 && targetRelDeg < -45) {
-      arcKey = 'port';
-    } else {
-      arcKey = 'back';
-    }
-
+    const arcKey = SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, player.position);
     const s = target.shields[arcKey];
     return s ? (s.max > 0 ? (s.current / s.max) <= 0.05 : s.current <= 0) : true;
   };
@@ -68,7 +51,7 @@ export const WeaponsBar: React.FC<WeaponsBarProps> = ({
   const targetUnshielded = isFacingQuadrantCollapsed();
 
   return (
-    <div className="p-3 rounded-2xl bg-slate-900/95 backdrop-blur border border-slate-800 text-slate-100 shadow-2xl flex flex-col md:flex-row items-stretch gap-3 max-w-4xl w-full">
+    <div className="p-3 rounded-2xl bg-slate-900/95 border border-slate-800 text-slate-100 shadow-2xl flex flex-col md:flex-row items-stretch gap-3 max-w-4xl w-full">
       {/* Auto Fire Toggle Button */}
       <button
         onClick={onToggleAutoFire}

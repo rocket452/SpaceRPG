@@ -76,7 +76,7 @@ export const PowerManagementHUD: React.FC<PowerManagementHUDProps> = ({
 
   return (
     <div
-      className={`p-3.5 rounded-xl bg-slate-900/95 backdrop-blur-md border text-slate-100 shadow-2xl w-80 transition-all duration-150 select-none ${
+      className={`p-3.5 rounded-xl bg-slate-900/95 border text-slate-100 shadow-2xl w-80 transition-all duration-150 select-none ${
         isShunting
           ? 'border-amber-400/80 ring-2 ring-amber-400/90 shadow-amber-500/30 scale-[1.02]'
           : 'border-slate-800'

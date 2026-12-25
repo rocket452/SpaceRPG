@@ -3,13 +3,15 @@ import type { ShieldArcKey, ShieldImpactEffect, ShipEntity } from '../types';
 import { ShipModelBuilder } from '../game/shipModelBuilder';
 import { approach, fxMaterial, InstancePool, NOISE } from './shared';
 
-/** Order of the sides in the shader. */
-export const ARCS: ShieldArcKey[] = ['front', 'starboard', 'back', 'port'];
+/** Order of the sides in the shader, a quarter turn apart. */
+export const ARCS: ShieldArcKey[] = ['front', 'port', 'back', 'starboard'];
 /** Height of the bubble against its width. */
 const FLATTEN = 0.62;
 /** At or below this share a side counts as gone. The engine lets shots through at the same value. */
 const GONE = 0.05;
 const HITS = 4;
+/** Added to the age of a hit for each side, so that the shader knows which plate was struck. */
+const SIDE_STEP = 100;
 
 const vertex = /* glsl */ `
 attribute vec3 bary;
@@ -17,7 +19,7 @@ attribute vec4 c0, c1, c2;     // the three cell centres of this triangle, with 
 attribute vec4 a0;             // centre, radius
 attribute vec4 a1;             // sine and cosine of the heading, unused, seed
 attribute vec4 a2, a3, a4;     // per side: strength 0-1, struck 0-1, how much of it stands 0-1
-attribute vec4 a5, a6, a7, a8; // hits: direction times force, age
+attribute vec4 a5, a6, a7, a8; // hits: direction times force, age plus the side
 varying vec3 vBary, vAt, vNormal2, vWorld;
 flat varying vec4 vC0, vC1, vC2, vLevel, vStruck, vUp, vH0, vH1, vH2, vH3;
 flat varying float vSeed;
@@ -41,9 +43,10 @@ flat varying float vSeed;
 ${NOISE}
 float pick(vec4 v, int i) { return i == 0 ? v.x : i == 1 ? v.y : i == 2 ? v.z : v.w; }
 // x: lights whole cells, y: smooth ripples
-vec2 hit(vec4 h, vec3 cell, vec3 at) {
+vec2 hit(vec4 h, vec3 cell, vec3 at, int side) {
   float force = length(h.xyz);
-  if (force < 0.01) return vec2(0.0);
+  if (force < 0.01 || int(h.w / ${SIDE_STEP.toFixed(1)}) != side) return vec2(0.0);
+  h.w = mod(h.w, ${SIDE_STEP.toFixed(1)});
   vec3 dir = h.xyz / force;
   float d = acos(clamp(dot(cell, dir), -1.0, 1.0));
   float s = acos(clamp(dot(at, dir), -1.0, 1.0));
@@ -53,6 +56,15 @@ vec2 hit(vec4 h, vec3 cell, vec3 at) {
   return vec2(spot * 1.2 + wave * 0.9, ripple) * force;
 }
 void main() {
+  // Four curved plates with open space between them, each with rounded corners
+  vec3 at = normalize(vAt);
+  float round = atan(at.x, at.z), turned = abs(round);
+  int side = turned < 0.7854 ? 0 : turned > 2.3562 ? 2 : round > 0.0 ? 1 : 3;
+  vec2 plate = vec2(side == 0 ? turned : side == 2 ? 3.1416 - turned : abs(turned - 1.5708), abs(asin(at.y)));
+  vec2 corner = plate - vec2(0.655, 0.6) + 0.2;
+  float inside = 0.2 - length(max(corner, 0.0)) - min(max(corner.x, corner.y), 0.0);  // distance to the edge of the plate
+  if (inside <= 0.0) discard;
+
   vec3 b = vBary;
   vec4 cell = b.x >= b.y && b.x >= b.z ? vC0 : b.y >= b.z ? vC1 : vC2;
   float top = max(b.x, max(b.y, b.z)), low = min(b.x, min(b.y, b.z));
@@ -60,10 +72,6 @@ void main() {
   float soft = fwidth(edge);
   float line = 1.0 - smoothstep(0.05, 0.05 + soft * 1.6, edge);
   line *= 1.0 - smoothstep(0.25, 0.8, soft);          // far away the lines would only flicker
-
-  vec3 at = normalize(vAt);
-  float bearing = atan(cell.x, cell.z), turned = abs(bearing);
-  int side = turned < 0.7854 ? 0 : turned > 2.3562 ? 2 : bearing > 0.0 ? 1 : 3;
   float level = pick(vLevel, side), struck = pick(vStruck, side), up = pick(vUp, side);
 
   // Cells switch on from the belt outwards, and off the same way
@@ -76,22 +84,20 @@ void main() {
   c = mix(c, vec3(0.04, 0.5, 0.95), smoothstep(0.58, 0.62, level));
   float full = mix(0.35, 1.0, smoothstep(cell.w - 0.12, cell.w + 0.02, level * 1.35)); // weak sides have dead cells
   float unsteady = level < 0.3 ? 0.55 + 0.45 * step(0.35, hash2(vec2(cell.w * 91.0, floor(uTime * 14.0)))) : 1.0;
-
   c *= 1.0 + 0.9 * (1.0 - smoothstep(0.55, 0.62, level));                              // warnings stand out
 
   vec3 eye = normalize(cameraPosition - vWorld);
   float rim = pow(1.0 - abs(dot(normalize(vNormal2), eye)), 2.6);
   float belt = exp(-at.y * at.y * 9.0);
   float shimmer = 0.8 + 0.2 * sin(uTime * 1.7 + cell.w * 40.0 + vSeed * 9.0);
-  // Dark seams between the four sides
-  float seam = smoothstep(0.02, 0.09, abs(turned - 0.7854)) * smoothstep(0.02, 0.09, abs(turned - 2.3562));
+  float width = fwidth(inside);
+  float frame = 1.0 - smoothstep(0.035, 0.035 + width * 1.5, inside);
+  float glow = exp(-inside * 9.0);
 
-  // At rest it is a lit band around the ship. The top stays clear until something hits it.
-  float low2 = smoothstep(0.75, 0.1, abs(at.y));
-  float idle = (0.012 + 0.07 * belt + 0.3 * rim * low2 + line * (0.02 + 0.2 * belt + 0.2 * rim * low2)) * full * shimmer * unsteady;
-  idle *= (0.3 + 0.7 * seam) * (gl_FrontFacing ? 1.0 : 0.55);
-  vec2 e = hit(vH0, cell.xyz, at) + hit(vH1, cell.xyz, at) + hit(vH2, cell.xyz, at) + hit(vH3, cell.xyz, at);
-  float flash = struck * (0.05 + 0.22 * rim + line * 0.32) * (gl_FrontFacing ? 1.0 : 0.4);
+  float idle = (0.02 + 0.07 * belt + 0.16 * rim + 0.1 * glow + line * (0.05 + 0.16 * belt + 0.12 * rim)) * full * shimmer;
+  idle = (idle + frame * 0.42) * unsteady * (gl_FrontFacing ? 1.0 : 0.6);
+  vec2 e = hit(vH0, cell.xyz, at, side) + hit(vH1, cell.xyz, at, side) + hit(vH2, cell.xyz, at, side) + hit(vH3, cell.xyz, at, side);
+  float flash = struck * (0.06 + 0.22 * rim + line * 0.32 + frame * 0.6) * (gl_FrontFacing ? 1.0 : 0.5);
   vec3 bright = mix(c, vec3(1.0), 0.35);
   vec3 col = c * (idle * 1.5 + flash * 1.6) + c * e.y * 1.3 + mix(c, bright, 0.5) * e.x * (0.6 + line * 1.9) + bright * fresh * (0.5 + line * 1.6);
   gl_FragColor = vec4(col * there, 0.0);
@@ -126,6 +132,7 @@ function honeycombSphere(detail: number): THREE.BufferGeometry {
 
 interface Hit {
   id: string;
+  side: number;
   x: number;
   y: number;
   z: number;
@@ -141,7 +148,7 @@ interface Bubble {
   seed: number;
 }
 
-/** Shield bubbles of all ships, in one draw call. */
+/** The four shield plates around every ship, all in one draw call. */
 export class Shields {
   readonly pool: InstancePool;
   private readonly bubbles = new Map<string, Bubble>();
@@ -215,7 +222,7 @@ export class Shields {
     impacts.forEach((impact) => {
       let hit = bubble.hits.find((h) => h.id === impact.id);
       if (!hit) {
-        hit = { id: impact.id, x: 0, y: 0, z: 1, age: 0, force: 1 };
+        hit = { id: impact.id, side: Math.max(0, ARCS.indexOf(impact.arc)), x: 0, y: 0, z: 1, age: 0, force: 1 };
         if (bubble.hits.length >= HITS) bubble.hits.shift();
         bubble.hits.push(hit);
       }
@@ -242,7 +249,7 @@ export class Shields {
     put(...bubble.standing);
     for (let h = 0; h < HITS; h++) {
       const hit = bubble.hits[h];
-      if (hit) put(hit.x * hit.force, hit.y * hit.force, hit.z * hit.force, hit.age);
+      if (hit) put(hit.x * hit.force, hit.y * hit.force, hit.z * hit.force, hit.side * SIDE_STEP + Math.min(hit.age, SIDE_STEP / 2));
       else put(0, 0, 0, 0);
     }
   }

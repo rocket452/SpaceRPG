@@ -1,0 +1,85 @@
+import React, { useRef } from 'react';
+import type { ShieldArcKey, ShipEntity } from '../types';
+import { shipOutline } from './shipOutlines';
+
+/** Same steps as the shield plates in the scene, see fx/Shields.ts. */
+export const shieldColor = (share: number) => (share > 0.6 ? '#5cc8ff' : share > 0.3 ? '#ffc04d' : '#ff6a5a');
+
+/** Clockwise from the nose. */
+const SIDES: { key: ShieldArcKey; name: string; turn: number; at: [number, number] }[] = [
+  { key: 'front', name: 'front', turn: 0, at: [0, -40] },
+  { key: 'starboard', name: 'right', turn: 90, at: [42, 0] },
+  { key: 'back', name: 'back', turn: 180, at: [0, 40] },
+  { key: 'port', name: 'left', turn: 270, at: [-42, 0] },
+];
+const RADIUS = 63;
+const HALF = 39; // degrees each side covers either way
+const FLASH = 260; // ms
+
+const spot = (degrees: number) => {
+  const a = (degrees * Math.PI) / 180;
+  return `${(Math.sin(a) * RADIUS).toFixed(2)} ${(-Math.cos(a) * RADIUS).toFixed(2)}`;
+};
+const arc = (half: number) => `M ${spot(-half)} A ${RADIUS} ${RADIUS} 0 0 1 ${spot(half)}`;
+const TRACK = arc(HALF);
+
+interface ShieldArcsProps {
+  ship: ShipEntity;
+  className?: string;
+  /** Leaves out the numbers and the ship's outline. */
+  small?: boolean;
+  /** This side gets a mark, for the one that your shots would hit. */
+  marked?: ShieldArcKey;
+}
+
+/** The four shield sides around the ship, nose up, each with its own strength. A side shrinks to its middle as it weakens. */
+export const ShieldArcs: React.FC<ShieldArcsProps> = ({ ship, className, small, marked }) => {
+  const seen = useRef<{ id: string; value: Record<string, number>; hit: Record<string, number> }>({ id: '', value: {}, hit: {} });
+  const now = performance.now();
+  if (seen.current.id !== ship.id) seen.current = { id: ship.id, value: {}, hit: {} };
+  const outline = shipOutline(ship.shipClass.modelType);
+  const hull = ship.hull / ship.maxHull;
+  const label = SIDES.map(({ key, name }) => `${name} ${Math.round(ship.shields[key].current)} of ${Math.round(ship.shields[key].max)}`).join(', ');
+
+  return (
+    <svg viewBox="-72 -72 144 144" className={className} role="img" aria-label={`Shields: ${label}`}>
+      {SIDES.map(({ key, turn, at }) => {
+        const { current, max } = ship.shields[key];
+        const share = max ? Math.max(0, Math.min(1, current / max)) : 0;
+        const { value, hit } = seen.current;
+        if (current < (value[key] ?? current) - 0.5) hit[key] = now;
+        value[key] = current;
+        const flash = Math.max(0, 1 - (now - (hit[key] ?? -FLASH)) / FLASH);
+        const down = share <= 0.05;
+        const color = shieldColor(share);
+        return (
+          <g key={key}>
+            <g transform={`rotate(${turn})`} fill="none" strokeLinecap="round">
+              <path d={TRACK} stroke="#00000090" strokeWidth={small ? 17 : 13} />
+              {down
+                ? <path d={TRACK} stroke="#ff6a5a" strokeWidth={small ? 5 : 2.5} strokeDasharray="1 9" />
+                : <path d={arc(HALF * share)} stroke={color} strokeWidth={small ? 14 : 10} />}
+              {flash > 0 && <path d={down ? TRACK : arc(HALF * share)} stroke="#ffffff" strokeWidth={small ? 14 : 11} opacity={0.85 * flash} />}
+              {marked === key && <path d="M -10 -34 L 0 -49 L 10 -34 Z" fill="#ffffff" />}
+            </g>
+            {!small && (
+              <text x={at[0]} y={at[1]} dy="0.36em" textAnchor="middle" fontSize={14} fontWeight={700} fill={down ? '#ff8a7a' : share > 0.6 ? '#ffffff' : color}
+                className="tabular-nums">{Math.round(current)}</text>
+            )}
+          </g>
+        );
+      })}
+      {!small && (
+        <g transform="scale(4.1)" stroke={hull > 0.6 ? '#bfe6f5' : hull > 0.3 ? '#ffc04d' : '#ff6a5a'} strokeWidth={0.3} strokeLinejoin="round" fill="#12384a">
+          {[1, -1].map((side) => (
+            <g key={side} transform={`scale(${side} 1)`}>
+              <polygon points={outline.wing} />
+              <rect x={outline.pod.x - outline.pod.r} y={outline.pod.front} width={outline.pod.r * 2} height={outline.pod.length} rx={0.2} />
+            </g>
+          ))}
+          <path d={outline.hull} fillRule="evenodd" />
+        </g>
+      )}
+    </svg>
+  );
+};

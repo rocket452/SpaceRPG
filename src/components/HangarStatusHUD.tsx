@@ -46,7 +46,7 @@ export const HangarStatusHUD: React.FC<HangarStatusHUDProps> = ({
     <div className="absolute bottom-4 right-4 z-20 flex flex-col items-end gap-2 select-none pointer-events-auto">
       {/* Carrier 3D Model Quick Switcher Dropdown */}
       {showModelPicker && (
-        <div className="bg-slate-900/95 border border-cyan-500/50 rounded-xl p-3 shadow-2xl backdrop-blur-md w-72 text-slate-100 animate-in fade-in slide-in-from-bottom-2 duration-150">
+        <div className="bg-slate-900/95 border border-cyan-500/50 rounded-xl p-3 shadow-2xl w-72 text-slate-100 animate-in fade-in slide-in-from-bottom-2 duration-150">
           <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800">
             <span className="text-xs font-mono font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
               <Box className="w-3.5 h-3.5 text-cyan-400" />
@@ -98,7 +98,7 @@ export const HangarStatusHUD: React.FC<HangarStatusHUDProps> = ({
       )}
 
       {/* Primary Hangar Module Window */}
-      <div className="bg-slate-900/90 border border-cyan-500/40 rounded-xl p-3 shadow-2xl backdrop-blur-md w-72 text-slate-100">
+      <div className="bg-slate-900/90 border border-cyan-500/40 rounded-xl p-3 shadow-2xl w-72 text-slate-100">
         {/* Module Header & Active 3D Model Badge */}
         <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800">
           <div className="flex items-center gap-2">

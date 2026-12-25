@@ -26,7 +26,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onToggleMute,
 }) => {
   return (
-    <header className="p-3 bg-slate-900/90 backdrop-blur border-b border-slate-800 text-slate-100 flex items-center justify-between shadow-2xl z-20">
+    <header className="p-3 bg-slate-900/90 border-b border-slate-800 text-slate-100 flex items-center justify-between shadow-2xl z-20">
       {/* Title */}
       <div className="flex items-center gap-3">
         <div className="w-8 h-8 rounded-lg bg-cyan-500/20 border border-cyan-500/50 flex items-center justify-center text-cyan-400 font-black">

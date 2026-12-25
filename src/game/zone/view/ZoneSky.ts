@@ -9,7 +9,8 @@ void main() {
   vec4 at = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); // always around the camera
   gl_Position = at.xyww;
 }`;
-const skyFragment = /* glsl */ `
+/** The clouds take many steps to work out and never change, so they are drawn once, all around, into a cube. */
+const cloudFragment = /* glsl */ `
 varying vec3 vDir;
 ${NOISE}
 void main() {
@@ -21,6 +22,15 @@ void main() {
   float veil = smoothstep(0.42, 0.85, cloud) * band;
   colour += veil * mix(vec3(0.05, 0.22, 0.26), vec3(0.24, 0.09, 0.26), smoothstep(-0.6, 0.6, d.x + 0.4 * d.z));
   colour += smoothstep(0.66, 0.95, cloud) * band * vec3(0.20, 0.13, 0.07);
+  gl_FragColor = vec4(colour, 1.0);
+}`;
+const skyFragment = /* glsl */ `
+uniform samplerCube uClouds;
+varying vec3 vDir;
+float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+void main() {
+  vec3 d = normalize(vDir);
+  vec3 colour = textureCube(uClouds, d).rgb;
   // stars, in two sizes
   for (int i = 0; i < 2; i++) {
     float size = i == 0 ? 70.0 : 130.0;
@@ -68,14 +78,22 @@ export class ZoneSky {
   private readonly time = { value: 0 };
   private readonly planet: THREE.Group;
   private readonly motes: THREE.Points;
+  private readonly clouds = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, depthBuffer: false });
 
   constructor() {
     const sky = new THREE.Mesh(
       new THREE.IcosahedronGeometry(10, 3),
-      new THREE.ShaderMaterial({ vertexShader: skyVertex, fragmentShader: skyFragment, side: THREE.BackSide, depthWrite: false })
+      new THREE.ShaderMaterial({
+        vertexShader: skyVertex, fragmentShader: skyFragment, side: THREE.BackSide, depthWrite: false,
+        uniforms: { uClouds: { value: this.clouds.texture } },
+      })
     );
     sky.frustumCulled = false;
-    sky.renderOrder = -10;
+    sky.renderOrder = 10; // after everything solid, so that nothing is drawn where rocks hide it
+    sky.onBeforeRender = (renderer) => {
+      sky.onBeforeRender = () => undefined;
+      this.drawClouds(renderer);
+    };
 
     const sea = new THREE.Mesh(
       new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2),
@@ -95,6 +113,19 @@ export class ZoneSky {
     this.planet = buildPlanet();
     this.motes = buildMotes();
     this.group.add(sky, sea, this.planet, this.motes);
+  }
+
+  dispose() {
+    this.clouds.dispose();
+  }
+
+  private drawClouds(renderer: THREE.WebGLRenderer) {
+    const material = new THREE.ShaderMaterial({ vertexShader: skyVertex, fragmentShader: cloudFragment, side: THREE.BackSide, depthWrite: false, depthTest: false });
+    const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(10, 3), material);
+    ball.frustumCulled = false;
+    new THREE.CubeCamera(0.1, 100, this.clouds).update(renderer, new THREE.Scene().add(ball));
+    ball.geometry.dispose();
+    material.dispose();
   }
 
   update(dt: number, camera: THREE.Vector3, centre: { x: number; z: number }) {

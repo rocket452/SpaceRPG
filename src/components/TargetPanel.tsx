@@ -1,6 +1,7 @@
 import React from 'react';
 import { ShipEntity, ShieldArcKey } from '../types';
 import { Crosshair, AlertTriangle, Target, Compass } from 'lucide-react';
+import { SpaceCombatEngine } from '../game/spaceCombatEngine';
 
 interface TargetPanelProps {
   target: ShipEntity | null;
@@ -19,7 +20,7 @@ export const TargetPanel: React.FC<TargetPanelProps> = ({
 }) => {
   if (!target || target.isDestroyed) {
     return (
-      <div className="p-4 rounded-xl bg-slate-900/90 backdrop-blur border border-slate-800 text-slate-400 text-xs flex items-center justify-between w-[360px] shadow-xl">
+      <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 text-slate-400 text-xs flex items-center justify-between w-[360px] shadow-xl">
         <div className="flex items-center gap-2">
           <Target className="w-4 h-4 text-slate-500" />
           <span className="font-mono uppercase font-semibold">NO TARGET ACQUIRED</span>
@@ -51,30 +52,16 @@ export const TargetPanel: React.FC<TargetPanelProps> = ({
     if (playerRelDeg >= -45 && playerRelDeg <= 45) {
       bearingLabel = 'FORE';
     } else if (playerRelDeg > 45 && playerRelDeg < 135) {
-      bearingLabel = 'STARBOARD FLANK';
-    } else if (playerRelDeg > -135 && playerRelDeg < -45) {
       bearingLabel = 'PORT FLANK';
+    } else if (playerRelDeg > -135 && playerRelDeg < -45) {
+      bearingLabel = 'STARBOARD FLANK';
     } else {
       bearingLabel = 'AFT';
     }
 
-    // Which target quadrant player is facing, named like SpaceCombatEngine.calculateShieldArcHit names it
-    const dxT = playerPos.x - target.position.x;
-    const dzT = playerPos.z - target.position.z;
-    const angleToPlayer = Math.atan2(dxT, dzT);
-    let targetRelAngle = angleToPlayer - target.rotation.y;
-    targetRelAngle = Math.atan2(Math.sin(targetRelAngle), Math.cos(targetRelAngle));
-    const targetRelDeg = (targetRelAngle * 180) / Math.PI;
-
-    if (targetRelDeg >= -45 && targetRelDeg <= 45) {
-      targetHitQuadrant = 'FORE';
-    } else if (targetRelDeg > 45 && targetRelDeg < 135) {
-      targetHitQuadrant = 'STARBOARD';
-    } else if (targetRelDeg > -135 && targetRelDeg < -45) {
-      targetHitQuadrant = 'PORT';
-    } else {
-      targetHitQuadrant = 'AFT';
-    }
+    // Which target quadrant player is facing
+    const facing = SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, playerPos);
+    targetHitQuadrant = ({ front: 'FORE', starboard: 'STARBOARD', port: 'PORT', back: 'AFT' } as const)[facing];
   }
 
   // Calculate 4 Quadrant Shield Status for Target
@@ -123,7 +110,7 @@ export const TargetPanel: React.FC<TargetPanelProps> = ({
 
   return (
     <div
-      className={`relative p-4 rounded-xl bg-slate-900/95 backdrop-blur border text-slate-100 shadow-2xl w-[360px] ${
+      className={`relative p-4 rounded-xl bg-slate-900/95 border text-slate-100 shadow-2xl w-[360px] ${
         isAllyTarget ? 'border-emerald-700/70' : 'border-red-900/70'
       }`}
     >

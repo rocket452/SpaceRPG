@@ -42,7 +42,7 @@ export const HelmControls: React.FC<HelmControlsProps> = ({
   ];
 
   return (
-    <div className="p-4 rounded-xl bg-slate-900/90 backdrop-blur border border-slate-800 text-slate-100 shadow-2xl w-80 select-none">
+    <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 text-slate-100 shadow-2xl w-80 select-none">
       {/* Header */}
       <div className="flex items-center justify-between pb-2 mb-3 border-b border-slate-800">
         <div className="flex items-center gap-2">
@@ -132,9 +132,8 @@ export const HelmControls: React.FC<HelmControlsProps> = ({
         </button>
       </div>
 
-      <div className="mt-2 text-[10px] text-slate-400 text-center font-mono">
-        KEYBOARD: [W/S/↑/↓] Impulse (incl. Reverse) | [A/D/←/→] Helm | [SPACE] Phasers
-      </div>
+      {/* Room for the frame rate and "Recenter View", which ThreeCanvas draws in this corner */}
+      <div className="h-8" />
     </div>
   );
 };

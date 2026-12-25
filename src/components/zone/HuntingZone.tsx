@@ -175,6 +175,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
           <ThreeCanvas
             engine={hunt.engine}
             cameraMode="follow"
+            cornerClass="bottom-3 right-3 max-[1180px]:bottom-[210px]"
             selectedTargetId={hunt.zone.player.ship.targetId}
             onSelectShip={(id) => hunt.zone.select(hunt.engine, id)}
           />
@@ -191,6 +192,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
               onSkillDown={skillDown}
               onSkillUp={skillUp}
               onSpecial={special}
+              onThrottle={(speed) => { hunt.zone.takeHelm(); hunt.zone.player.ship.targetSpeed = speed; }}
             />
           )}
         </>

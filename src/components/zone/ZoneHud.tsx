@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { Crosshair, Map as MapIcon, Rocket, Volume2, VolumeX, X } from 'lucide-react';
-import type { ShipEntity } from '../../types';
-import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
+import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { HuntingZoneController, threatColor } from '../../game/zone/HuntingZoneController';
 import { AREAS, GEAR, GearSlot, MOBS, RARITY, xpToNext, ZONE_TUNING } from '../../game/zone/zoneData';
 import { contractDef, contractXp } from '../../game/zone/zoneProgress';
+import { ShieldArcs, shieldColor } from '../ShieldArcs';
+import { Throttle } from './Throttle';
 import { ZoneMap } from './ZoneMap';
 
 interface ZoneHudProps {
@@ -19,6 +20,7 @@ interface ZoneHudProps {
   onSkillDown: () => void;
   onSkillUp: () => void;
   onSpecial: () => void;
+  onThrottle: (speed: number) => void;
 }
 
 const PANEL = 'rounded-xl bg-[#071621]/80 text-slate-100';
@@ -30,25 +32,6 @@ const Bar: React.FC<{ part: number; whole: number; color: string; label?: string
     {label && <span className="absolute inset-0 flex items-center justify-center text-[11px] font-semibold text-white [text-shadow:0_1px_2px_#000]">{label}</span>}
   </div>
 );
-
-/** Four shield sides around a small ship, nose up. */
-const Shields: React.FC<{ ship: ShipEntity }> = ({ ship }) => {
-  const { front, back, port, starboard } = ship.shields;
-  // The engine's starboard is the side that shows on the left when you look along the nose
-  const sides: [typeof front, number][] = [[front, 0], [port, 90], [back, 180], [starboard, 270]];
-  return (
-    <svg viewBox="-30 -30 60 60" className="h-14 w-14 shrink-0" role="img" aria-label="Shield strength on each side">
-      {sides.map(([side, turn]) => {
-        const share = side.max ? side.current / side.max : 0;
-        return (
-          <path key={turn} d="M -17 -19 A 25.5 25.5 0 0 1 17 -19" transform={`rotate(${turn})`} fill="none" strokeLinecap="round" strokeWidth={5}
-            stroke={share > 0.6 ? '#5cc8ff' : share > 0.25 ? '#ffd15c' : '#ff6a5a'} opacity={0.15 + 0.85 * share} />
-        );
-      })}
-      <path d="M 0 -11 L 7 9 L 0 5 L -7 9 Z" fill="#e6f2f7" />
-    </svg>
-  );
-};
 
 const Slot: React.FC<{
   hotkey: string; name: string; hint: string; wait: number; total: number; active?: boolean; charge?: number;
@@ -78,6 +61,8 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
   const mob = zone.mobById(ship.targetId);
   const captain = mob ? undefined : zone.pilotById(ship.targetId);
   const target = mob ?? (captain && !captain.ship.isDestroyed ? captain.ship : undefined);
+  const facing = target && SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, ship.position);
+  const range = target && Math.hypot(target.position.x - ship.position.x, target.position.z - ship.position.z);
   const special = ship.abilities.find((a) => a.id === setup.special.ability);
   const skillTotal = setup.classId === 'vanguard_brawler' ? 10 : setup.classId === 'vector_dragoon' ? 3 : 5;
   const charge = ship.plasmaCharge?.isCharging ? ship.plasmaCharge.chargeTime / ship.plasmaCharge.maxChargeTime : 0;
@@ -88,21 +73,12 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
   return (
     <div className="pointer-events-none absolute inset-0 z-20 select-none font-sans">
       {/* Your ship */}
-      <div className={`${PANEL} absolute left-3 top-3 w-72 p-3`}>
-        <div className="flex items-center gap-3">
-          <Shields ship={ship} />
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <div className="flex items-baseline justify-between">
-              <span className="font-bold text-white">{setup.title}</span>
-              <span className="text-sm text-amber-200">Level {p.level}</span>
-            </div>
-            <Bar part={ship.hull} whole={ship.maxHull} color="#3fb979" label={`${Math.ceil(ship.hull)} / ${ship.maxHull}`} />
-            <div className="flex justify-between text-xs text-slate-300">
-              <span>{safe ? 'Safe, repairing' : calm ? 'Cruising' : 'In combat'}</span>
-              <span className="tabular-nums">{Math.round(Math.abs(ship.speed))} m/s</span>
-            </div>
-          </div>
+      <div className={`${PANEL} absolute left-3 top-3 w-60 px-3 py-2.5`}>
+        <div className="flex items-baseline justify-between">
+          <span className="font-bold text-white">{setup.title}</span>
+          <span className="text-sm text-amber-200">Level {p.level}</span>
         </div>
+        <div className="text-xs text-slate-300">{safe ? 'Safe, repairing' : calm ? 'Cruising' : 'In combat'}</div>
         {Object.keys(p.gear).length > 0 && <div className="mt-2 grid grid-cols-4 gap-1.5">
           {(Object.keys(GEAR) as GearSlot[]).map((slot) => {
             const piece = p.gear[slot];
@@ -120,14 +96,19 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
 
       {/* Target */}
       {target && (
-        <div className={`${PANEL} absolute left-1/2 top-3 w-72 -translate-x-1/2 p-3`}>
+        <div className={`${PANEL} absolute left-1/2 top-3 flex w-80 -translate-x-1/2 items-center gap-3 p-3`}>
+          {target.shields.front.max > 0 && (
+            <ShieldArcs ship={target} small className="h-14 w-14 shrink-0"
+              marked={facing} />
+          )}
+          <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between">
             <span className="font-bold" style={{ color: mob ? threatColor(mob.mob!.level, p.level) : '#7fd4ff' }}>{target.name}</span>
-            <span className="text-sm text-slate-200">Level {mob ? mob.mob!.level : captain!.level}</span>
+            <span className="text-sm tabular-nums text-slate-200">Level {mob ? mob.mob!.level : captain!.level}, {Math.round(range!)} m</span>
           </div>
           <div className="mt-1.5 space-y-1">
             {target.shields.front.max > 0 && (
-              <Bar part={zone.shieldOf(target)} whole={4 * target.shields.front.max} color="#4aa9e0" high="h-1.5" />
+              <Bar part={target.shields[facing!].current} whole={target.shields[facing!].max} color={shieldColor(target.shields[facing!].current / target.shields[facing!].max)} high="h-1.5" />
             )}
             <Bar part={target.hull} whole={target.maxHull} color={mob ? '#d2564a' : '#3fb979'} label={`${Math.ceil(target.hull)} / ${target.maxHull}`} />
           </div>
@@ -135,6 +116,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
             {mob?.mob?.cast ? <span className="font-semibold text-amber-300">{mob.mob.cast.name} in {mob.mob.cast.left.toFixed(1)} s</span>
               : mob ? (mob.mob!.mode === 'return' ? 'Going back to its camp' : !zone.hint && MOBS[mob.mob!.kind].tip)
               : setup.classId === 'sanctuary_support' ? 'Captain on your side. E mends this ship.' : 'Captain on your side, flown by the computer'}
+          </div>
           </div>
         </div>
       )}
@@ -176,7 +158,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
       </div>
 
       {/* What happened */}
-      <div className="absolute bottom-3 left-3 w-80">
+      <div className="absolute bottom-3 left-3 w-[270px] max-[1260px]:bottom-[232px]">
         {chatOpen && (
           <div className="flex h-36 flex-col justify-end overflow-hidden text-[13px] leading-snug [mask-image:linear-gradient(transparent,#000_30%)] [text-shadow:0_1px_2px_#000,0_0_3px_#000]" aria-live="off">
             {zone.chat.slice(-8).map((line) => (
@@ -191,8 +173,15 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
         </button>
       </div>
 
-      {/* Skills and experience */}
-      <div className="absolute bottom-3 left-1/2 flex w-[430px] -translate-x-1/2 flex-col items-center gap-2">
+      {/* Shields, skills and engines */}
+      <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-end gap-2.5">
+        <div className={`${PANEL} h-[196px] w-[172px] shrink-0 p-2.5`}>
+          <ShieldArcs ship={ship} className="mx-auto h-[152px] w-[152px]" />
+          <div className="mt-1.5">
+            <Bar part={ship.hull} whole={ship.maxHull} color={ship.hull / ship.maxHull > 0.3 ? '#2f9a63' : '#d2564a'} label={`Hull ${Math.ceil(ship.hull)} / ${ship.maxHull}`} />
+          </div>
+        </div>
+        <div className="flex w-[352px] flex-col items-center gap-2">
         {zone.chain.count > 1 && (
           <div className="flex items-center gap-2 text-sm font-semibold text-violet-100 [text-shadow:0_1px_3px_#000]">
             Chain of {zone.chain.count}, +{Math.round(100 * ZONE_TUNING.chainStep * Math.min(zone.chain.count - 1, ZONE_TUNING.chainMax))}% XP
@@ -208,6 +197,10 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
         <div className="w-full">
           <Bar part={atTop ? 1 : p.xp} whole={atTop ? 1 : xpToNext(p.level)} color="#8d6bd6" high="h-3.5"
             label={atTop ? `Level ${p.level}, the highest here` : `${p.xp} / ${xpToNext(p.level)} XP to level ${p.level + 1}`} />
+        </div>
+        </div>
+        <div className={`${PANEL} pointer-events-auto h-[196px] w-[154px] shrink-0 p-3`}>
+          <Throttle speed={ship.speed} wanted={ship.targetSpeed} top={ship.shipClass.maxSpeed} autopilot={zone.autopilot} onSet={props.onThrottle} />
         </div>
       </div>
 

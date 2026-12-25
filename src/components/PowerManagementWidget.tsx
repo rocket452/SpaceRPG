@@ -24,7 +24,7 @@ export const PowerManagementWidget: React.FC<PowerManagementWidgetProps> = ({
   ];
 
   return (
-    <div className="p-4 rounded-xl bg-slate-900/90 backdrop-blur border border-slate-800 text-slate-100 shadow-2xl w-80">
+    <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 text-slate-100 shadow-2xl w-80">
       {/* Header */}
       <div className="flex items-center justify-between pb-2 mb-3 border-b border-slate-800">
         <div className="flex items-center gap-2">

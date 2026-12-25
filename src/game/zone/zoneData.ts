@@ -55,32 +55,32 @@ export interface MobDef {
 export const MOBS: Record<MobKind, MobDef> = {
   ray: {
     name: 'Drift Ray', model: 'mob_ray', hostile: false, creature: true,
-    hull: 105, shield: 0, xp: 20, speed: 15, turn: 110, aggro: 0, distance: 15,
+    hull: 137, shield: 0, xp: 20, speed: 15, turn: 110, aggro: 0, distance: 15,
     attack: { damage: 16, cooldown: 2.3, range: 26, color: '#7df0e0' },
     drop: 'Ray Silk', tip: 'Grazes in herds. Leaves you alone until you shoot.',
   },
   skiff: {
     name: 'Scrap Skiff', model: 'mob_skiff', hostile: true, creature: false,
-    hull: 88, shield: 0, xp: 23, speed: 19, turn: 120, aggro: 36, distance: 25,
+    hull: 114, shield: 0, xp: 23, speed: 19, turn: 120, aggro: 36, distance: 25,
     attack: { damage: 21, cooldown: 2.5, range: 44, color: '#ffa24d', pulse: 2 },
     flees: true, drop: 'Scrap Plating', tip: 'Hunts in packs and runs for help when badly hurt.',
   },
   hauler: {
     name: 'Slag Hauler', model: 'mob_hauler', hostile: true, creature: false,
-    hull: 260, shield: 0, xp: 52, speed: 8, turn: 45, aggro: 34, distance: 34,
+    hull: 338, shield: 0, xp: 52, speed: 8, turn: 45, aggro: 34, distance: 34,
     attack: { damage: 26, cooldown: 3.1, range: 48, color: '#ff6b4a' },
     cast: { name: 'Slag Shot', shape: 'lane', damage: 130, time: 2.4, cooldown: 9, length: 64, width: 11, within: 52, color: '#ff7a2e' },
     drop: 'Slag Core', tip: 'Slow and tough. Leave the marked lane or hit it hard to stop the shot.',
   },
   mender: {
     name: 'Mender Drone', model: 'mob_mender', hostile: true, creature: false,
-    hull: 72, shield: 60, xp: 34, speed: 13, turn: 100, aggro: 0, distance: 40,
+    hull: 94, shield: 78, xp: 34, speed: 13, turn: 100, aggro: 0, distance: 40,
     mend: { amount: 11, cooldown: 2.2, range: 42 },
     drop: 'Mender Circuit', tip: 'Repairs its camp. Take it out first.',
   },
   jelly: {
     name: 'Ember Bell', model: 'mob_jelly', hostile: true, creature: true,
-    hull: 165, shield: 0, xp: 40, speed: 9.5, turn: 70, aggro: 30, distance: 7,
+    hull: 215, shield: 0, xp: 40, speed: 9.5, turn: 70, aggro: 30, distance: 7,
     cast: { name: 'Flare', shape: 'circle', damage: 105, time: 2.2, cooldown: 5.5, length: 19, width: 19, within: 17, color: '#ff5fa8' },
     drop: 'Ember Core', tip: 'Drifts in and flares. Keep your distance or outrun the ring.',
   },

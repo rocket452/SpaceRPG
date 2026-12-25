@@ -46,6 +46,7 @@ export class ZoneView {
     this.scene.remove(this.group);
     this.scene.fog = this.before.fog;
     this.labels.canvas.remove();
+    this.sky.dispose();
     this.group.traverse((child) => {
       if (child instanceof THREE.InstancedMesh) child.dispose();
       if (child instanceof THREE.Mesh || child instanceof THREE.Points) {

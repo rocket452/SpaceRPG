@@ -66,7 +66,7 @@ export const BossRaidHUD: React.FC<BossRaidHUDProps> = ({
   return (
     <div className="pointer-events-none flex flex-col items-center gap-1.5 w-full max-w-[540px]">
       {/* Boss Health & Aggro Banner */}
-      <div className="pointer-events-auto w-full rounded-xl bg-slate-950/90 backdrop-blur border border-red-900/70 px-3 py-2 shadow-2xl">
+      <div className="pointer-events-auto w-full rounded-xl bg-slate-950/90 border border-red-900/70 px-3 py-2 shadow-2xl">
         <div className="flex items-center justify-between gap-2 mb-1">
           <div className="flex items-center gap-2 min-w-0">
             <Crosshair className="w-4 h-4 text-red-400 shrink-0" />

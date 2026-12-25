@@ -508,7 +508,7 @@ export const Minimap: React.FC<MinimapProps> = ({
 
   return (
     <div
-      className={`relative flex flex-col items-center bg-slate-950/90 backdrop-blur border border-slate-800/90 rounded-2xl p-2.5 shadow-2xl transition-all ${
+      className={`relative flex flex-col items-center bg-slate-950/90 border border-slate-800/90 rounded-2xl p-2.5 shadow-2xl transition-all ${
         isExpanded ? 'w-80 h-96' : 'w-52 h-60'
       } ${className}`}
     >

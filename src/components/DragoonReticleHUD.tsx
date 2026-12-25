@@ -81,7 +81,7 @@ export const DragoonReticleHUD: React.FC<DragoonReticleHUDProps> = ({ ship, targ
         } left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 select-none`}
       >
         {/* Sleek Tactical HUD Bar */}
-        <div className="flex items-center gap-3 px-4 py-2 bg-slate-950/90 border border-slate-800 rounded-xl shadow-2xl backdrop-blur-md">
+        <div className="flex items-center gap-3 px-4 py-2 bg-slate-950/90 border border-slate-800 rounded-xl shadow-2xl">
           {/* Circular Charge Ring Gauge */}
           <div className="relative flex items-center justify-center w-9 h-9">
             <svg className="w-9 h-9 -rotate-90 transform overflow-visible" viewBox="0 0 44 44">
