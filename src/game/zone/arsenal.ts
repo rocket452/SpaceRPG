@@ -119,14 +119,18 @@ export function sell(progress: ZoneProgress, items: Found[]): number {
 export const sourcesOf = (kind: string): string[] => Object.values(MOBS).filter((m) => m.carries.includes(kind)).map((m) => m.name);
 
 const pick = <X>(list: X[]): X => list[Math.floor(Math.random() * list.length)];
+/** A new piece. The bonus grows with the level and the rarity, and every step of rarity adds a trait. */
+export function forge(kind: string, level: number, rarity: number): Found {
+  const traits = (Object.keys(TRAITS) as Trait[]).map((trait) => ({ trait, luck: Math.random() })).sort((a, b) => a.luck - b.luck);
+  const bonus = (2 + 0.9 * level) * RARITY[rarity].factor * (0.9 + Math.random() * 0.2);
+  return { id: newId(), kind, rarity, bonus: Math.round(bonus) / 100, traits: traits.slice(0, rarity).map((t) => t.trait) };
+}
 /** What an enemy of this level leaves behind. `least` is the lowest rarity. */
 export function rollFound(mob: MobKind, level: number, least = 0): Found {
   const weights = RARITY.map((r, i) => (i < least ? 0 : r.weight));
   let left = Math.random() * weights.reduce((sum, w) => sum + w, 0);
   const rarity = Math.max(least, weights.findIndex((w) => (left -= w) < 0));
-  const traits = (Object.keys(TRAITS) as Trait[]).map((trait) => ({ trait, luck: Math.random() })).sort((a, b) => a.luck - b.luck);
-  const bonus = (2 + 0.9 * level) * RARITY[rarity].factor * (0.9 + Math.random() * 0.2);
-  return { id: newId(), kind: pick(MOBS[mob].carries), rarity, bonus: Math.round(bonus) / 100, traits: traits.slice(0, rarity).map((t) => t.trait), fresh: true };
+  return { ...forge(pick(MOBS[mob].carries), level, rarity), fresh: true };
 }
 
 /** Drops whatever does not belong into a saved hold, such as weapons that no longer exist. */

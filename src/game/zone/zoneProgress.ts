@@ -1,5 +1,6 @@
 /** What a player keeps between visits to the hunting zone. */
 import { type Found, tidyArsenal } from './arsenal';
+import { type Shop, tidyShop } from './shop';
 import { AreaId, CONTRACTS, ContractDef, GearSlot, MobKind, xpToNext, ZONE_TUNING } from './zoneData';
 
 export interface GearPiece {
@@ -19,6 +20,10 @@ export interface ZoneProgress {
   /** Everything in the hold and on the ships, and what each hull has on which hardpoint, see arsenal.ts. */
   weapons: Found[];
   loadouts: Record<string, Record<string, string>>;
+  /** What the outpost sells, see shop.ts. Missing until the first look. */
+  shop?: Shop;
+  /** Knows that there is a shop. */
+  taughtShop?: boolean;
   /** Weapons found so far. */
   finds: number;
   contracts: { id: string; have: number }[];
@@ -73,6 +78,7 @@ export function loadProgress(): ZoneProgress | null {
     progress.contracts = progress.contracts.filter((c) => contractDef(c.id));
     refillContracts(progress);
     tidyArsenal(progress);
+    tidyShop(progress);
     return progress;
   } catch {
     return null; // no storage, or something else wrote there

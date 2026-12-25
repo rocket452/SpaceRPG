@@ -5,10 +5,11 @@
  */
 import * as THREE from 'three';
 import { SpaceCombatEngine } from '../src/game/spaceCombatEngine';
-import { canSell, type Found, HOLD, inHold, loadout, mountFound, rollFound, sell, sourcesOf, takeOff, weaponOf } from '../src/game/zone/arsenal';
+import { canSell, type Found, forge, HOLD, priceOf, inHold, loadout, mountFound, rollFound, sell, sourcesOf, takeOff, weaponOf } from '../src/game/zone/arsenal';
 import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { PART_TUNING, PARTS, POINTS, runParts } from '../src/game/zone/parts';
 import { type Build, fits, HULLS, toWeapon, YARD_WEAPONS, yardWeapon } from '../src/game/zone/shipyard';
+import { buy, costOf, SHOP, shopOf, whyNot } from '../src/game/zone/shop';
 import { MOBS, type MobKind, zoneShipFor } from '../src/game/zone/zoneData';
 import { burnOut, drifting } from '../src/game/zone/zoneShips';
 import { ShipModelBuilder } from '../src/game/shipModelBuilder';
@@ -200,6 +201,38 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   check('a full hold sells what does not fit', progress.weapons.length === count && progress.credits > credits);
 }
 {
+  // The shop at the outpost
+  const progress = { ...newProgress('vector_dragoon'), level: 4 };
+  const zone = new HuntingZoneController(progress);
+  const engine = zone.createEngine();
+  const shop = shopOf(progress);
+  const kinds = shop.stock.map((w) => w.kind);
+  check('the shop has six different weapons, one of them rare, the cheapest first',
+    new Set(kinds).size === 6 && shop.stock.filter((w) => w.rarity === 2).length === 1 && shop.stock.every((w, i, all) => !i || costOf(all[i - 1]) <= costOf(w)), shop.stock);
+  const [cheap, , , , , dear] = shop.stock;
+  check('nothing is sold without credits', buy(progress, dear.id) === null && progress.weapons.length === 3 && shop.stock.length === 6);
+  progress.credits = costOf(cheap) + 5;
+  check('a sale costs what it says', buy(progress, cheap.id) === cheap && progress.credits === 5 && progress.weapons.includes(cheap) && !shop.stock.includes(cheap), progress.credits);
+  check('and cannot be repeated', buy(progress, cheap.id) === null && progress.credits === 5);
+  progress.credits = 9999;
+  const hold = progress.weapons;
+  progress.weapons = [...hold, ...Array.from({ length: HOLD }, () => forge('beam', 1, 0))];
+  check('a full hold buys nothing', buy(progress, dear.id) === null && progress.credits === 9999 && !!whyNot(progress, dear));
+  progress.weapons = hold;
+  shop.kept = dear.id;
+  progress.kills += SHOP.every - 1;
+  check('the offers stay for a while', shopOf(progress) === shop);
+  progress.kills++;
+  const next = shopOf(progress);
+  check('then come new ones, but the kept one stays', next !== shop && next.stock.length === 6 && next.stock.includes(dear) && next.kept === dear.id && next.stock.filter((w) => shop.stock.includes(w)).length === 1 && new Set(next.stock.map((w) => w.kind)).size === 6, next);
+  check('buying to sell never pays', YARD_WEAPONS.every((w) => [1, 5, 10].every((level) => [0, 1, 2].every((rarity) => { const item = forge(w.id, level, rarity); return costOf(item) > 3 * priceOf(item); }))));
+  zone.update(1 / 60, engine);
+  check('the shop is open at the outpost', zone.player.safe && zone.canBuy);
+  engine.player.position.x = 200;
+  zone.update(1 / 60, engine);
+  check('and nowhere else', !zone.player.safe && !zone.canBuy);
+}
+{
   // Saves
   const store: Record<string, string> = {};
   (globalThis as any).localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } };
@@ -212,6 +245,12 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   loaded.loadouts.sanctuary_support.left = 'gone';
   saveProgress(loaded);
   const again = loadProgress()!;
+  shopOf(again);
+  saveProgress(again);
+  check('the shop is the same after a break', JSON.stringify(loadProgress()!.shop) === JSON.stringify(again.shop));
+  again.shop!.stock[0].kind = 'no such weapon';
+  saveProgress(again);
+  check('a shop that makes no sense is filled anew', !loadProgress()!.shop);
   check('weapons that no longer exist disappear', again.weapons.length === 4 && loadout(again).length === 3, again.loadouts);
 }
 

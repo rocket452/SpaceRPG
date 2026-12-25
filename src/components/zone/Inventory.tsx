@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Bookmark } from 'lucide-react';
 import {
   canSell, carriers, fitsOn, type Found, foundName, HOLD, inHold, loadout, mountFound, priceOf, sell, takeOff, TRAITS, weaponOf,
 } from '../../game/zone/arsenal';
 import type { HuntingZoneController } from '../../game/zone/HuntingZoneController';
 import { hullOf, yardWeapon } from '../../game/zone/shipyard';
+import { buy, costOf, shopOf, whyNot } from '../../game/zone/shop';
 import { GEAR, type GearSlot, MOBS, RARITY, zoneShipFor } from '../../game/zone/zoneData';
 import type { ZoneProgress } from '../../game/zone/zoneProgress';
+import { soundManager } from '../../audio/soundManager';
 import { Dock, Firepower, Ghost, LIST, useCarry, WeaponCard } from '../yard/WeaponDock';
 
 const quiet = 'rounded-lg border border-slate-600 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800';
@@ -17,23 +20,33 @@ const about = (item: Found) => (item.standard ? 'Came with the ship'
 /** The same, with a change that is only tried out. */
 function tried(progress: ZoneProgress, change: (copy: ZoneProgress) => void) {
   const { classId, loadouts } = progress;
-  const copy = { ...progress, loadouts: { ...loadouts, [classId]: { ...loadouts[classId] } } };
+  const copy = { ...progress, weapons: [...progress.weapons, ...shopOf(progress).stock], loadouts: { ...loadouts, [classId]: { ...loadouts[classId] } } };
   change(copy);
   return loadout(copy);
 }
 
+export type Page = 'hold' | 'shop';
+
 interface InventoryProps {
   zone: HuntingZoneController;
+  /** Which list is open first. */
+  page: Page;
   onClose: () => void;
 }
 
-/** What the pilot owns. Weapons are dragged from the hold onto the hardpoints, and the arcs show where they shoot. */
-export const Inventory: React.FC<InventoryProps> = ({ zone, onClose }) => {
+/**
+ * What the pilot owns, and what the outpost sells. Weapons are dragged from the lists onto the hardpoints, and the arcs
+ * show where they shoot. An offer can be tried on the ship before it is paid.
+ */
+export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose }) => {
   const { progress } = zone;
   const hull = hullOf(progress.classId);
   const setup = zoneShipFor(progress.classId);
   const free = zone.canRefit;
+  const [page, setPage] = useState(first);
   const [spot, setSpot] = useState('bow');
+  /** The offer that the player looks at. */
+  const [deal, setDeal] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [sure, setSure] = useState<string | null>(null);
   const [changes, setChanges] = useState(0);
@@ -41,7 +54,10 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, onClose }) => {
   const mounted = useMemo(() => loadout(progress), [progress, changes]);
   const hold = inHold(progress);
   const here = mounted.find((m) => m.mount.id === mount.id)?.item;
-  const find = (id?: string | null) => progress.weapons.find((w) => w.id === id);
+  const shop = shopOf(progress);
+  const offer = shop.stock.find((w) => w.id === deal);
+  const isOffer = (id: string) => shop.stock.some((w) => w.id === id);
+  const find = (id?: string | null) => [...progress.weapons, ...shop.stock].find((w) => w.id === id);
 
   const changed = () => {
     zone.refit();
@@ -53,7 +69,13 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, onClose }) => {
     return !!item && fitsOn(hull.mounts.find((m) => m.id === mountId)!, item);
   };
   const drop = (copy: ZoneProgress, id: string, over: string, from?: string) => (over === LIST ? from && takeOff(copy, from) : mountFound(copy, over, id));
+  /** Looks at an offer, on the hardpoint where it was dropped or on the first one that takes it. */
+  const look = (id: string, mountId?: string) => {
+    setDeal(id);
+    setSpot(mountId ?? (can(id, mount.id) ? mount.id : hull.mounts.find((m) => can(id, m.id))!.id));
+  };
   const { carry, grab, ghost } = useCarry(can, (id, over, from) => {
+    if (isOffer(id)) return over === LIST ? undefined : look(id, over);
     if (!zone.canRefit) return;
     drop(progress, id, over, from);
     if (over !== LIST) setSpot(over);
@@ -61,6 +83,14 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, onClose }) => {
   });
   const pick = (item: Found) => {
     if (free && mountFound(progress, mount.id, item.id)) changed();
+  };
+  const purchase = (mountIt: boolean) => {
+    const item = deal && zone.canBuy && buy(progress, deal);
+    if (!item) return;
+    soundManager.playPickup();
+    setDeal(null);
+    if (mountIt && zone.canRefit && mountFound(progress, mount.id, item.id)) delete item.fresh;
+    changed();
   };
   const sellThese = (items: Found[]) => {
     sell(progress, items);
@@ -72,8 +102,9 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, onClose }) => {
   const over = carry?.over && carry.over !== carry.from ? carry.over : null;
   const shown = useMemo(() => {
     if (carry) return over ? tried(progress, (copy) => drop(copy, carry.id, over, carry.from)) : mounted;
-    return hover && free && can(hover, mount.id) ? tried(progress, (copy) => mountFound(copy, mount.id, hover)) : mounted;
-  }, [mounted, carry, hover, mount]);
+    const id = hover ?? (page === 'shop' ? deal : null);
+    return id && (free || isOffer(id)) && can(id, mount.id) ? tried(progress, (copy) => mountFound(copy, mount.id, id)) : mounted;
+  }, [mounted, carry, hover, mount, page, deal]);
 
   // Everything was seen once the screen closes
   useEffect(() => () => {
@@ -82,13 +113,26 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, onClose }) => {
     zone.revision++;
   }, [zone]);
 
-  const close = useRef(onClose);
-  close.current = onClose;
+  const turn = (to: Page) => {
+    setPage(to);
+    setSure(null);
+    setHover(null);
+  };
+  // Seeing the shop is as good as being told about it
+  useEffect(() => {
+    if (page === 'shop') progress.taughtShop = true;
+  }, [page]);
+  const act = useRef((_: string) => {});
+  act.current = (code) => {
+    const to: Page | null = code === 'KeyI' ? 'hold' : code === 'KeyB' ? 'shop' : null;
+    if (!to || to === page) onClose();
+    else turn(to);
+  };
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !['KeyI', 'Escape'].includes(e.code)) return;
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !['KeyI', 'KeyB', 'Escape'].includes(e.code)) return;
       e.preventDefault();
-      close.current();
+      act.current(e.code);
     };
     window.addEventListener('keydown', press);
     return () => window.removeEventListener('keydown', press);
@@ -117,6 +161,30 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, onClose }) => {
       />
     );
   };
+
+  /** One weapon that is for sale. */
+  const ware = (item: Found) => {
+    const place = fitsOn(mount, item) ? mount : hull.mounts.find((m) => fitsOn(m, item))!;
+    const kept = shop.kept === item.id;
+    return (
+      <WeaponCard
+        key={item.id} weapon={weaponOf(item)} mount={place} name={foundName(item)} tint={RARITY[item.rarity].color} on={deal === item.id}
+        about={<><span className="text-slate-100">{about(item)}.</span> {yardWeapon(item.kind)!.about}</>}
+        onPick={() => look(item.id)} onGrab={(e) => grab(e, item.id)} onHover={(over) => setHover(over ? item.id : null)}
+        extra={(
+          <div className="flex w-14 shrink-0 flex-col items-center justify-center gap-1 border-l border-slate-700">
+            <span className={`text-sm font-bold tabular-nums ${costOf(item) <= progress.credits ? 'text-amber-200' : 'text-slate-400'}`}>{costOf(item)}</span>
+            <button onClick={() => { shop.kept = kept ? undefined : item.id; zone.revision++; setChanges((n) => n + 1); }} aria-pressed={kept}
+              aria-label={kept ? 'Kept for you' : 'Keep it for me'} title={kept ? 'Kept for you when the others change' : 'Keep it for me when the others change'} className="rounded p-1 text-slate-300 hover:text-white">
+              <Bookmark size={15} fill={kept ? '#fde68a' : 'none'} color={kept ? '#fde68a' : 'currentColor'} />
+            </button>
+          </div>
+        )}
+      />
+    );
+  };
+  const obstacle = offer && (whyNot(progress, offer) ?? (zone.canBuy ? null : 'Fly to the outpost to buy it'));
+  const suits = !!offer && fitsOn(mount, offer);
 
   const common = hold.filter((item) => !item.rarity && canSell(progress, item));
   const materials = Object.entries(progress.materials).filter(([, count]) => count);
@@ -167,8 +235,8 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, onClose }) => {
           }} />
         <div className="pointer-events-none absolute inset-x-3 top-4">
           <div className="text-xl font-bold text-white">{setup.title}</div>
-          <p className={`max-w-sm text-sm leading-snug ${free ? 'text-slate-300' : 'font-semibold text-amber-300'}`}>
-            {free ? 'Drag a weapon onto a hardpoint. The coloured fields show where it can shoot.' : 'You are in a fight. Weapons can be changed when it is over.'}
+          <p className={`max-w-sm text-sm leading-snug ${free || page === 'shop' ? 'text-slate-300' : 'font-semibold text-amber-300'}`}>
+            {page === 'shop' ? 'Pick a weapon to try it on your ship before you buy it.' : free ? 'Drag a weapon onto a hardpoint. The coloured fields show where it can shoot.' : 'You are in a fight. Weapons can be changed when it is over.'}
           </p>
         </div>
         <div className="pointer-events-none absolute inset-x-3 bottom-4 flex items-end justify-between gap-4">
@@ -178,6 +246,34 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, onClose }) => {
       </main>
 
       <aside data-list className={`flex min-h-0 flex-col gap-1.5 p-4 pl-2 ${carry?.from && carry.over === LIST ? 'bg-cyan-300/10' : ''}`}>
+        <div className="mb-1 grid shrink-0 grid-cols-2 gap-1 rounded-lg bg-black/30 p-1" role="tablist">
+          {([['hold', 'Your weapons', 'I'], ['shop', 'Weapon shop', 'B']] as const).map(([to, name, key]) => (
+            <button key={to} role="tab" aria-selected={page === to} onClick={() => turn(to)} className={`rounded-md py-1.5 text-sm font-semibold ${page === to ? 'bg-[#12384a] text-white' : 'text-slate-300 hover:text-white'}`}>
+              {name} <span className="text-xs font-normal text-slate-400">{key}</span>
+            </button>
+          ))}
+        </div>
+        {page === 'shop' ? (<>
+        <div className="flex items-baseline justify-between text-xs text-slate-300">
+          <span>New ones after {shop.until - progress.kills} more kills</span>
+          <span className="text-sm font-semibold text-amber-200">{progress.credits.toLocaleString()} credits</span>
+        </div>
+        <div className="-mr-2 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-2">
+          {shop.stock.map(ware)}
+          {!shop.stock.length && <p className="pt-1 text-sm text-slate-300">You bought everything.</p>}
+        </div>
+        {offer && (
+          <div className="shrink-0 space-y-1.5 pt-1">
+            <div className={`text-xs ${obstacle ? 'font-semibold text-amber-300' : 'text-slate-300'}`}>
+              {obstacle ?? (!suits ? `Does not fit: ${mount.name.toLowerCase()} is a light hardpoint` : here ? `${mount.name}: takes the place of your ${foundName(here).toLowerCase()}` : `${mount.name}: nothing is mounted there yet`)}
+            </div>
+            <div className="flex gap-2">
+              <button disabled={!!obstacle || !suits} onClick={() => purchase(true)} className="flex-1 rounded-lg bg-cyan-300 px-3 py-2 text-sm font-bold text-slate-950 enabled:hover:bg-cyan-200 disabled:opacity-40">Buy and mount for {costOf(offer)}</button>
+              <button disabled={!!obstacle} onClick={() => purchase(false)} className={`${quiet} disabled:opacity-40`}>Only buy</button>
+            </div>
+          </div>
+        )}
+        </>) : (<>
         <div className="flex items-baseline justify-between">
           <h2 className="text-lg font-bold text-white">{mount.name}</h2>
           <span className="text-sm text-cyan-200">{mount.size === 'heavy' ? 'Heavy hardpoint' : 'Light hardpoint'}</span>
@@ -197,6 +293,7 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, onClose }) => {
             {sure === 'common' ? `Sell ${common.length} weapons for ${common.reduce((sum, item) => sum + priceOf(item), 0)} credits?` : 'Sell all common ones'}
           </button>
         )}
+        </>)}
       </aside>
       <Ghost at={ghost} weapon={carried && weaponOf(carried)} name={carried && foundName(carried)} />
     </div>

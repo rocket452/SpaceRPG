@@ -21,6 +21,7 @@ import { contact, Pack } from './packs';
 import { type Found, foundName, HOLD, outfit, priceOf, rollFound, shipIn } from './arsenal';
 import { isDown, isGap, knockOut, nearestGap, Part, PARTS, PART_NAMES, PART_TUNING, POINTS, runParts, wholeParts } from './parts';
 import { AGAINST, DISABLES, shipOf } from './shipyard';
+import { costOf, shopOf } from './shop';
 import { Trial, TRIAL, trialCamp } from './trial';
 import { buildMob, classOf, buildPilotShip, damageAt, defenceAt, MobState, setMobLevel, strengthen } from './zoneShips';
 
@@ -214,6 +215,11 @@ export class HuntingZoneController {
   /** Weapons are changed between fights. */
   get canRefit() {
     return !this.trial && this.me.calm && !this.me.ship.isDestroyed;
+  }
+
+  /** The shop is at the outpost. */
+  get canBuy() {
+    return !this.trial && this.me.safe && !this.me.ship.isDestroyed;
   }
 
   /** Mounts what the inventory says now. */
@@ -683,6 +689,10 @@ export class HuntingZoneController {
     const mob = ship.mob!;
     const p = this.progress;
     p.kills++;
+    if (p.shop && p.kills >= p.shop.until) {
+      shopOf(p);
+      this.tell('system', 'The shop at the outpost has new weapons.');
+    }
     this.chain.count = Math.min(this.chain.count + 1, 999);
     this.chain.left = this.chain.total = mob.def.chain ?? T.chainTime;
     const bonus = 1 + T.chainStep * Math.min(this.chain.count - 1, T.chainMax);
@@ -848,6 +858,11 @@ export class HuntingZoneController {
   private lookAround() {
     if (this.trial) return this.judge();
     const { ship } = this.me;
+    const p = this.progress;
+    if (!p.taughtShop && this.me.safe && p.credits >= costOf(shopOf(p).stock[0])) {
+      p.taughtShop = true;
+      this.tips.push({ title: `You have ${p.credits} credits`, text: 'Press B for the weapon shop here at the outpost.', time: 9 });
+    }
     const area = AREAS.find((a) => gap(a, ship.position) < a.radius) ?? null;
     if (area && area !== this.area && !this.me.safe) {
       const first = !this.progress.visited.includes(area.id);

@@ -126,7 +126,7 @@ The hunt should stay relaxed: common mobs, small packs, one announced attack at 
     npx tsx scripts/mob-sim.ts 40 Wisp 1      # one Slag Hauler: fights, ship, level; add "loaded" for the rare one
     npx tsx scripts/group-sim.ts pack 16 Wisp 1 2     # one group: pack, bells or mender, then fights, ship, level, others besides the first
 
-The zone simulator mounts better weapons as it finds them. Expect 8 to 16 seconds per kill (up to 19 for the Solace, which deals less but heals), level 4 to 6 after 10 minutes and at most one lost ship. A Wisp that never moves out of the way may lose a few more.
+The zone simulator mounts better weapons as it finds them, and buys them as soon as it has the credits. Expect 8 to 16 seconds per kill (up to 19 for the Solace, which deals less but heals), level 4 to 6 after 10 minutes and at most one lost ship. A Wisp that never moves out of the way may lose a few more.
 
 Grazing Shoals and Ember Drift are kept open on purpose: few muted rocks, crystals only in the beds listed under `OPEN` and never in the colours of the mobs, one name per pack.
 
@@ -141,6 +141,7 @@ The player's ship is a hull with hardpoints from the shipyard, and its weapons a
 - A find has a damage bonus from the level of the enemy and its rarity, and one trait (`TRAITS`) for each step of rarity. `weaponOf` puts both into a `YardWeapon`, so the shipyard code works with finds as well.
 - The inventory (`I`, `components/zone/Inventory.tsx`) stops the time. Weapons change between fights only (`canRefit`). `refit()` gives them to the ship in flight, and `ship.refits` tells `ThreeCanvas` to build the ship and its arcs again.
 - The dock, the cards and the dragging are shared with the shipyard (`components/yard/WeaponDock.tsx`). A click on a card does the same as a drag, and a finger still scrolls the list.
+- The outpost sells weapons (`zone/shop.ts`, `B`, a second page of the inventory): six different offers, one of them always rare, new ones every 25 kills. The player can keep one offer for later. Anybody can look, but only a ship inside the ring can buy (`canBuy`). Prices are a multiple of what a weapon sells for; two or three purchases in ten minutes is the aim.
 - Weapons from the shipyard do not come to Haven Reach, otherwise nobody would need finds.
 - Computer pilots and the raids still use the fixed weapons of `ZONE_SHIPS`.
 

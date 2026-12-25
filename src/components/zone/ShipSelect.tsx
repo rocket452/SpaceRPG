@@ -29,6 +29,7 @@ const KEYS: [string, string][] = [
   ['Arrow keys', 'recharge that shield side'],
   ['M', 'map'],
   ['I', 'inventory'],
+  ['B', 'weapon shop'],
   ['P', 'pause'],
 ];
 

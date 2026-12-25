@@ -11,6 +11,7 @@ import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { CAMPS, ZONE_SHIPS, zoneShipFor } from '../src/game/zone/zoneData';
 import { fitsOn, inHold, loadout, mountFound, weaponOf } from '../src/game/zone/arsenal';
 import type { YardWeapon } from '../src/game/zone/shipyard';
+import { buy, shopOf, whyNot } from '../src/game/zone/shop';
 import { newProgress } from '../src/game/zone/zoneProgress';
 import { ShipEntity } from '../src/types';
 import { trigger } from './trigger';
@@ -36,6 +37,17 @@ function useFinds(zone: HuntingZoneController) {
   if (changed) zone.refit();
 }
 
+/** Buys what improves the ship most as soon as it can pay for it. It does not fly home for that, so it buys more than people do. */
+function shopping(zone: HuntingZoneController): number {
+  const { progress } = zone;
+  const [best] = shopOf(progress).stock.filter((item) => !whyNot(progress, item)).map((item) => {
+    const weapon = weaponOf(item);
+    const gains = loadout(progress).filter((on) => fitsOn(on.mount, item) && !!on.weapon.disables === !!weapon.disables).map((on) => dps(weapon) / dps(on.weapon));
+    return { item, gain: Math.max(0, ...gains) };
+  }).filter(({ gain }) => gain > 1.05).sort((a, b) => b.gain - a.gain);
+  return best && buy(progress, best.item.id) ? 1 : 0;
+}
+
 function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
   const zone = new HuntingZoneController(newProgress(classId));
   const engine = zone.createEngine();
@@ -43,6 +55,7 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
   const setup = zoneShipFor(classId);
   const levelAt: number[] = [0];
   let deaths = 0;
+  let bought = 0;
   let wasLost = false;
   let fighting = 0;
   let lowest = 1;
@@ -96,7 +109,10 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
       lowest = 1;
     }
     wasFighting = hunters.length > 0;
-    if (!hunters.length && zone.canRefit) useFinds(zone);
+    if (!hunters.length && zone.canRefit) {
+      bought += shopping(zone);
+      useFinds(zone);
+    }
 
     // Rests when hurt, as people do
     const share = (ship.hull + Object.values(ship.shields).reduce((s, a) => s + a.current, 0)) / (ship.maxHull + 4 * ship.shields.front.max);
@@ -161,7 +177,7 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
     level: p.level, kills: p.kills, deaths, perKill: fighting / Math.max(1, p.kills), fightShare: fighting / (minutes * 60),
     low: lows / Math.max(1, packs), packTime: fighting / Math.max(1, packs), credits: p.credits, levelAt, contracts: p.finished.length,
     gear: Object.values(p.gear).map((g) => `${g!.slot} +${Math.round(g!.bonus * 100)}%`).join(', '),
-    finds: `${p.finds} found, on board: ${loadout(p).map(({ item, weapon }) => `${item.standard ? '' : ['', 'fine ', 'rare '][item.rarity] + '+' + Math.round(item.bonus * 100) + '% '}${weapon.short}`).join(', ')}`,
+    finds: `${p.finds} found, ${bought} bought, on board: ${loadout(p).map(({ item, weapon }) => `${item.standard ? '' : ['', 'fine ', 'rare '][item.rarity] + '+' + Math.round(item.bonus * 100) + '% '}${weapon.short}`).join(', ')}`,
     captains: zone.pilots.filter((c) => c.captain).map((c) => (c.ship.isDestroyed ? 'lost' : 'alive')).join(' '),
   };
 }

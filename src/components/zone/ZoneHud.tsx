@@ -22,7 +22,8 @@ interface ZoneHudProps {
   onToggleMap?: () => void;
   onToggleMute: () => void;
   onShips?: () => void;
-  onHold?: () => void;
+  /** Opens the inventory or the shop. */
+  onHold?: (page: 'hold' | 'shop') => void;
   /** One gun, or every gun that points at an enemy. */
   onFire: (gun?: number) => void;
   onSkillDown: () => void;
@@ -86,7 +87,10 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
           <span className="font-bold text-white">{setup.title}</span>
           <span className="text-sm text-amber-200">Level {p.level}</span>
         </div>
-        <div className="text-xs text-slate-300">{safe ? 'Safe, repairing' : jump.running ? 'Jumping' : calm ? 'All quiet' : 'In combat'}</div>
+        <div className="flex items-center justify-between text-xs text-slate-300">
+          {safe ? 'Safe, repairing' : jump.running ? 'Jumping' : calm ? 'All quiet' : 'In combat'}
+          {safe && <button onClick={() => props.onHold?.('shop')} className="pointer-events-auto rounded-md bg-[#12384a] px-2 py-0.5 font-semibold text-white hover:bg-[#1b4f66]">Weapon shop (B)</button>}
+        </div>
         {Object.keys(p.gear).length > 0 && <div className="mt-2 grid grid-cols-4 gap-1.5">
           {(Object.keys(GEAR) as GearSlot[]).map((slot) => {
             const piece = p.gear[slot];
@@ -134,7 +138,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
         </div>
       )}
       {zone.hint && !zone.banner && !ship.isDestroyed && (
-        <div className={`${PANEL} ${target ? '' : 'mt-32'} flex w-max max-w-lg items-center gap-3 px-3 py-1.5 text-sm`}>
+        <div className={`${PANEL} ${target ? '' : 'mt-32'} flex w-max max-w-[26rem] items-center gap-3 px-3 py-1.5 text-sm`}>
           <Crosshair size={18} className="shrink-0 text-amber-300" />
           <span><b className="text-white">{zone.hint.title}.</b> {zone.hint.text}</span>
         </div>
@@ -146,7 +150,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
         <div className="flex w-max min-w-full items-center justify-between gap-2">
           <span className="rounded-lg bg-[#071621]/80 px-2.5 py-1.5 text-sm font-semibold text-white">{place}</span>
           <div className="pointer-events-auto flex gap-1">
-            <button onClick={props.onHold} title="Inventory (I)" aria-label="Inventory" className={`${icon} relative`}>
+            <button onClick={() => props.onHold?.('hold')} title="Inventory (I)" aria-label="Inventory" className={`${icon} relative`}>
               <Package size={16} />
               {p.weapons.some((w) => w.fresh) && <i className="absolute right-1 top-1 h-2 w-2 rounded-full bg-amber-300" />}
             </button>
