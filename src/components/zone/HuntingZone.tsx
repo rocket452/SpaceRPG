@@ -97,7 +97,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
     if (!hunt) return;
     const { zone, engine } = hunt;
     if (zone.player.setup.classId !== 'vector_dragoon') zone.useSkill(engine);
-    else if (zone.skillWait() === 0) engine.startPlasmaCharge(zone.player.ship);
+    else zone.charge(engine);
   }, [hunt]);
   const skillUp = useCallback(() => {
     if (!hunt || !hunt.zone.player.ship.plasmaCharge?.isCharging) return;

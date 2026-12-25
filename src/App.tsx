@@ -30,8 +30,9 @@ import { Shield, Skull, Trophy, RefreshCw } from 'lucide-react';
 export default function App() {
   const [currentShipClass, setCurrentShipClass] = useState<ShipClass>(PLAYABLE_SHIP_ARCHETYPES.vanguard_brawler);
   const [currentMission, setCurrentMission] = useState<Mission>(
-    // The hunting zone can be opened directly with ?zone
-    (new URLSearchParams(window.location.search).has('zone') && MISSIONS.find((m) => m.isHuntingZone)) ||
+    // The hunting zone opens directly with ?zone, and on the published page (see scripts/build-page.mjs)
+    ((new URLSearchParams(window.location.search).has('zone') || document.documentElement.dataset.start === 'zone') &&
+      MISSIONS.find((m) => m.isHuntingZone)) ||
       MISSIONS.find((m) => m.isBossRaidMode) ||
       MISSIONS[0]
   );

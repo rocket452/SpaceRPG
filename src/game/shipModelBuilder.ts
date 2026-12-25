@@ -20,6 +20,9 @@ export class ShipModelBuilder {
     mtlUrl?: string,
     basePath?: string
   ): Promise<THREE.Object3D> {
+    // Relative to the page, so that the game also works from a folder on a server
+    objUrl = objUrl.replace(/^\//, '');
+    basePath = basePath?.replace(/^\//, '');
     const key = objUrl;
     if (this.loadedModelCache.has(key)) {
       return Promise.resolve(this.loadedModelCache.get(key)!.clone(true));

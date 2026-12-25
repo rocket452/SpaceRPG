@@ -9,6 +9,12 @@ Starship combat game in React, TypeScript and Three.js, built with Vite. Fetch `
 
 There is no automated test suite. Run lint and build, then check the change in the running game.
 
+## Published page
+
+The game is also published as a private claude.ai page called SpaceRPG. Publish only when the owner asks. Build it with the script below, which uses relative paths, starts on the hunting zone's ship select and copies only the models the game loads, then republish the folder in full:
+
+    node scripts/build-page.mjs /tmp/spacerpg-page
+
 ## Boss raid
 
 `src/game/BossRaidModeController.ts` runs the raid, and `RAID_TUNING` at the top holds its difficulty numbers. After changing either, check the balance:

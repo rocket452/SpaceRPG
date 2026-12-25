@@ -191,6 +191,12 @@ export class HuntingZoneController {
     this.me.ship.targetAngularVelocity = 0;
   }
 
+  /** The Wisp's skill: hold to charge. */
+  charge(engine: SpaceCombatEngine) {
+    if (this.me.safe) this.say(this.me.ship.position, 'Weapons are off at the outpost', 'note');
+    else if (this.skillWait() === 0) engine.startPlasmaCharge(this.me.ship);
+  }
+
   /** A click on a ship: picks it, and a second click attacks it. */
   select(engine: SpaceCombatEngine, id: string) {
     const again = this.me.ship.targetId === id;
@@ -245,8 +251,9 @@ export class HuntingZoneController {
     // Hands off while the player steers or flies past at speed
     if (!this.chasing && (this.time - this.helmAt < 1 || Math.abs(ship.targetSpeed) > top * 0.25)) return;
     const distance = gap(target.position, ship.position);
-    if (distance > setup.ranges * 0.8 && this.eager) this.chasing = true;
-    if (distance < setup.ranges * 0.6 && this.chasing) this.halt();
+    // Weapons are silent at the outpost, so it leaves the ring first
+    if ((distance > setup.ranges * 0.8 || this.me.safe) && this.eager) this.chasing = true;
+    if (distance < setup.ranges * 0.6 && this.chasing && !this.me.safe) this.halt();
     this.steer(ship, target.position, this.chasing ? top : 0);
   }
 
@@ -663,7 +670,7 @@ export class HuntingZoneController {
     const { ship } = pilot;
     const target = this.mobById(ship.targetId);
     const foes = this.mobs.filter((m) => m.mob!.mode === 'fight' && m.mob!.prey === ship.id && gap(m.position, ship.position) < 90);
-    if (!pilot.attacking && !foes.length) return;
+    if (pilot.safe || (!pilot.attacking && !foes.length)) return;
     ship.weapons.forEach((weapon, i) => {
       if (weapon.currentCooldown > 0 || weapon.isTorpedo || weapon.isHealHull || weapon.isHealShield) return;
       const reach = (m: ShipEntity) => gap(m.position, ship.position) <= weapon.range - 1
