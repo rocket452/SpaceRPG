@@ -226,7 +226,7 @@ export class HuntingZoneController {
     const { ship, attacking, safe } = this.me;
     const target = attacking ? this.mobById(ship.targetId) : undefined;
     if (target?.mob!.mode === 'return') this.stopAttack(); // it gave up and cannot be hurt on its way home
-    const wrong = target && (safe ? 'Weapons are off at the outpost' : this.whyNoGun(ship, target));
+    const wrong = target && (safe ? 'Weapons are off here, leave the ring first' : this.whyNoGun(ship, target));
     this.aimless = wrong ? this.aimless + dt : 0;
     this.aim = wrong && this.aimless > 0.4 ? wrong : null;
   }
