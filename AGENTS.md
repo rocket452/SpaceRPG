@@ -31,7 +31,7 @@ Every map uses the same look and layout: crew or ship at the top left, boss or t
 
 ## Published page
 
-The game is also published as a private claude.ai page called SpaceRPG. The owner wants every finished and tested change on `main` and on this page without being asked again (25 December 2026). Build it with the script below, which uses relative paths, starts on the setup of the Cruiser Duel and copies only the models the game loads, then republish the folder in full:
+The game is also published as a private claude.ai page called SpaceRPG. The owner wants every finished and tested change on `main` and on this page without being asked again (25 December 2026). Build it with the script below, which uses relative paths, starts in Haven Reach and copies only the models the game loads, then republish the folder in full:
 
     node scripts/build-page.mjs /tmp/spacerpg-page
 

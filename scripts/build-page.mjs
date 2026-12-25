@@ -21,6 +21,6 @@ for (const ship of ['RedFighter', 'Transtellar', 'Warship', 'InfraredFurtive', '
 
 const page = path.join(out, 'index.html');
 writeFileSync(page, readFileSync(page, 'utf8')
-  .replace('<html lang="en">', '<html lang="en" data-start="duel">')
+  .replace('<html lang="en">', '<html lang="en" data-start="zone">')
   .replace(/<title>.*<\/title>/, `<title>SpaceRPG</title>
     <meta name="claude:search" content="SpaceRPG, a low-poly 3D starship game played in the browser, made as a prototype of a space MMO. Duel an equal cruiser with four shield sides and limited weapon arcs, fly a tank, healer or damage ship in two five-ship raids, The Singing Storm and The Hollow Sun, or hunt common mobs in Haven Reach, an open zone with levels, gear and contracts. Single-player with a computer-flown crew, for keyboard and mouse or gamepad.">`));
