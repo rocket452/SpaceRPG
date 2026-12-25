@@ -5,9 +5,11 @@
  *
  * "good" flies the player's ship like the rest of the crew, "clumsy" reacts late, misses a third of all attacks and uses
  * an ability every three seconds, "beginner" misses most of them and "idle" does nothing at all.
+ * With DIVERT=1 the player also uses the arrow keys to keep up the shield side that faces the boss.
  */
 import { SingingStormRaid } from '../src/game/singingStorm/SingingStormRaid';
-import type { Difficulty, Role } from '../src/game/raid/crewData';
+import { Difficulty, Role, SIDES } from '../src/game/raid/crewData';
+import { sideToward } from '../src/game/raid/space';
 
 (globalThis as any).window ??= {}; // the sound manager looks for an audio context
 
@@ -26,6 +28,10 @@ function fight(role: Role, style: 'good' | 'clumsy' | 'beginner' | 'idle') {
   let low = 0; // share of the time in which the own ship is in trouble
   for (let time = 0; time < 900 && raid.stage !== 'won' && raid.stage !== 'lost'; time += STEP) {
     engine.update(STEP);
+    if (process.env.DIVERT && !raid.player.flow && raid.player.down === null) {
+      const side = sideToward(raid.player.ship, raid.boss.position);
+      if (raid.share(raid.player, side) < 0.5 && SIDES.some((s) => raid.share(raid.player, s) > 0.6)) raid.divert(side);
+    }
     engine.effectEvents.length = 0;
     raid.floats.length = 0;
     if (raid.player.down === null && raid.health(raid.player) < 0.55) low += STEP;

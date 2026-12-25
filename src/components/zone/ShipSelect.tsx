@@ -22,6 +22,7 @@ const KEYS: [string, string][] = [
   ['Space', 'attack'],
   ['E', 'ship skill'],
   ['Q', 'special'],
+  ['Arrow keys', 'shields to that side'],
   ['M', 'map'],
 ];
 

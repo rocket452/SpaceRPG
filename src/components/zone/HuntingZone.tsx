@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { soundManager } from '../../audio/soundManager';
 import { MISSIONS } from '../../game/shipPresets';
+import { DIVERT_KEYS } from '../../game/shieldFlow';
 import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { HuntingZoneController } from '../../game/zone/HuntingZoneController';
 import { forgetProgress, loadProgress, newProgress, saveProgress } from '../../game/zone/zoneProgress';
@@ -23,7 +24,7 @@ interface Hunt {
 
 /** An ability pressed this many seconds too early is used as soon as it is ready. */
 const EARLY = 0.45;
-const STEER = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+const STEER = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
 
 /** The open hunting map: its own screen with ship select, controls and display. */
 export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMission }) => {
@@ -75,9 +76,9 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
       }
       const { ship } = zone.player;
       if (zone.paused || ship.isDestroyed) return;
-      const down = (...codes: string[]) => +codes.some((code) => keys.current.has(code));
-      const turn = down('KeyA', 'ArrowLeft') - down('KeyD', 'ArrowRight') || stick.current.turn;
-      const push = down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown') || stick.current.push;
+      const down = (code: string) => +keys.current.has(code);
+      const turn = down('KeyA') - down('KeyD') || stick.current.turn;
+      const push = down('KeyW') - down('KeyS') || stick.current.push;
       if (turn || push) zone.takeHelm();
       if (turn) ship.targetAngularVelocity = (turn * ship.shipClass.turnRate * Math.PI) / 180;
       else if (turning.current) ship.targetAngularVelocity = 0;
@@ -171,19 +172,20 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
     }
     const { zone, engine } = hunt;
     const noteDirection = () => {
-      const on = (a: string, b: string) => +(keys.current.has(a) || keys.current.has(b));
+      const on = (code: string) => +keys.current.has(code);
       // Sideways for the dash: the ship's +X is on the left when you look along the nose
-      engine.activeMovementKeys = { x: on('KeyA', 'ArrowLeft') - on('KeyD', 'ArrowRight'), z: on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') };
+      engine.activeMovementKeys = { x: on('KeyA') - on('KeyD'), z: on('KeyW') - on('KeyS') };
     };
     const press = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const first = !keys.current.has(e.code);
-      const known = STEER.includes(e.code) || ['Space', 'Tab', 'KeyH', 'KeyE', 'KeyQ', 'KeyX', 'KeyM', 'Escape', 'Digit1', 'Digit2', 'Digit3'].includes(e.code);
+      const known = STEER.includes(e.code) || e.code in DIVERT_KEYS || ['Space', 'Tab', 'KeyH', 'KeyE', 'KeyQ', 'KeyX', 'KeyM', 'Escape', 'Digit1', 'Digit2', 'Digit3'].includes(e.code);
       if (!known) return;
       e.preventDefault();
       keys.current.add(e.code);
       noteDirection();
       if (!first) return;
+      if (e.code in DIVERT_KEYS) zone.divert(DIVERT_KEYS[e.code]);
       switch (e.code) {
         case 'Space': case 'Digit1': attack(); break;
         case 'KeyE': case 'Digit2': skillDown(); break;

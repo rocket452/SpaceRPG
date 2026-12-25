@@ -149,7 +149,7 @@ export const RaidHud: React.FC<RaidHudProps> = ({ raid, kit: map, isMuted, onTog
       {stage !== 'won' && stage !== 'lost' && (
         <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-end gap-2.5">
           <div className={`${PANEL} h-[196px] w-[172px] shrink-0 p-2.5`}>
-            <ShieldArcs ship={ship} tints={map.sideColors} scorch={scorchOf(player)} toward={toward} className="mx-auto h-[152px] w-[152px]" />
+            <ShieldArcs ship={ship} tints={map.sideColors} scorch={scorchOf(player)} toward={toward} filling={player.flow?.to} className="mx-auto h-[152px] w-[152px]" />
             <div className="mt-1.5">
               <Bar part={ship.hull} whole={ship.maxHull} color={ship.hull / ship.maxHull > 0.3 ? '#2f9a63' : '#d2564a'} label={`Hull ${Math.ceil(ship.hull)} / ${ship.maxHull}`} />
             </div>
@@ -195,6 +195,7 @@ export const RaidHud: React.FC<RaidHudProps> = ({ raid, kit: map, isMuted, onTog
                   <span><kbd className={KEY}>Space</kbd> dash, nothing can hit you</span>
                   <span><kbd className={KEY}>F</kbd> {map.callHint}</span>
                   <span>{role === 'healer' ? <><kbd className={KEY}>Tab</kbd> choose who to heal</> : <><kbd className={KEY}>C</kbd> camera behind the ship</>}</span>
+                  <span className="col-span-full"><kbd className={KEY}>Arrow keys</kbd> move shield strength to that side, from the other three</span>
                 </div>
                 <ul className="space-y-1 text-sm">
                   {(map.duties?.[role] ?? kit.duties).map((duty) => <li key={duty} className="flex gap-2"><Hand size={15} className="mt-0.5 shrink-0 text-amber-300" />{duty}</li>)}

@@ -34,12 +34,14 @@ interface ShieldArcsProps {
   scorch?: Partial<Record<ShieldArcKey, number>>;
   /** Fixed colours for the sides, for a raid in which their colour matters. */
   tints?: Partial<Record<ShieldArcKey, string>>;
+  /** This side is being filled from the others. */
+  filling?: ShieldArcKey;
   /** Where the enemy is, in degrees clockwise from the nose. */
   toward?: number;
 }
 
 /** The four shield sides around the ship, nose up, each with its own strength. A side shrinks to its middle as it weakens. */
-export const ShieldArcs: React.FC<ShieldArcsProps> = ({ ship, className, small, marked, scorch, tints, toward }) => {
+export const ShieldArcs: React.FC<ShieldArcsProps> = ({ ship, className, small, marked, scorch, tints, toward, filling }) => {
   const seen = useRef<{ id: string; value: Record<string, number>; hit: Record<string, number> }>({ id: '', value: {}, hit: {} });
   const now = performance.now();
   if (seen.current.id !== ship.id) seen.current = { id: ship.id, value: {}, hit: {} };
@@ -53,7 +55,8 @@ export const ShieldArcs: React.FC<ShieldArcsProps> = ({ ship, className, small, 
         const { current, max } = ship.shields[key];
         const share = max ? Math.max(0, Math.min(1, current / max)) : 0;
         const { value, hit } = seen.current;
-        if (current < (value[key] ?? current) - 0.5) hit[key] = now;
+        // A side that gives strength away is not being hit
+        if (current < (value[key] ?? current) - (filling && filling !== key ? max * 0.05 : 0.5)) hit[key] = now;
         value[key] = current;
         const flash = Math.max(0, 1 - (now - (hit[key] ?? -FLASH)) / FLASH);
         const down = share <= 0.05;
@@ -65,6 +68,7 @@ export const ShieldArcs: React.FC<ShieldArcsProps> = ({ ship, className, small, 
               {down
                 ? <path d={TRACK} stroke="#ff6a5a" strokeWidth={small ? 5 : 2.5} strokeDasharray="1 9" />
                 : <path d={arc(HALF * share)} stroke={color} strokeWidth={small ? 14 : 10} />}
+              {filling === key && <path d={TRACK} stroke="#ffffff" strokeWidth={small ? 14 : 11} strokeDasharray="3 7" strokeDashoffset={-now / 40} opacity={0.6} />}
               {flash > 0 && <path d={down ? TRACK : arc(HALF * share)} stroke="#ffffff" strokeWidth={small ? 14 : 11} opacity={0.85 * flash} />}
               {Array.from({ length: scorch?.[key] ?? 0 }, (_, i) => (
                 <circle key={i} cx={(i - (scorch![key]! - 1) / 2) * 12} cy={small ? -46 : -53} r={small ? 6 : 4} fill="#ff8a1f" stroke="#2b1202" strokeWidth={1.5} />

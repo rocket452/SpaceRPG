@@ -169,10 +169,10 @@ export const ShieldStatusWidget: React.FC<ShieldStatusWidgetProps> = ({
   const totalSweep = 82; // 82 deg sweep per quadrant arc (with 8 deg gap)
 
   const arcDefs: { key: ShieldArcKey; label: string; keybind: string; centerAngle: number; info: ReturnType<typeof getQuadrantInfo> }[] = [
-    { key: 'front', label: 'FORE', keybind: 'NUM 8', centerAngle: 270, info: fore },
-    { key: 'starboard', label: 'STBD', keybind: 'NUM 6', centerAngle: 0, info: starboard },
-    { key: 'back', label: 'AFT', keybind: 'NUM 2', centerAngle: 90, info: aft },
-    { key: 'port', label: 'PORT', keybind: 'NUM 4', centerAngle: 180, info: port },
+    { key: 'front', label: 'FORE', keybind: '↑', centerAngle: 270, info: fore },
+    { key: 'starboard', label: 'STBD', keybind: '→', centerAngle: 0, info: starboard },
+    { key: 'back', label: 'AFT', keybind: '↓', centerAngle: 90, info: aft },
+    { key: 'port', label: 'PORT', keybind: '←', centerAngle: 180, info: port },
   ];
 
   return (
@@ -347,29 +347,29 @@ export const ShieldStatusWidget: React.FC<ShieldStatusWidgetProps> = ({
           </g>
         </svg>
 
-        {/* Outer Frame Pinned Numpad Hotkey Badges */}
-        {/* NUM 8 - Top Left */}
+        {/* Arrow keys on the frame */}
+        {/* Up arrow - Top Left */}
         <div className="absolute top-0 left-2 pointer-events-none">
           <span className="text-[7px] font-mono font-black bg-slate-950/90 text-cyan-400 border border-cyan-800/80 px-1 py-0.5 rounded shadow">
-            NUM 8
+            ↑
           </span>
         </div>
-        {/* NUM 4 - Mid Left */}
+        {/* Left arrow - Mid Left */}
         <div className="absolute top-1/2 -translate-y-6 left-0 pointer-events-none">
           <span className="text-[7px] font-mono font-black bg-slate-950/90 text-cyan-400 border border-cyan-800/80 px-1 py-0.5 rounded shadow">
-            NUM 4
+            ←
           </span>
         </div>
-        {/* NUM 6 - Mid Right */}
+        {/* Right arrow - Mid Right */}
         <div className="absolute top-1/2 -translate-y-6 right-0 pointer-events-none">
           <span className="text-[7px] font-mono font-black bg-slate-950/90 text-cyan-400 border border-cyan-800/80 px-1 py-0.5 rounded shadow">
-            NUM 6
+            →
           </span>
         </div>
-        {/* NUM 2 - Bottom Left */}
+        {/* Down arrow - Bottom Left */}
         <div className="absolute bottom-0 left-2 pointer-events-none">
           <span className="text-[7px] font-mono font-black bg-slate-950/90 text-cyan-400 border border-cyan-800/80 px-1 py-0.5 rounded shadow">
-            NUM 2
+            ↓
           </span>
         </div>
 
@@ -406,7 +406,7 @@ export const ShieldStatusWidget: React.FC<ShieldStatusWidgetProps> = ({
           className={`absolute top-0 inset-x-0 flex flex-col items-center z-20 cursor-pointer transition-transform ${
             hoveredArc === 'front' ? 'scale-105' : ''
           }`}
-          title="Reroute Shield HP to Forward Arc (Numpad 8)"
+          title="Reroute Shield HP to Forward Arc (Up arrow or Numpad 8)"
         >
           <div className={`flex items-center gap-1 px-2 py-0.5 rounded-full border shadow ${fore.badgeBg}`}>
             {fore.isTransferring && <Zap className="w-2.5 h-2.5 text-cyan-200 animate-bounce shrink-0" />}
@@ -424,7 +424,7 @@ export const ShieldStatusWidget: React.FC<ShieldStatusWidgetProps> = ({
           className={`absolute left-0 top-1/2 -translate-y-1/2 flex flex-col items-start z-20 cursor-pointer transition-transform ${
             hoveredArc === 'port' ? 'scale-105' : ''
           }`}
-          title="Reroute Shield HP to Port Arc (Numpad 4)"
+          title="Reroute Shield HP to Port Arc (Left arrow or Numpad 4)"
         >
           <div className={`flex items-center gap-1 px-2 py-0.5 rounded-lg border shadow ${port.badgeBg}`}>
             {port.isTransferring && <Zap className="w-2.5 h-2.5 text-cyan-200 animate-bounce shrink-0" />}
@@ -442,7 +442,7 @@ export const ShieldStatusWidget: React.FC<ShieldStatusWidgetProps> = ({
           className={`absolute right-0 top-1/2 -translate-y-1/2 flex flex-col items-end z-20 cursor-pointer transition-transform ${
             hoveredArc === 'starboard' ? 'scale-105' : ''
           }`}
-          title="Reroute Shield HP to Starboard Arc (Numpad 6)"
+          title="Reroute Shield HP to Starboard Arc (Right arrow or Numpad 6)"
         >
           <div className={`flex items-center gap-1 px-2 py-0.5 rounded-lg border shadow ${starboard.badgeBg}`}>
             {starboard.isTransferring && <Zap className="w-2.5 h-2.5 text-cyan-200 animate-bounce shrink-0" />}
@@ -460,7 +460,7 @@ export const ShieldStatusWidget: React.FC<ShieldStatusWidgetProps> = ({
           className={`absolute bottom-0 inset-x-0 flex flex-col items-center z-20 cursor-pointer transition-transform ${
             hoveredArc === 'back' ? 'scale-105' : ''
           }`}
-          title="Reroute Shield HP to Aft Arc (Numpad 2)"
+          title="Reroute Shield HP to Aft Arc (Down arrow or Numpad 2)"
         >
           <div className={`flex items-center gap-1 px-2 py-0.5 rounded-full border shadow ${aft.badgeBg}`}>
             {aft.isTransferring && <Zap className="w-2.5 h-2.5 text-cyan-200 animate-bounce shrink-0" />}

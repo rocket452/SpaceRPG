@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
 import type { RaidBattle } from '../../game/raid/RaidBattle';
+import { DIVERT_KEYS } from '../../game/shieldFlow';
 import { PAD, useGamepad } from '../useGamepad';
 
 const MOVE: Record<string, [ahead: number, side: number]> = {
-  KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0], KeyA: [0, 1], ArrowLeft: [0, 1], KeyD: [0, -1], ArrowRight: [0, -1],
+  KeyW: [1, 0], KeyS: [-1, 0], KeyA: [0, 1], KeyD: [0, -1],
 };
 const SLOTS: Record<string, number> = { Space: 0, Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4 };
 const PAD_SLOTS: Record<number, number> = { [PAD.a]: 0, [PAD.rt]: 1, [PAD.x]: 1, [PAD.y]: 2, [PAD.b]: 3, [PAD.rb]: 4 };
@@ -28,13 +29,14 @@ export function usePilot(raid: RaidBattle<any, any> | null, busy: boolean, { onM
     const press = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const { code } = e;
-      const known = code in MOVE || code in SLOTS || ['KeyQ', 'KeyE', 'Tab', 'KeyF', 'KeyR', 'KeyC', 'KeyX', 'Escape'].includes(code);
+      const known = code in MOVE || code in SLOTS || code in DIVERT_KEYS || ['KeyQ', 'KeyE', 'Tab', 'KeyF', 'KeyR', 'KeyC', 'KeyX', 'Escape'].includes(code);
       if (!known) return;
       e.preventDefault();
       if (down.has(code)) return;
       down.add(code);
       steer();
       if (code in SLOTS) raid.press(SLOTS[code]);
+      else if (code in DIVERT_KEYS) raid.divert(DIVERT_KEYS[code]);
       else if (code === 'Tab') raid.cycle(e.shiftKey);
       else if (code === 'KeyF') raid.callNext();
       else if (code === 'KeyR') raid.start();

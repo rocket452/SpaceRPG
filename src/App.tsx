@@ -3,6 +3,7 @@ import { SpaceCombatEngine } from './game/spaceCombatEngine';
 import { StarbaseSiegeModeController } from './game/StarbaseSiegeModeController';
 import { SHIP_CLASSES, MISSIONS, getShipAbilities } from './game/shipPresets';
 import { PLAYABLE_SHIP_ARCHETYPES } from './game/ShipArchetypeDefinitions';
+import { DIVERT_KEYS } from './game/shieldFlow';
 import { ShieldArcKey, ShipClass, ShipEntity, SubsystemType, Mission, Weapon } from './types';
 import { WeaponHardpoint } from './game/WeaponHardpoint';
 import { ThreeCanvas } from './components/ThreeCanvas';
@@ -361,10 +362,10 @@ export default function App() {
       const player = engine.player;
       const keys = pressedKeysRef.current;
 
-      const isLeft = keys.has('KeyA') || keys.has('ArrowLeft');
-      const isRight = keys.has('KeyD') || keys.has('ArrowRight');
-      const isUp = keys.has('KeyW') || keys.has('ArrowUp');
-      const isDown = keys.has('KeyS') || keys.has('ArrowDown');
+      const isLeft = keys.has('KeyA');
+      const isRight = keys.has('KeyD');
+      const isUp = keys.has('KeyW');
+      const isDown = keys.has('KeyS');
       const isShift = keys.has('ShiftLeft') || keys.has('ShiftRight');
 
       (player as any).driftDecoupled = isShift;
@@ -495,28 +496,17 @@ export default function App() {
       const keys = pressedKeysRef.current;
       let x = 0;
       let z = 0;
-      if (keys.has('KeyW') || keys.has('ArrowUp')) z += 1;
-      if (keys.has('KeyS') || keys.has('ArrowDown')) z -= 1;
-      if (keys.has('KeyA') || keys.has('ArrowLeft')) x -= 1;
-      if (keys.has('KeyD') || keys.has('ArrowRight')) x += 1;
+      if (keys.has('KeyW')) z += 1;
+      if (keys.has('KeyS')) z -= 1;
+      if (keys.has('KeyA')) x -= 1;
+      if (keys.has('KeyD')) x += 1;
       engine.activeMovementKeys = { x, z };
 
       if (isNewPress) {
-        // Numpad Shield Arc Rerouting (8 = Forward, 2 = Rear, 4 = Left, 6 = Right, 5 = Balance Shields)
-        if (e.code === 'Numpad8' || (e.key === '8' && e.location === 3)) {
-          engine.rerouteShields('front');
-          return;
-        }
-        if (e.code === 'Numpad2' || (e.key === '2' && e.location === 3)) {
-          engine.rerouteShields('back');
-          return;
-        }
-        if (e.code === 'Numpad4' || (e.key === '4' && e.location === 3)) {
-          engine.rerouteShields('port');
-          return;
-        }
-        if (e.code === 'Numpad6' || (e.key === '6' && e.location === 3)) {
-          engine.rerouteShields('starboard');
+        // Arrows or numpad 8 2 4 6 move shield strength to that side, numpad 5 spreads it evenly
+        const side = DIVERT_KEYS[e.code] ?? { Numpad8: 'front', Numpad2: 'back', Numpad4: 'port', Numpad6: 'starboard' }[e.code];
+        if (side) {
+          engine.rerouteShields(side as ShieldArcKey);
           return;
         }
         if (e.code === 'Numpad5' || (e.key === '5' && e.location === 3)) {
@@ -699,10 +689,10 @@ export default function App() {
       const keys = pressedKeysRef.current;
       let x = 0;
       let z = 0;
-      if (keys.has('KeyW') || keys.has('ArrowUp')) z += 1;
-      if (keys.has('KeyS') || keys.has('ArrowDown')) z -= 1;
-      if (keys.has('KeyA') || keys.has('ArrowLeft')) x -= 1;
-      if (keys.has('KeyD') || keys.has('ArrowRight')) x += 1;
+      if (keys.has('KeyW')) z += 1;
+      if (keys.has('KeyS')) z -= 1;
+      if (keys.has('KeyA')) x -= 1;
+      if (keys.has('KeyD')) x += 1;
       if (engine) {
         engine.activeMovementKeys = { x, z };
       }

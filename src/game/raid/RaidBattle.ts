@@ -4,6 +4,7 @@
  *
  * It flies, shoots and scores by itself. The combat engine only shows what happens: beams, shots, sparks and blasts.
  */
+import { runFlow, ShieldFlow, startFlow } from '../shieldFlow';
 import { soundManager } from '../../audio/soundManager';
 import type { BeamEffect, Projectile, ShipEntity } from '../../types';
 import { SpaceCombatEngine } from '../spaceCombatEngine';
@@ -43,6 +44,8 @@ export interface Crew {
   blessed: number;
   scorch: Record<Side, { stacks: number; left: number }>;
   unhurt: Record<Side, number>;
+  /** Shield strength that is being moved to one side. */
+  flow: ShieldFlow | null;
   gunIn: number;
   /** Seconds since it was lost, or null while it flies. */
   down: number | null;
@@ -228,7 +231,7 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     return {
       ship: buildCrewShip(id, name, kit, human), kit, might: 1, color, human, mind: newMind(), move: { x: 0, z: 0 }, spin: 0, velocity: { x: 0, z: 0 }, yawRate: 0,
       dash: { x: 0, z: 0, left: 0 }, safe: 0, wait: [0, 0, 0, 0, 0], charge: 0, friend: null, brace: null, overdrive: 0, blessed: 0,
-      scorch: perSide(() => ({ stacks: 0, left: 0 })), unhurt: perSide(() => 9), gunIn: roll(0, 0.5), down: null,
+      scorch: perSide(() => ({ stacks: 0, left: 0 })), unhurt: perSide(() => 9), flow: null, gunIn: roll(0, 0.5), down: null,
       tally: { dealt: 0, healed: 0, taken: 0, lost: 0, perfect: 0, breaks: 0, avoidable: 0 },
     };
   }
@@ -319,6 +322,15 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     if (this.stage === 'staging' && slot > 0) return;
     if (!this.use(this.player, slot)) this.waiting = { slot, left: 0.4 };
     else this.waiting = null;
+  }
+
+  /** Arrow keys: moves shield strength to one side of the player's ship. */
+  divert(side: Side) {
+    const { player } = this;
+    if (player.down !== null || this.stage === 'won' || this.stage === 'lost') return;
+    player.flow = startFlow(player.ship.shields, side);
+    if (player.flow) soundManager.playPowerPreset();
+    else soundManager.playErrorAlert();
   }
 
   private waiting: { slot: number; left: number } | null = null;
@@ -697,6 +709,7 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
         arc.current = Math.min(arc.max, arc.current + arc.max * RULES.rest.share * dt * (rested || !this.fighting ? 3 : 1));
       }
     });
+    if (c.flow && (c.down !== null || !runFlow(ship.shields, c.flow, dt))) c.flow = null;
     if (c.down !== null || this.stage === 'won') return;
 
     if (this.dome && gap(this.dome, ship.position) < SKILL.sanctuary.radius) {

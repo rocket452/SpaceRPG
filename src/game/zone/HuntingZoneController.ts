@@ -1,6 +1,7 @@
 /** Rules of the open hunting map: camps of common mobs, levels, loot, contracts and the captains who share it. */
 import { soundManager } from '../../audio/soundManager';
-import type { Asteroid, ShipEntity } from '../../types';
+import type { Asteroid, ShieldArcKey, ShipEntity } from '../../types';
+import { runFlow, ShieldFlow, startFlow } from '../shieldFlow';
 import { AsteroidObject } from '../Asteroid';
 import { DirectionalShieldSystem } from '../DirectionalShieldSystem';
 import { ShipCollisionHandler } from '../ShipCollisionHandler';
@@ -28,6 +29,8 @@ export interface Pilot {
   calm: boolean;
   safe: boolean;
   gone: number;
+  /** Shield strength that is being moved to one side. */
+  flow: ShieldFlow | null;
   captain?: { camps: string[]; camp: Camp | null; rest: number; retreat: boolean; side: 1 | -1 };
 }
 
@@ -257,12 +260,23 @@ export class HuntingZoneController {
     return null;
   }
 
+  /** Arrow keys: moves shield strength to one side. */
+  divert(side: ShieldArcKey) {
+    const { ship } = this.me;
+    if (ship.isDestroyed) return;
+    delete ship.shieldTargets; // the Rebalance that was running
+    this.me.flow = startFlow(ship.shields, side);
+    if (this.me.flow) soundManager.playPowerPreset();
+    else soundManager.playErrorAlert();
+  }
+
   /** The skill on E for ships that do not charge plasma. */
   useSkill(engine: SpaceCombatEngine) {
     const { ship, setup } = this.me;
     if (ship.isDestroyed) return;
     if (setup.classId === 'vanguard_brawler') {
       if (!engine.useAbility(ship, 'distribute_shields')) return;
+      this.me.flow = null;
       const restored = DirectionalShieldSystem.restoreShields(ship, ship.shields.front.max * 1.2);
       engine.emitEffect({ kind: 'mend', position: { ...ship.position }, color: '#38bdf8' });
       if (restored > 1) this.say(ship.position, `+${Math.round(restored)}`, 'heal');
@@ -617,11 +631,13 @@ export class HuntingZoneController {
     if (ship.isDestroyed) {
       if (pilot.gone === 0 && pilot === this.me) this.tell('system', 'Your ship was lost. The outpost is towing you back.', '#ff8d7a');
       pilot.gone += dt;
+      pilot.flow = null;
       pilot.attacking = false;
       if (pilot.gone > (pilot.captain ? 9 : T.respawn)) this.revive(pilot);
       return;
     }
 
+    if (pilot.flow && !runFlow(ship.shields, pilot.flow, dt)) pilot.flow = null;
     const centre = Math.hypot(ship.position.x, ship.position.z);
     pilot.safe = centre < T.safeRadius;
     if (centre > T.edge) {
@@ -1119,7 +1135,7 @@ export class HuntingZoneController {
 
   private addPilot(ship: ShipEntity, setup: ZoneShip, level: number): Pilot {
     const pilot: Pilot = {
-      ship, setup, level, damage: damageAt(level), speed: setup.speed, attacking: false, lastHit: -99, calm: true, safe: false, gone: 0,
+      ship, setup, level, damage: damageAt(level), speed: setup.speed, attacking: false, lastHit: -99, calm: true, safe: false, gone: 0, flow: null,
     };
     this.pilots.push(pilot);
     this.byId.set(ship.id, pilot);

@@ -446,11 +446,11 @@ export const HotkeysGuideWidget: React.FC<HotkeysGuideWidgetProps> = ({
                 <div className="flex items-center justify-between bg-slate-950/50 p-1.5 rounded border border-slate-800 text-[11px]">
                   <div className="flex items-center gap-1">
                     <kbd className="px-1 py-0.5 rounded bg-slate-800 border border-slate-600 text-amber-300 font-bold">
-                      NUM 8/2/4/6
+                      ↑ ↓ ← →
                     </kbd>
                   </div>
                   <span className="text-slate-300 font-sans">
-                    Reroute Shields (Fwd/Rear/Port/Stbd)
+                    Shields to that side (or numpad 8 2 4 6)
                   </span>
                 </div>
               </div>
