@@ -755,7 +755,7 @@ export class HuntingZoneController {
 
     // In a fight: after the ship that hurt it most
     const prey = this.pilots
-      .filter((p) => mob.threat.has(p.ship.id) && !p.ship.isDestroyed && !p.safe && gap(p.ship.position, ship.position) < 120)
+      .filter((p) => mob.threat.has(p.ship.id) && !p.ship.isDestroyed && !p.safe && gap(p.ship.position, ship.position) < T.sight)
       .sort((a, b) => mob.threat.get(b.ship.id)! - mob.threat.get(a.ship.id)!)[0];
     if (!prey || gap(ship.position, mob.home) > T.leash) {
       Object.assign(mob, { mode: 'return', prey: null, cast: null });

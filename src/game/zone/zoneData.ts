@@ -14,7 +14,8 @@ export const ZONE_TUNING = {
   calmRepair: 0.07,           // share of hull and shields per second
   safeRepair: 0.22,
   respawn: 4,                 // seconds until a lost ship is back at the outpost
-  leash: 95,                  // a mob gives up this far from its camp
+  leash: 142.5,               // a mob gives up this far from its camp
+  sight: 180,                 // or when the ship that it follows is this far away
   help: 26,                   // camp mates within this distance join in
   chainTime: 14,              // seconds to the next kill that keeps a chain going
   chainStep: 0.08,            // extra experience per kill in the chain
