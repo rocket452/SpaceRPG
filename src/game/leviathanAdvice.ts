@@ -1,6 +1,7 @@
 /** One instruction at a time for the pilot in the Leviathan fight. */
 import type { ShieldArcKey, ShipEntity } from '../types';
 import type { BossRaidModeController } from './BossRaidModeController';
+import { GROUND_TUNING } from './burningGround';
 
 export interface Advice { text: string; color: string; left?: number; urgent?: boolean }
 
@@ -12,25 +13,34 @@ const BEAM = '#ff8b7a';
 const SAFE = '#7fd4ff';
 const OPEN = '#ffd76a';
 const MEND = '#7ef0b8';
+const FIRE = '#ff9a5c';
 
 export function adviseLeviathan(raid: BossRaidModeController, me: ShipEntity): Advice | null {
   const { targetedAttack: beam, tankShip, fire, generators } = raid;
   if (me.isDestroyed || raid.matchResult !== 'in_progress') return null;
   const tank = me.raidRole === 'tank';
 
+  // Out of the fire first, unless this is the ship that has to hold its place for a friend
+  const lane = raid.ground.laneAt(me.position);
+  const blocking = tank && beam.state === 'charging' && raid.beamTarget.id !== me.id;
+  if (lane && !blocking) {
+    const left = GROUND_TUNING.delay - lane.age;
+    return left > 0 ? { text: 'This ground is about to burn. Fly on', color: FIRE, left, urgent: true } : { text: 'The ground burns here. Get out of it', color: FIRE, urgent: true };
+  }
+
   if (beam.state === 'charging') {
     const target = raid.beamTarget;
     const left = Math.max(0, beam.chargeTimer);
     if (target.id === me.id) {
       if (tank) return { text: 'The beam is aimed at you. Turn your strongest side to it', color: BEAM, left, urgent: true };
-      if (beam.isIntercepted) return { text: 'The Vanguard covers you. Stay here', color: SAFE, left };
+      if (beam.isIntercepted) return { text: 'The Vanguard covers you. Stay here, then fly on', color: SAFE, left };
       return tankShip.isDestroyed
         ? { text: 'The beam is aimed at you. Turn your strongest side to it', color: BEAM, left, urgent: true }
         : { text: 'The beam is aimed at you. Get behind the Vanguard', color: BEAM, left, urgent: true };
     }
     if (tank && target.id !== tankShip.id) {
       return beam.isIntercepted
-        ? { text: `You block the beam for the ${callName(target)}. Hold this spot`, color: SAFE, left }
+        ? { text: `You block the beam for the ${callName(target)}. Hold this spot, then fly on`, color: SAFE, left }
         : { text: `Fly between the Leviathan and the ${callName(target)}`, color: BEAM, left, urgent: true };
     }
   }
@@ -47,7 +57,11 @@ export function adviseLeviathan(raid: BossRaidModeController, me: ShipEntity): A
   if (tank && next && next.id !== me.id) return { text: `The next beam goes for the ${callName(next)}. Get in front of it`, color: SAFE, left: Math.max(0, beam.cooldownTimer) };
 
   const open = generators.filter((g) => g.state === 'open').sort((a, b) => b.timer - a.timer)[0];
-  if (open) return { text: `Its ${SIDE_NAME[open.arc]} side has no shield. Attack there`, color: OPEN, left: open.timer };
+  // Facing the boss, growing bearings are to the right
+  if (open) {
+    const where = open === raid.turningSide ? `turns away. Follow it to the ${raid.turnWay > 0 ? 'right' : 'left'}` : 'has no shield. Attack there';
+    return { text: `Its ${SIDE_NAME[open.arc]} side is open and ${where}`.replace('is open and has', 'has'), color: OPEN, left: open.timer };
+  }
   if (raid.isBeamGrowing) return { text: 'The beam gets stronger until a generator breaks', color: BEAM, urgent: true };
   if (me.raidRole === 'dps') return { text: 'Break a shield generator with a charged Plasma Shot', color: OPEN };
   return null;

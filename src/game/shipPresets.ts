@@ -376,11 +376,11 @@ export const MISSIONS: Mission[] = [
   {
     id: 'mission_boss_raid',
     title: 'Raid: The Omega Leviathan',
-    description: 'A crew of three against a dreadnought that holds its place. It fires at the tank, aims its Obliteration Beam at a different ship each time and sets ships on fire. You can change ships during the fight, and if yours is lost you carry on in another.',
+    description: 'A crew of three against a dreadnought. It fires at the tank and aims its Obliteration Beam at a different ship each time. The ground burns wherever the beam strikes, so the crew has to keep moving round it. You can change ships during the fight, and if yours is lost you carry on in another.',
     difficulty: 'Admiral',
     objectives: [
-      'Vanguard: fly between the Leviathan and the ship its beam is aimed at',
-      'Dragoon: break a shield generator with a charged Plasma Shot, then attack the open side for 20 seconds',
+      'Vanguard: fly between the Leviathan and the ship its beam is aimed at, then lead the crew out of the burning ground',
+      'Dragoon: break a shield generator with a charged Plasma Shot, then follow the open side while the Leviathan turns it away',
       'Sanctuary: repair a burning ship twice to put the fire out, and keep the hulls up'
     ],
     isBossRaidMode: true,

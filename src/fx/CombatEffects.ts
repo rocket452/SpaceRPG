@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { soundManager } from '../audio/soundManager';
+import { RAID_TUNING } from '../game/BossRaidModeController';
+import { GROUND_TUNING } from '../game/burningGround';
 import type { SpaceCombatEngine } from '../game/spaceCombatEngine';
 import { ShipModelBuilder } from '../game/shipModelBuilder';
 import type { BeamEffect, EffectEvent, ModelType, Projectile, ShipEntity } from '../types';
@@ -9,7 +11,7 @@ import { Ribbons } from './Ribbons';
 import { approach, between, colourOf, Vec3Like } from './shared';
 import { isLong, shieldForm, Shields } from './Shields';
 import { Trails } from './Trails';
-import { createLane, createSector, zoneTime } from './zones';
+import { createEmbers, createLane, createSector, zoneTime } from './zones';
 
 const WHITE = colourOf('#ffffff');
 const FIRE = colourOf('#ff7a1c');
@@ -91,7 +93,7 @@ export class CombatEffects {
     // A fixed number of lights: adding one later would make every hull shader compile again
     this.lights = [0, 1, 2].map(() => ({ light: new THREE.PointLight(0xffffff, 0, 140, 1.6), fade: 8 }));
     // Never drawn. They keep the shaders for marked ground loaded, which come and go during a battle.
-    const spare = [createLane(1, 1, 0), createSector(0.5, 1, 0, 1, 0)];
+    const spare = [createLane(1, 1, 0), createSector(0.5, 1, 0, 1, 0), createEmbers(1, 1, 0, 0)];
     spare.forEach((mesh) => (mesh.visible = false));
     this.objects = [
       ...spare,
@@ -151,6 +153,7 @@ export class CombatEffects {
     this.drawProjectiles(dt, engine);
     this.drawPlasmaCharges(dt, ships);
     this.drawBossCharge(dt, engine);
+    this.drawBurningGround(dt, engine, ships);
     this.drawMines(engine);
     this.drawBreakups();
     this.shields.update(
@@ -720,6 +723,46 @@ export class CombatEffects {
     this.illuminate(muzzle, RED, 150 + 700 * progress, 10);
     this.glows.add('soft', end, 2.5 + 2 * progress, colour, 0.5 + 0.4 * Math.sin(this.time.value * (6 + 22 * progress)), 0, seed);
     if (progress > 0.75) this.addShake((progress - 0.75) * 0.9, muzzle, engine.player.position);
+  }
+
+  /** A few embers over the ground that the beam set on fire, and flames on the ships that fly through it. */
+  private drawBurningGround(dt: number, engine: SpaceCombatEngine, ships: ShipEntity[]) {
+    const raid = engine.bossRaidController;
+    if (!raid) return;
+    raid.ground.lanes.forEach((lane) => {
+      if (lane.age < GROUND_TUNING.delay) return;
+      const [sin, cos] = [Math.sin(lane.bearing), Math.cos(lane.bearing)];
+      const somewhere = () => {
+        const along = between(lane.from, lane.to);
+        const across = between(-0.9, 0.9) * GROUND_TUNING.halfWidth;
+        return { x: raid.bossAnchor.x + sin * along + cos * across, y: 0.3, z: raid.bossAnchor.z + cos * along - sin * across };
+      };
+      for (let i = this.due(7, dt); i > 0; i--) {
+        this.particles.speck('ember', somewhere(), between(-1, 1), between(2, 5), between(-1, 1), EMBER, between(0.12, 0.3), between(0.9, 1.8), 0.6);
+      }
+      for (let i = this.due(3, dt); i > 0; i--) {
+        this.particles.fire(somewhere(), 0, between(1.5, 3.5), 0, FIRE, between(0.5, 1.1), between(0.7, 1.2), 0.7);
+      }
+    });
+    ships.forEach((ship) => {
+      if (ship.isDestroyed || ship.team !== engine.player.team || !raid.ground.isBurning(ship.position)) return;
+      const size = ShipModelBuilder.getHullRadius(ship.shipClass.modelType);
+      for (let i = this.due(16, dt); i > 0; i--) {
+        const at = { x: ship.position.x + between(-0.7, 0.7) * size, y: ship.position.y - 0.1 * size, z: ship.position.z + between(-0.7, 0.7) * size };
+        this.particles.fire(at, between(-1, 1), between(4, 8), between(-1, 1), FIRE, between(0.4, 0.9), between(0.4, 0.8), 0.75);
+      }
+    });
+    // Its thrusters push the bow one way and the stern the other
+    const { bossShip, turnRate } = raid;
+    if (Math.abs(turnRate) < 0.01 || bossShip.isDestroyed) return;
+    const strength = Math.min(1, Math.abs(turnRate) / RAID_TUNING.turn.speed);
+    const [ahead, left] = [{ x: Math.sin(raid.bossHeading), z: Math.cos(raid.bossHeading) }, { x: Math.cos(raid.bossHeading), z: -Math.sin(raid.bossHeading) }];
+    [1, -1].forEach((end) => {
+      const side = -end * Math.sign(turnRate);
+      const spot = (out: number) => ({ x: bossShip.position.x + ahead.x * 13 * end + left.x * side * out, y: 1, z: bossShip.position.z + ahead.z * 13 * end + left.z * side * out });
+      this.ribbons.add('flame', spot(6), spot(6 + 9 * strength), 2.2 * strength, EMBER, 0.9 * strength, 0.3 + end * 0.2);
+      this.glows.add('soft', spot(6.5), 3.5, EMBER, 0.6 * strength, 0, 0.5);
+    });
   }
 
   /** The boss burns from stem to stern before it goes up. */

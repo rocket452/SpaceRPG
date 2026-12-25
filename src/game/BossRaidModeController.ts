@@ -1,7 +1,10 @@
 import { PowerPreset, ShieldArcKey, ShipClass, ShipEntity } from '../types';
 import { soundManager } from '../audio/soundManager';
+import { BurningGround } from './burningGround';
 import { DirectionalShieldSystem } from './DirectionalShieldSystem';
+import { flightOf } from './flight';
 import { ShipCollisionHandler } from './ShipCollisionHandler';
+import { ShipFlightController } from './ShipFlightController';
 import { SpaceCombatEngine } from './spaceCombatEngine';
 
 export type RaidRole = 'tank' | 'dps' | 'support';
@@ -33,6 +36,14 @@ export const RAID_TUNING = {
     /** Share of the damage that lands from anything lighter than a plasma ball or a mine. */
     lightWeaponShare: 0.35,
   },
+  /** While a side is open the Leviathan turns it away from the ship that broke its generator. */
+  turn: {
+    /** Seconds between the break and the turn. */
+    delay: 3,
+    /** Radians per second, and how quickly it gets there. */
+    speed: 0.095,
+    push: 0.05,
+  },
   fire: {
     firstDelay: 18,
     interval: 16,
@@ -42,8 +53,13 @@ export const RAID_TUNING = {
     damageGrowth: 4,
     maxDamage: 80,
   },
-  /** The support ship's own phaser, so that it heals more than it fights. */
-  supportPhaserDamage: 13,
+  /** The support ship. Its beams are in ShipArchetypeDefinitions.ts. */
+  support: {
+    /** Its own phaser, so that it heals more than it fights. */
+    phaserDamage: 7,
+    /** What the Aegis Wave gives here, against the one in Haven Reach. */
+    wave: 0.5,
+  },
 };
 
 export type GeneratorState = 'online' | 'open' | 'rebuilding';
@@ -120,7 +136,11 @@ export class BossRaidModeController {
   public elapsedTime: number = 0;
 
   public readonly bossAnchor = { x: 0, y: 0, z: 110 };
-  public readonly bossHeading = Math.PI;
+  public bossHeading = Math.PI;
+  /** Which way the Leviathan turns its open side: 1 for growing bearings, -1 for the other way, 0 for not at all. */
+  public turnWay: number = 0;
+  /** What its beams have set on fire. */
+  public readonly ground = new BurningGround(this.bossAnchor);
 
   public targetedAttack: BossTargetedAttackState;
   public generators: ShieldGenerator[];
@@ -130,6 +150,11 @@ export class BossRaidModeController {
   private hitPower: number = 0;
   private fireTimer: number = RAID_TUNING.fire.firstDelay;
   private lastBeamTargetId: string | null = null;
+  private turnSpeed: number = 0;
+  /** The way round the boss that the autopilots go, so that they do not turn back into the fire. */
+  private way: number = 1;
+  /** Where the Tank autopilot wants to be. The Support gets behind that place in time. */
+  private tankGoal: number | null = null;
   // Where the Dragoon autopilot is attacking from
   private dpsStation: { arc: ShieldArcKey; offset: number; radius: number } | null = null;
 
@@ -163,7 +188,7 @@ export class BossRaidModeController {
     };
 
     this.supportShip.weapons.forEach((w) => {
-      if (!w.isHealShield && !w.isHealHull) w.baseDamage = RAID_TUNING.supportPhaserDamage;
+      if (!w.isHealShield && !w.isHealHull) w.baseDamage = RAID_TUNING.support.phaserDamage;
     });
     this.generators = (Object.keys(ARC_BEARING) as ShieldArcKey[]).map((arc) => ({
       arc,
@@ -200,7 +225,7 @@ export class BossRaidModeController {
   }
 
   private createGeneratorShip(arc: ShieldArcKey): ShipEntity {
-    const heading = this.bossHeading + ARC_BEARING[arc];
+    const heading = this.sideBearing(arc);
     const none = () => ({ current: 0, max: 0 });
     return {
       id: `raid_generator_${arc}`,
@@ -255,8 +280,10 @@ export class BossRaidModeController {
 
     // 2. Keep Boss strictly stationary & execute Boss AI
     this.updateGenerators(delta, engine);
+    this.updateTurn(delta);
     this.updateBossAI(delta, engine);
     this.updateFire(delta, engine);
+    this.ground.update(delta, this.getSurvivors()).forEach((ship) => engine.destroyShip(ship, `${ship.name} burned up.`));
 
     // 3. Execute Allied Party AI for non-player ships
     if (!this.tankShip.isPlayer && !this.tankShip.isDestroyed) {
@@ -351,19 +378,22 @@ export class BossRaidModeController {
       Math.round(damage),
       shooter.isPlayer ? 'player' : 'system'
     );
-    if (ship.hull <= 0) this.breakGenerator(generator, engine);
+    if (ship.hull <= 0) this.breakGenerator(generator, shooter, engine);
   }
 
-  private breakGenerator(generator: ShieldGenerator, engine: SpaceCombatEngine): void {
+  private breakGenerator(generator: ShieldGenerator, shooter: ShipEntity, engine: SpaceCombatEngine): void {
     const { openTime } = RAID_TUNING.generator;
     generator.state = 'open';
     generator.timer = openTime;
     this.timeSinceBreak = 0;
     this.bossShip.shields[generator.arc].current = 0;
     delete this.bossShip.shieldTargets; // a shield transfer in progress would refill the open side
+    const off = wrapAngle(this.sideBearing(generator.arc) - this.bearingOf(shooter.position));
+    this.turnWay = Math.abs(off) > 0.05 ? Math.sign(off) : Math.random() < 0.5 ? 1 : -1;
+    this.way = this.turnWay; // the crew goes the same way, and has time to turn its bows
     engine.destroyShip(
       generator.ship,
-      `A side of the Leviathan has no shield for ${openTime} s.`
+      `A side of the Leviathan has no shield for ${openTime} s. It turns that side away.`
     );
     if (engine.player.targetId === generator.ship.id) engine.player.targetId = this.bossShip.id;
   }
@@ -391,6 +421,32 @@ export class BossRaidModeController {
         g.ship.isDestroyed = false;
         engine.addLog(`${g.ship.name} rebuilt.`, 'system');
       }
+    });
+  }
+
+  /** The open side that the Leviathan turns away, or is about to. */
+  public get turningSide(): ShieldGenerator | undefined {
+    return this.generators.filter((g) => g.state === 'open').sort((a, b) => b.timer - a.timer)[0];
+  }
+
+  /** How fast the Leviathan turns right now, in radians per second. */
+  public get turnRate(): number {
+    return this.turnSpeed;
+  }
+
+  /** Turns the open side away, and the generators with it. */
+  private updateTurn(delta: number): void {
+    const { delay, speed, push } = RAID_TUNING.turn;
+    const open = this.turningSide;
+    if (!open) this.turnWay = 0;
+    const wanted = open && open.timer < RAID_TUNING.generator.openTime - delay ? this.turnWay * speed : 0;
+    this.turnSpeed += clamp(wanted - this.turnSpeed, -push * delta, push * delta);
+    if (this.turnSpeed === 0) return;
+    this.bossHeading = wrapAngle(this.bossHeading + this.turnSpeed * delta);
+    this.generators.forEach(({ arc, ship }) => {
+      const heading = this.sideBearing(arc);
+      Object.assign(ship.position, this.pointAround(heading, RAID_TUNING.generator.distance));
+      ship.rotation.y = heading;
     });
   }
 
@@ -588,6 +644,8 @@ export class BossRaidModeController {
     // Its own damage type: shields and hull take it at full strength
     engine.applyDamage(this.bossShip, victim, damage, 'obliteration_beam', impactPos, 1.5, beamId);
     this.hitPower = Math.max(0, this.hitPower + (blocked ? -powerPerBlock : powerPerHit));
+    this.ground.add(victim.position);
+    engine.addLog(`The ground will burn where the beam struck. Get out of there.`, 'system');
 
     if (!blocked) {
       soundManager.playHullImpact();
@@ -633,70 +691,40 @@ export class BossRaidModeController {
     };
   }
 
-  /** Next point on the way round the boss, so that the route never cuts through its hull. */
-  private orbitPoint(ship: ShipEntity, bearing: number, radius: number): { x: number; z: number } {
-    const here = this.bearingOf(ship.position);
-    return this.pointAround(here + clamp(wrapAngle(bearing - here), -0.7, 0.7), radius);
-  }
-
   private setPower(ship: ShipEntity, preset: PowerPreset, engine: SpaceCombatEngine): void {
     if (ship.powerPreset !== preset) engine.setPowerPreset(ship, preset);
   }
 
-  private steerShipToward(
-    ship: ShipEntity,
-    dest: { x: number; z: number },
-    faceTarget: { x: number; z: number },
-    engine: SpaceCombatEngine,
-    desiredSpeedRatio: number,
-    standoffStopRadius: number = 6.0,
-    shipClearance: number = 24.0
-  ): void {
-    const dx = dest.x - ship.position.x;
-    const dz = dest.z - ship.position.z;
-    const distToDest = Math.hypot(dx, dz);
+  /**
+   * Flies round the boss on a ring to a bearing, and turns its bow to `face` there. Ships turn first and only then
+   * set off, or the heavy ones would slide into the boss. `among` makes it keep clear of the other ships.
+   */
+  private flyRound(ship: ShipEntity, goal: number, radius: number, { face, speed = 1, among }: { face?: number; speed?: number; among?: SpaceCombatEngine } = {}): void {
+    const here = this.bearingOf(ship.position);
+    const far = this.distanceFromBoss(ship.position);
+    const off = wrapAngle(goal - here);
+    const outward = radius - far;
+    const drift = ShipFlightController.getFlightState(ship).linearVelocity;
+    // How far it would still slide along the ring if it stopped its engines now
+    const pace = (drift.x * Math.cos(here) - drift.z * Math.sin(here)) * Math.sign(off);
+    const { grip, brake } = flightOf(ship.shipClass);
+    const left = Math.abs(off) * far - pace / grip - (ship.speed * ship.speed) / (2 * brake);
 
-    let desiredHeading = Math.atan2(faceTarget.x - ship.position.x, faceTarget.z - ship.position.z);
-    // A ship holding position keeps its nose on the target, only a moving one swerves
-    if (distToDest > standoffStopRadius) {
-      desiredHeading = Math.atan2(dx, dz);
-
-      const { adjustedHeading: shipAvoidHeading } = ShipCollisionHandler.calculateShipAvoidanceHeading(
-        ship,
-        [engine.player, ...engine.enemies],
-        desiredHeading,
-        shipClearance
-      );
-      desiredHeading = shipAvoidHeading;
-
-      const { adjustedHeading } = ShipCollisionHandler.calculateAsteroidAvoidanceHeading(
-        ship,
-        engine.asteroids,
-        desiredHeading,
-        36.0
-      );
-      desiredHeading = adjustedHeading;
+    let heading = face ?? here + Math.PI;
+    let push = 0;
+    if (Math.abs(off) * far > 3) {
+      heading = here + Math.sign(off) * (Math.PI / 2 - clamp(outward / 12, -0.9, 0.9));
+      push = left > 0 ? clamp(left / 8, 0.4, 1) : 0;
+    } else if (Math.abs(outward) > 8) {
+      heading = here + (outward > 0 ? 0 : Math.PI);
+      push = clamp(Math.abs(outward) / 25, 0.3, 0.6);
     }
+    if (push && among) heading = ShipCollisionHandler.calculateShipAvoidanceHeading(ship, [among.player, ...among.enemies], heading, 8).adjustedHeading;
 
-    const angleDiff = Math.atan2(
-      Math.sin(desiredHeading - ship.rotation.y),
-      Math.cos(desiredHeading - ship.rotation.y)
-    );
-    const maxTurnRad = (ship.shipClass.turnRate * Math.PI) / 180;
-    if (Math.abs(angleDiff) > 0.04) {
-      ship.targetAngularVelocity = Math.sign(angleDiff) * Math.min(maxTurnRad, Math.abs(angleDiff) * 2.5);
-    } else {
-      ship.targetAngularVelocity = 0;
-    }
-
-    if (distToDest <= standoffStopRadius) {
-      ship.targetSpeed = 0;
-    } else {
-      const slowFactor = Math.min(1.0, distToDest / 25.0);
-      // Turn first, then go, or a ship facing the boss runs into it
-      const turnFactor = clamp(Math.cos(angleDiff), 0.1, 1);
-      ship.targetSpeed = ship.shipClass.maxSpeed * desiredSpeedRatio * Math.max(0.35, slowFactor) * turnFactor;
-    }
+    const turn = wrapAngle(heading - ship.rotation.y);
+    const most = (ship.shipClass.turnRate * Math.PI) / 180;
+    ship.targetAngularVelocity = Math.abs(turn) > 0.04 ? clamp(turn * 2.5, -most, most) : 0;
+    ship.targetSpeed = ship.shipClass.maxSpeed * speed * push * clamp((Math.cos(turn) - 0.35) / 0.4, 0, 1);
   }
 
   private updateTankAI(delta: number, engine: SpaceCombatEngine): void {
@@ -728,30 +756,36 @@ export class BossRaidModeController {
     const faw = tank.abilities.find((a) => a.id === 'fire_at_will' && a.currentCooldown <= 0);
     if (faw) engine.useAbility(tank, 'fire_at_will');
 
-    // Hold position, then get between the Boss and the beam's target. This ship turns so slowly that it
-    // has to set off before the lock-on.
-    const target = this.upcomingBeamTarget(6);
-    const ward = target && target.id !== tank.id ? target : null;
-    const ownRadius = this.distanceFromBoss(tank.position);
-    let bearing = this.bearingOf(tank.position);
+    // This ship turns so slowly that it has to know early where it goes, and stay with that. The others gather
+    // behind the place it goes to, so it only has to come to a player.
+    const here = this.bearingOf(tank.position);
+    const { state, cooldownTimer } = this.targetedAttack;
+    const ward = this.upcomingBeamTarget(6);
+    const open = this.generators.find((g) => g.state === 'open' && g.timer > 5);
+    let goal = this.tankGoal ?? here;
     let radius = 42;
-    if (ward) {
+    if (ward?.isPlayer && ward.id !== tank.id) {
+      goal = this.bearingOf(ward.position);
       radius = clamp(this.distanceFromBoss(ward.position) - 12, 32, 42);
-      const offLine = wrapAngle(this.bearingOf(ward.position) - bearing);
-      // A heavy ship slides a long way, so brake in time instead of drifting past the line
-      const stoppingDistance = (tank.speed * tank.speed) / 9;
-      if (Math.abs(offLine) * ownRadius > Math.max(4, stoppingDistance)) bearing += offLine;
-      else radius = ownRadius;
+      if (Math.abs(wrapAngle(goal - here)) > 0.2) this.way = Math.sign(wrapAngle(goal - here));
+    } else if (open && this.way === this.turnWay && (state === 'firing_flash' || (state === 'idle' && cooldownTimer > 5))) {
+      // Follow the open side. Its guns reach all of it from a good way off the middle.
+      const off = wrapAngle(this.sideBearing(open.arc) - goal) * this.turnWay;
+      if (off > 0.6) goal += Math.min(off - 0.3, Math.max(0, 0.9 - Math.abs(wrapAngle(goal - here)))) * this.turnWay;
     }
-
-    this.steerShipToward(
-      tank,
-      this.orbitPoint(tank, bearing, radius),
-      this.bossShip.position,
-      engine,
-      mustBlock ? 1.4 : 0.7,
-      5.5
-    );
+    goal = this.tankGoal = this.ground.clearBearing(goal, radius, this.way);
+    if (state === 'charging') {
+      // Turn the bow to where it will fly on to when the ground burns here
+      const next = this.ground.clearBearing(here, radius, open ? this.turnWay : this.way, 4, tank.position);
+      this.way = Math.sign(wrapAngle(next - here)) || this.way;
+    }
+    // It keeps a flank to the Leviathan, ready to fly on, until that side is worn out
+    const flank = this.way > 0 ? tank.shields.starboard : tank.shields.port;
+    const flanking = flank.current > flank.max * 0.25;
+    this.flyRound(tank, goal, radius, {
+      face: flanking ? here + (this.way * Math.PI) / 2 : undefined,
+      speed: mustBlock || this.ground.laneAt(tank.position) ? 1.4 : 0.8,
+    });
 
     // Fire Tank weapons at Boss
     const distToBoss = Math.hypot(
@@ -774,39 +808,30 @@ export class BossRaidModeController {
     const charge = dps.plasmaCharge;
     dps.waypoint = null;
 
+    const here = this.bearingOf(dps.position);
+    const inLane = !!this.ground.laneAt(dps.position);
+    const { tankShip } = this;
+    // Where the Tank is, or will be in a moment
+    const home = !isAlive(tankShip) ? here : tankShip.isPlayer ? this.bearingOf(tankShip.position) : this.tankGoal ?? this.bearingOf(tankShip.position);
+
     // Next in line for the beam: finish the shot and run for the Tank's cover
     const beamTarget = this.upcomingBeamTarget(5);
-    if (beamTarget?.id === dps.id && isAlive(this.tankShip) && !(charge?.isCharging && this.targetedAttack.state === 'idle')) {
+    if (beamTarget?.id === dps.id && isAlive(tankShip) && !(charge?.isCharging && this.targetedAttack.state === 'idle')) {
       if (charge?.isCharging) engine.releasePlasmaCharge(dps, this.bossShip);
       this.setPower(dps, 'engines', engine);
-      const tankBearing = this.bearingOf(this.tankShip.position);
-      const tankRadius = this.distanceFromBoss(this.tankShip.position);
-      const offset = wrapAngle(this.bearingOf(dps.position) - tankBearing);
-      // Follow the Tank's shadow, beside the Support hiding there. A human Tank gets the last stretch left to it
-      // and has to move across to block.
-      const gap = this.tankShip.isPlayer ? 0.6 : 0.17;
-      const inPlace =
-        Math.abs(offset) < (this.tankShip.isPlayer ? gap : 10 / tankRadius) &&
-        this.distanceFromBoss(dps.position) > tankRadius + 10;
-      const goal = tankBearing + (offset < 0 ? -gap : gap);
-      this.steerShipToward(
-        dps,
-        inPlace ? dps.position : this.orbitPoint(dps, goal, tankRadius + 20),
-        this.bossShip.position,
-        engine,
-        1.4,
-        3,
-        14
-      );
+      // Beside the Support that hides there. A human Tank gets the last stretch left to it and has to move across to block.
+      const gap = tankShip.isPlayer ? 0.6 : 0.17;
+      const radius = Math.max(tankShip.isPlayer ? 0 : 42, this.distanceFromBoss(tankShip.position)) + 20;
+      const offset = wrapAngle(here - home);
+      const inPlace = Math.abs(offset) < gap * 1.3 && this.distanceFromBoss(dps.position) > radius - 10 && !inLane;
+      this.flyRound(dps, inPlace ? here : this.ground.clearBearing(home + (offset < 0 ? -gap : gap), radius, this.way, 2), radius, { speed: 1.4, among: engine });
       this.dpsStation = null;
       return;
     }
 
     // Shoot into an open side, otherwise break the generator closest to the Tank's cover
     const open = this.generators.find((g) => g.state === 'open' && g.timer > 3);
-    const here = this.bearingOf(dps.position);
-    const home = this.bearingOf(isAlive(this.tankShip) ? this.tankShip.position : dps.position);
-    const sideAngle = (g: ShieldGenerator) => Math.abs(wrapAngle(this.bossHeading + ARC_BEARING[g.arc] - home));
+    const sideAngle = (g: ShieldGenerator) => Math.abs(wrapAngle(this.sideBearing(g.arc) - home));
     const online = this.generators
       .filter((g) => g.state === 'online')
       .sort((a, b) => sideAngle(a) - sideAngle(b));
@@ -818,22 +843,19 @@ export class BossRaidModeController {
     // Shift position on that side after every shot
     const arc = side ? side.arc : 'front';
     if (!this.dpsStation || this.dpsStation.arc !== arc) this.dpsStation = this.newStation(arc);
-    const bearing = this.bossHeading + ARC_BEARING[arc] + this.dpsStation.offset;
-    const onSide = Math.abs(wrapAngle(bearing - here)) < 0.3;
     this.setPower(dps, 'weapons', engine); // the plasma only reloads with power in the weapons
 
     const aim = Math.atan2(target.position.x - dps.position.x, target.position.z - dps.position.z);
     const aimError = Math.abs(wrapAngle(aim - dps.rotation.y));
-
-    this.steerShipToward(
-      dps,
-      onSide ? this.pointAround(bearing, this.dpsStation.radius) : this.orbitPoint(dps, bearing, this.dpsStation.radius),
-      target.position,
-      engine,
-      1.2,
-      // Close enough: stop and line up the shot
-      charge?.isCharging || (onSide && plasma && plasma.currentCooldown <= 0) ? 40 : 6
-    );
+    const far = this.distanceFromBoss(dps.position);
+    // Anywhere on this side will do for a shot, but not in the fire
+    const hasShot = Math.abs(wrapAngle(this.sideBearing(arc) - here)) < 0.7 && far > 40 && far < 90 && !inLane;
+    if (charge?.isCharging || (hasShot && plasma && plasma.currentCooldown < 0.8)) {
+      this.flyRound(dps, here, far, { face: aim });
+    } else {
+      const { offset, radius } = this.dpsStation;
+      this.flyRound(dps, this.ground.clearBearing(this.sideBearing(arc) + offset, radius, this.way, 2), radius, { face: aim, speed: 1.2, among: engine });
+    }
 
     if (phaserIdx >= 0 && dps.weapons[phaserIdx].currentCooldown <= 0) engine.fireWeapon(dps, phaserIdx, target);
 
@@ -842,7 +864,7 @@ export class BossRaidModeController {
         engine.releasePlasmaCharge(dps, target);
         this.dpsStation = this.newStation(arc);
       }
-    } else if (onSide && aimError < 0.5 && plasma && plasma.currentCooldown <= 0) {
+    } else if (hasShot && aimError < 0.5 && plasma && plasma.currentCooldown <= 0) {
       engine.startPlasmaCharge(dps);
     }
   }
@@ -851,7 +873,7 @@ export class BossRaidModeController {
   private newStation(arc: ShieldArcKey) {
     const radius = 55 + Math.random() * 20;
     const tankBearing = this.bearingOf(this.tankShip.position);
-    const tankOffset = wrapAngle(tankBearing - this.bossHeading - ARC_BEARING[arc]);
+    const tankOffset = wrapAngle(tankBearing - this.sideBearing(arc));
     if (!isAlive(this.tankShip) || Math.abs(tankOffset) > 1.1) {
       return { arc, offset: (Math.random() - 0.5) * 0.8, radius };
     }
@@ -880,26 +902,13 @@ export class BossRaidModeController {
       engine.setPowerPreset(sup, desiredSupportPower);
     }
 
-    // Position Support safely behind Tank (~26m behind Tank away from Boss)
-    let safeSpot = { x: 0, z: 22 };
-    if (!this.tankShip.isDestroyed && this.tankShip.hull > 0) {
-      const bToTx = this.tankShip.position.x - this.bossShip.position.x;
-      const bToTz = this.tankShip.position.z - this.bossShip.position.z;
-      const len = Math.hypot(bToTx, bToTz) || 1;
-      safeSpot = {
-        x: this.tankShip.position.x + (bToTx / len) * 26,
-        z: this.tankShip.position.z + (bToTz / len) * 26,
-      };
-    }
-
-    this.steerShipToward(
-      sup,
-      safeSpot,
-      this.tankShip.isDestroyed ? this.bossShip.position : this.tankShip.position,
-      engine,
-      this.targetedAttack.state === 'charging' ? 1.0 : 0.85,
-      4.5
-    );
+    // Position Support safely behind Tank (~26m behind Tank away from Boss), or behind the place it goes to
+    const { tankShip } = this;
+    const led = isAlive(tankShip);
+    const behind = led ? Math.max(tankShip.isPlayer ? 0 : 42, this.distanceFromBoss(tankShip.position)) + 26 : 75;
+    const shelter = this.bearingOf((led ? tankShip : sup).position);
+    const spot = this.ground.clearBearing(led && !tankShip.isPlayer ? this.tankGoal ?? shelter : shelter, behind, this.way, 2);
+    this.flyRound(sup, spot, behind);
 
     const livingAllies = this.getPartyShips().filter((s) => !s.isDestroyed && s.hull > 0);
     const getShieldMetrics = (s: ShipEntity) => {

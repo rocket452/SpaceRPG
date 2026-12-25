@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { GROUND_TUNING } from '../../game/burningGround';
 import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import type { ShipEntity } from '../../types';
 
@@ -83,7 +84,20 @@ export const FleetRadar: React.FC<FleetRadarProps> = ({ engine, size, onSelect, 
     if (engine.duel) engine.projectiles.forEach((shot) => { if (shot.isTorpedo) dot(put(shot.position), 2.5, shot.color); });
 
     if (raid) {
-      const { targetedAttack: beam, bossShip } = raid;
+      const { targetedAttack: beam, bossShip, ground } = raid;
+      ground.lanes.forEach(({ bearing, from, to, age }) => {
+        const [sin, cos, wide] = [Math.sin(bearing), Math.cos(bearing), GROUND_TUNING.halfWidth];
+        const corner = (along: number, across: number) => put({ x: bossShip.position.x + sin * along + cos * across, z: bossShip.position.z + cos * along - sin * across });
+        pen.beginPath();
+        [corner(from, -wide), corner(to, -wide), corner(to, wide), corner(from, wide)].forEach(([x, y], i) => (i ? pen.lineTo(x, y) : pen.moveTo(x, y)));
+        pen.closePath();
+        const burns = age >= GROUND_TUNING.delay;
+        pen.fillStyle = burns ? 'rgba(255, 110, 40, 0.42)' : 'rgba(255, 110, 40, 0.16)';
+        pen.fill();
+        pen.strokeStyle = 'rgba(255, 150, 80, 0.8)';
+        pen.lineWidth = 1;
+        if (!burns) pen.stroke();
+      });
       if (beam.state === 'charging') path(bossShip.position, raid.beamTarget.position, beam.isIntercepted ? '#7ef0b8' : '#ff6a5a', 5);
       raid.generators.forEach(({ arc, state }) => {
         if (state !== 'open') return;

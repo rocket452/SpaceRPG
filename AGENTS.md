@@ -64,6 +64,13 @@ Expect even captains to win about half and to take 2 to 4 minutes, a parked ship
 
 The computer-flown crew should win nearly every time in 7 to 11 minutes with the support ship under 20% of the damage, and every row with an idle player should be a defeat.
 
+Two rules keep the crew moving round the Leviathan. A crew that parks has to lose:
+
+- **Burning ground** (`burningGround.ts`): the ground burns for 45 seconds wherever the big beam lands, blocked or not. It is a strip that points away from the boss, and it smoulders for 4 seconds first. Two or three burn at a time.
+- **The boss turns** its open side away from the ship that broke the generator (`RAID_TUNING.turn`). Its generators, its shields and the wedge on the ground turn with it.
+
+Computer pilots fly round the boss on a ring (`flyRound`) and keep one goal until it is reached: ships slide for seconds, so a goal that changes every frame makes them dither. The support ship heals about half of what it could at most; much less than now loses fights.
+
 ## Five-ship raids
 
 Two raids share their ships and rules: Bulwark (tank), Vesper (healer) and Javelin (damage). The player flies one ship and the computer flies the others. There is no server.

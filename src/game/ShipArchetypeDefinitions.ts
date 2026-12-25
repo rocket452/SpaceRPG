@@ -320,7 +320,7 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
         id: 'support_shield_transfer_beam',
         name: 'Shield Transfer Beam',
         weaponType: 'shield_transfer_beam',
-        baseDamage: 400, // Shield HP restored
+        baseDamage: 200, // Shield HP restored
         cooldown: 4,
         currentCooldown: 0,
         energyCost: 10,
@@ -338,7 +338,7 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
         id: 'support_hull_repair_beam',
         name: 'Nanite Hull Repair Beam',
         weaponType: 'hull_repair_beam',
-        baseDamage: 218, // Hull HP restored
+        baseDamage: 120, // Hull HP restored
         cooldown: 3,
         currentCooldown: 0,
         energyCost: 10,
@@ -356,7 +356,7 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
         id: 'support_defensive_phaser',
         name: 'Defensive Light Phaser',
         weaponType: 'phaser_beam',
-        baseDamage: 36,
+        baseDamage: 18,
         cooldown: 4,
         currentCooldown: 0,
         energyCost: 8,
@@ -385,7 +385,7 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
     modelType: 'boss_leviathan',
     assetModelPath: '',
     description: 'Colossal stationary siege fortress armed with tank-buster disruptor batteries and a targeted Obliteration Beam. Four shield generators on its hull each feed one shield side.',
-    maxHull: 30000,
+    maxHull: 20000,
     maxShieldPerArc: 1500, // 4 x 1500 = 6000 total shields
     mass: 999999,
     turnRate: 0,

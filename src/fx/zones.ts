@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { fxMaterial } from './shared';
+import { fxMaterial, NOISE } from './shared';
 
 /** Clock for all zone markings, moved on by CombatEffects. */
 export const zoneTime = { value: 0 };
@@ -58,6 +58,26 @@ void main() {
   gl_FragColor = vec4(uColour * light, 0.0);
 }`;
 
+const emberFragment = /* glsl */ `
+uniform float uTime;
+uniform vec3 uColour;
+uniform vec4 uShape;  // half width, half length, how far it is in the noise
+uniform float uFill, uEdge, uActive;
+varying vec2 vAt;
+${NOISE}
+void main() {
+  vec2 inside = uShape.xy - abs(vAt);
+  float rim = min(inside.x, inside.y);
+  float line = 1.0 - smoothstep(0.16, 0.16 + fwidth(rim) * 1.5, rim);
+  vec2 at = vAt * 0.17 + uShape.z;
+  // Glowing cracks between dark plates, and slow patches of heat that wander through them
+  float crack = 1.0 - smoothstep(0.0, 0.13, abs(fbm2(at + 0.35 * noise2(at * 2.0)) - 0.5));
+  float heat = smoothstep(0.25, 0.8, noise2(at * 0.55 + vec2(0.0, -uTime * 0.11)));
+  float fade = smoothstep(0.0, 3.5, rim);
+  float light = uFill * fade * (0.09 + 0.13 * heat + crack * (0.14 + 0.5 * heat)) + uEdge * line;
+  gl_FragColor = vec4(mix(uColour, vec3(1.0, 0.62, 0.22), crack * heat * 0.6) * light, 0.0);
+}`;
+
 export type ZoneMaterial = THREE.ShaderMaterial;
 
 function zone(fragment: string, colour: number, shape: [number, number, number, number]): ZoneMaterial {
@@ -89,6 +109,13 @@ export function createLane(width: number, length: number, colour: number, revers
     zone(stripFragment, colour, [width / 2, length / 2, Math.max(4, width * 0.6), reversed ? -1 : 1])
   );
   mesh.renderOrder = 2;
+  return mesh;
+}
+
+/** Burning ground in the XY plane, along Y. `seed` makes each one look different. */
+export function createEmbers(width: number, length: number, colour: number, seed: number): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, length), zone(emberFragment, colour, [width / 2, length / 2, seed * 13.7, 0]));
+  mesh.renderOrder = 1;
   return mesh;
 }
 

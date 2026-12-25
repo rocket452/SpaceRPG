@@ -7,7 +7,8 @@ import { FiringArc } from '../types';
 import { FullscreenButton } from './FullscreenButton';
 import { CombatEffects } from '../fx/CombatEffects';
 import { PostFx } from '../fx/PostFx';
-import { createLane, createSector, lightZone } from '../fx/zones';
+import { createEmbers, createLane, createSector, lightZone } from '../fx/zones';
+import { type BurningLane, GROUND_TUNING } from '../game/burningGround';
 import { bears } from '../game/shipGuns';
 import { HollowSunRaid } from '../game/hollowSun/HollowSunRaid';
 import { SunView } from '../game/hollowSun/view/SunView';
@@ -32,7 +33,24 @@ interface ThreeCanvasProps {
 }
 
 /** The view from above starts with the Leviathan ahead of its attackers. */
-const startYaw = (engine: SpaceCombatEngine) => (engine.bossRaidController ? Math.PI : Math.PI / 4);
+/** The Leviathan is ahead at the start, seen from the own ship. */
+const startYaw = ({ player, bossRaidController: raid }: SpaceCombatEngine) =>
+  raid ? Math.atan2(player.position.x - raid.bossAnchor.x, player.position.z - raid.bossAnchor.z) : Math.PI / 4;
+
+/** A bent arrow around the origin of the XY plane, in the middle of -Y. */
+function bentArrow(radius: number, wide: number, half: number): THREE.Mesh {
+  const shape = new THREE.Shape();
+  const at = (r: number, a: number): [number, number] => [r * Math.cos(a - Math.PI / 2), r * Math.sin(a - Math.PI / 2)];
+  const steps = 14;
+  shape.moveTo(...at(radius - wide / 2, -half));
+  for (let i = 0; i <= steps; i++) shape.lineTo(...at(radius + wide / 2, -half + (2 * half * i) / steps));
+  shape.lineTo(...at(radius + wide * 1.5, half));
+  shape.lineTo(...at(radius, half + (wide * 2.4) / radius));
+  shape.lineTo(...at(radius - wide * 1.5, half));
+  for (let i = steps; i >= 0; i--) shape.lineTo(...at(radius - wide / 2, -half + (2 * half * i) / steps));
+  const look = new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+  return new THREE.Mesh(new THREE.ShapeGeometry(shape), look);
+}
 
 /** Brightness of the weapon ranges in Haven Reach, whose bright dust needs more: out of combat, and in it. */
 const ZONE_RANGES = { calm: 1.3, combat: 1.8 };
@@ -76,6 +94,9 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
   const isoYawRef = useRef<number>(startYaw(engine));
   const isoPitchRef = useRef<number>(Math.atan2(0.85, 1.0));
   const cameraZoomLevelRef = useRef<number>(1.0);
+  /** Where the own ship was round the Leviathan, so that the view can go round with it. */
+  const roundRef = useRef<{ ship: string; bearing: number } | null>(null);
+  const burningRef = useRef(new Map<BurningLane, THREE.Mesh>());
   const initialPinchDistRef = useRef<number>(0);
   const initialZoomLevelRef = useRef<number>(1.0);
 
@@ -108,7 +129,10 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
   useEffect(() => {
     const isNewEngine = engineRef.current !== engine;
     engineRef.current = engine;
-    if (isNewEngine) isoYawRef.current = startYaw(engine);
+    if (isNewEngine) {
+      isoYawRef.current = startYaw(engine);
+      roundRef.current = null;
+    }
 
     if (isNewEngine && sceneRef.current) {
       const scene = sceneRef.current;
@@ -1195,6 +1219,16 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         }
       }
 
+      // The crew circles the Leviathan, so the view goes round with the own ship and keeps the boss ahead of it.
+      // What the player turned the view by stays.
+      if (boss) {
+        const bearing = startYaw(combatEngine);
+        const last = roundRef.current;
+        if (last?.ship === player.id) isoYawRef.current += Math.atan2(Math.sin(bearing - last.bearing), Math.cos(bearing - last.bearing));
+        else isoYawRef.current = bearing;
+        roundRef.current = { ship: player.id, bearing };
+      }
+
       // Rotatable Isometric Camera perspective (player centered in view)
       const horizRadius = isoDist * Math.cos(isoPitchRef.current);
       const offsetX = horizRadius * Math.sin(isoYawRef.current);
@@ -1228,6 +1262,37 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
     // 5. Mark the sides of the raid boss that have lost their shield
     updateBossOpenSidesInScene(scene, combatEngine);
+
+    // 6. The ground that its beam set on fire
+    updateBurningGroundInScene(scene, combatEngine);
+  };
+
+  const updateBurningGroundInScene = (scene: THREE.Scene, { bossRaidController: raid }: SpaceCombatEngine) => {
+    const meshes = burningRef.current;
+    const lanes = raid?.ground.lanes ?? [];
+    meshes.forEach((mesh, lane) => {
+      if (lanes.includes(lane)) return;
+      scene.remove(mesh);
+      disposeObject3D(mesh);
+      meshes.delete(lane);
+    });
+    lanes.forEach((lane) => {
+      let mesh = meshes.get(lane);
+      if (!mesh) {
+        mesh = createEmbers(2 * GROUND_TUNING.halfWidth, lane.to - lane.from, 0xff4a1c, lane.id);
+        mesh.rotation.order = 'YXZ'; // laid flat first, then turned
+        mesh.rotation.set(-Math.PI / 2, lane.bearing, 0);
+        const middle = (lane.from + lane.to) / 2;
+        mesh.position.set(raid!.bossAnchor.x + Math.sin(lane.bearing) * middle, 0.08, raid!.bossAnchor.z + Math.cos(lane.bearing) * middle);
+        scene.add(mesh);
+        meshes.set(lane, mesh);
+      }
+      const { delay, time } = GROUND_TUNING;
+      const beat = 0.5 + 0.5 * Math.sin(performance.now() * 0.009);
+      const burns = Math.min(1, Math.max(0, lane.age - delay)) * Math.min(1, (time - lane.age) / 3);
+      if (lane.age < delay) lightZone(mesh, 0xff6a2c, 0.12 + 0.14 * beat, 0.35 + 0.55 * beat, false);
+      else lightZone(mesh, 0xff4a1c, 0.12 + 0.88 * burns, 0.4 * burns, true);
+    });
   };
 
   const updateBossOpenSidesInScene = (scene: THREE.Scene, combatEngine: SpaceCombatEngine) => {
@@ -1243,16 +1308,34 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       wedges.name = 'boss_open_sides';
       raid.generators.forEach((g) => {
         // A quarter ring on the ground. Its angle 0 points along +X, a bearing of 0 along +Z.
-        const wedge = createSector(26, 78, raid.sideBearing(g.arc) - (Math.PI * 3) / 4, Math.PI / 2, 0xfbbf24);
+        const wedge = createSector(26, 78, raid.sideBearing(g.arc) - raid.bossHeading - (Math.PI * 3) / 4, Math.PI / 2, 0xfbbf24);
         wedge.rotation.x = -Math.PI / 2;
         wedge.name = `open_side_${g.arc}`;
         wedges!.add(wedge);
       });
+      // Which way it turns the open side
+      const turn = new THREE.Group();
+      turn.name = 'turn_arrow';
+      const arrow = bentArrow(35, 2, 0.42);
+      arrow.rotation.x = -Math.PI / 2;
+      arrow.position.y = 0.15;
+      turn.add(arrow);
+      wedges.add(turn);
       scene.add(wedges);
     }
 
     wedges.visible = true;
     wedges.position.set(raid.bossAnchor.x, 0.15, raid.bossAnchor.z);
+    wedges.rotation.y = raid.bossHeading;
+    const side = raid.turningSide;
+    const turn = wedges.getObjectByName('turn_arrow')!;
+    turn.visible = !!side && !raid.bossShip.isDestroyed;
+    if (side) {
+      turn.rotation.y = raid.sideBearing(side.arc) - raid.bossHeading;
+      turn.scale.x = raid.turnWay;
+      const beat = 0.5 + 0.5 * Math.sin(performance.now() * 0.006);
+      ((turn.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.45 + 0.4 * beat;
+    }
     raid.generators.forEach((g) => {
       const wedge = wedges!.getObjectByName(`open_side_${g.arc}`) as THREE.Mesh;
       wedge.visible = g.state === 'open' && !raid.bossShip.isDestroyed;

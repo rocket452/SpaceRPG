@@ -182,11 +182,11 @@ export default function App() {
         engine.bossRaidController = raid;
         engine.enemies.push(...raid.generators.map((g) => g.ship));
 
-        // Keep the raid lane and the space around the boss, where the Dragoon attacks from, free of asteroids
+        // Keep the raid lane and the space around the boss, where the crew circles it, free of asteroids
         engine.asteroids = engine.asteroids.filter(
           (a) =>
             (Math.abs(a.position.x) > 55 || a.position.z < -25 || a.position.z > 140) &&
-            Math.hypot(a.position.x - bossShip.position.x, a.position.z - bossShip.position.z) > 90
+            Math.hypot(a.position.x - bossShip.position.x, a.position.z - bossShip.position.z) > 118
         );
 
         setCurrentShipClass(playerEntity.shipClass);
@@ -454,7 +454,7 @@ export default function App() {
           won={won}
           title={won ? 'Victory' : raid ? 'The crew was lost' : siege && !player.isDestroyed ? 'Your starbase was destroyed' : 'Your ship was lost'}
           text={won ? (raid ? `You brought down the Omega Leviathan in ${clock(raid.elapsedTime)}.` : `${currentMission.title} is done.`)
-            : raid ? `The Omega Leviathan had ${Math.ceil((raid.bossShip.hull / raid.bossShip.maxHull) * 100)}% of its hull left. Block every beam, break its shield generators and put out fires fast.`
+            : raid ? `The Omega Leviathan had ${Math.ceil((raid.bossShip.hull / raid.bossShip.maxHull) * 100)}% of its hull left. Block every beam, leave the ground that burns, and follow the open side when it turns away.`
               : 'Keep your strongest shield side towards the enemy. Turn a worn side away and let it recharge: the arrow keys choose which one.'}
           onAgain={restart}
           onShips={() => setShowHangar(true)}
