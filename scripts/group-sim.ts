@@ -3,7 +3,7 @@
  *
  *   npx tsx scripts/group-sim.ts pack|bells|mender [fights] [Meridian|Wisp|Solace|all] [level] [others]
  *   PART=weapons npx tsx ...     what the torpedo knocks out: engines, weapons, shields, or none for a gun in its place
- *   ENGINE=gyro SHIELD=prow npx tsx ...     what is in the engine and shield slots
+ *   ENGINE=gyro SHIELD=prow COIL=breach WEAVE=plated npx tsx ...     what is in the slots
  *
  * pack: a Pack Leader and `others` skiffs. bells: `others` Ember Bells and one more. mender: a Mender Drone and
  * `others` skiffs, 9 puts a Pack Leader with one skiff in front of it.

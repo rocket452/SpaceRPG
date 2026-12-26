@@ -11,13 +11,14 @@ import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { PART_TUNING, PARTS, POINTS, runParts } from '../src/game/zone/parts';
 import { AGAINST, ALL_WEAPONS, arcOn, type Build, fits, hullOf, HULLS, toWeapon, YARD_WEAPONS, type YardWeapon, yardWeapon } from '../src/game/zone/shipyard';
 import { buy, offers, SHOP, shopOf, whyNot } from '../src/game/zone/shop';
-import { acquire, fitModule, fitOf, missing, moduleOf, MODULES, owns, STANDARD } from '../src/game/zone/modules';
+import { acquire, fitModule, type FitIds, fitOf, missing, moduleOf, MODULES, owns, SLOTS, STANDARD } from '../src/game/zone/modules';
 import { rollRewards, takeReward } from '../src/game/raid/raidRewards';
 import { MOBS, type MobKind, zoneShipFor } from '../src/game/zone/zoneData';
 import { burnOut, drifting } from '../src/game/zone/zoneShips';
 import { ShipModelBuilder } from '../src/game/shipModelBuilder';
 import { loadProgress, newProgress, saveProgress } from '../src/game/zone/zoneProgress';
 import { SIDES } from '../src/game/shieldRecharge';
+import { ShipFlightController } from '../src/game/ShipFlightController';
 import type { ShieldArcKey, ShipEntity } from '../src/types';
 
 (globalThis as any).window ??= {}; // the sound manager looks for an audio context
@@ -333,6 +334,13 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   check('a new one goes into the inventory', progress.weapons.length === known + 1 && progress.credits === credits);
   (zone as any).stow(yardWeapon('beam.siphon'));
   check('a second one becomes credits', progress.weapons.length === known + 1 && progress.credits === credits + SPARE);
+  // The kill before this one was the fifth or later
+  const parts = zone.loot.filter((pod) => pod.part);
+  check('and a part for the slots', parts.length >= 1 && parts.every(({ part }) => !owns(progress, part!)), parts.length);
+  progress.materials = {};
+  (zone as any).unpack(moduleOf('spite'));
+  (zone as any).unpack(moduleOf('spite'));
+  check('a part that is there already becomes credits', progress.modules.filter((id) => id === 'spite').length === 1 && progress.credits === credits + 2 * SPARE);
 }
 {
   // The shop at the outpost
@@ -368,11 +376,15 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   check('and nowhere else', !zone.player.safe && !zone.canBuy);
 }
 {
-  // Engines and shields: another way to fly, never simply a better one
+  // Parts for the slots: another way to fly, never simply a better one
   const special = MODULES.filter((m) => m !== STANDARD[m.slot]);
-  check('every engine and shield gives something and costs something', special.every((m) => m.gives && m.costs));
+  check('every part gives something and costs something', special.every((m) => m.gives && m.costs));
   check('and is either sold or built, for one price for all', special.every((m) => !!m.price !== !!m.built) && new Set(special.filter((m) => m.price).map((m) => m.price)).size === 1);
-  check('every kind of enemy has one that is built from what it leaves', (Object.keys(MOBS) as MobKind[]).every((kind) => special.filter((m) => m.built?.from === kind).length === 1));
+  check('every kind of enemy has two that are built from the same amount of what it leaves', (Object.keys(MOBS) as MobKind[]).every((kind) => {
+    const own = special.filter((m) => m.built?.from === kind);
+    return own.length === 2 && own[0].built!.count === own[1].built!.count;
+  }));
+  check('and every slot has something to buy and something to build', SLOTS.every((slot) => special.filter((m) => m.slot === slot && m.price).length === 3 && special.filter((m) => m.slot === slot && m.built).length === 3));
 
   const progress = { ...newProgress('vanguard_brawler'), level: 3 };
   const [gyro, sprint, prow] = ['gyro', 'sprint', 'prow'].map((id) => moduleOf(id)!);
@@ -404,7 +416,7 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
 }
 {
   // What they do in flight and in a fight
-  const fly = (classId: string, fit: { engine?: string; shield?: string }) => {
+  const fly = (classId: string, fit: FitIds) => {
     const zone = new HuntingZoneController(newProgress(classId), { classId, fit, lineup: 'skiff', count: 1 });
     const engine = zone.createEngine();
     const run = (seconds: number, each?: () => void) => { for (let t = 0; t < seconds; t += 1 / 60) { each?.(); engine.update(1 / 60); } };
@@ -490,6 +502,176 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   };
   const [still, moving] = [gain(0), gain(99)];
   check('a Slipstream shield lives from speed', moving > 8 * still && still > 0, [still, moving]);
+
+  // Coils. Without luck, so that hits can be compared
+  const luck = Math.random;
+  Math.random = () => 0.5;
+  /** A skiff right in front that already fights, with this much on every side. */
+  const spar = (fit: FitIds, shield = 0, classId = 'vanguard_brawler') => {
+    const all = fly(classId, fit);
+    const { engine, zone, me, foe } = all;
+    Object.assign(foe.position, { x: 0, z: 15 });
+    foe.hull = foe.maxHull = 5000;
+    zone.provoke(foe, zone.player, 1);
+    SIDES.forEach((side) => (foe.shields[side] = { current: shield, max: 5000 }));
+    const left = () => foe.hull + SIDES.reduce((sum, side) => sum + foe.shields[side].current, 0);
+    const hit = (weapon = 'phaser_beam', target = foe) => {
+      const before = left();
+      foe.mob!.vent = 0; // or it takes more after a run that missed
+      engine.applyDamage(me, target, 100, weapon, { ...target.position });
+      return before - left();
+    };
+    return { ...all, left, hit };
+  };
+  const near = (a: number, b: number) => Math.abs(a - b) < Math.max(0.6, b * 0.01);
+  const plain = spar({}).hit();
+  check('a hit does the same through a shield and to a hull', near(plain, 100) && near(spar({}, 5000).hit(), 100), plain);
+  check('a Breach coil is good at a hull and bad at a shield', near(spar({ coil: 'breach' }).hit(), 120) && near(spar({ coil: 'breach' }, 5000).hit(), 70));
+  check('and what is left of a hit goes on to the hull at the right rate', near(spar({ coil: 'breach' }, 35).hit(), 35 + 60), spar({ coil: 'breach' }, 35).hit());
+
+  const grudge = spar({ coil: 'grudge' });
+  const first = grudge.hit();
+  grudge.run(5);
+  const second = grudge.hit();
+  grudge.run(8);
+  const third = grudge.hit();
+  check('a Grudge coil hits the same enemy harder and harder', near(first, 80) && second > 95 && second < 110 && near(third, 130), [first, second, third]);
+  grudge.hit('splash');
+  check('others who only stand close do not matter to it', near(grudge.hit(), 130));
+  const pair = new HuntingZoneController(newProgress('vanguard_brawler'), { classId: 'vanguard_brawler', fit: { coil: 'grudge' }, lineup: 'skiff', count: 2 });
+  const arena = pair.createEngine();
+  const [one, two] = pair.mobs;
+  arena.applyDamage(arena.player, one, 10, 'phaser_beam', { ...one.position });
+  for (let t = 0; t < 13; t += 1 / 60) pair.update(1 / 60, arena);
+  arena.player.targetId = one.id;
+  const angry = pair.modules.coilNow();
+  arena.applyDamage(arena.player, two, 10, 'phaser_beam', { ...two.position });
+  check('but another target does', near(angry!, 0.3) && near(pair.modules.coilNow()!, -0.2), [angry, pair.modules.coilNow()]);
+
+  const wrecker = spar({ coil: 'wrecker' });
+  const whole = wrecker.hit();
+  wrecker.foe.mob!.parts.down.engines = 9;
+  check('a Wrecker coil waits for a part that is out', near(whole, 90) && near(wrecker.hit(), 140), whole);
+
+  const spite = spar({ coil: 'spite' });
+  const calmly = spite.hit();
+  spite.me.shields.back.current *= 0.45;
+  check('a Spite coil waits for a side that is below half', near(calmly, 90) && near(spite.hit(), 135), calmly);
+
+  const torpedo = (coil: string, wait: number) => {
+    const { engine, me, foe, run } = spar({ coil });
+    const index = me.weapons.findIndex((w) => w.disables);
+    run(wait);
+    Object.assign(foe.position, { x: 0, z: 25 });
+    me.weapons[index].currentCooldown = 0;
+    engine.fireWeapon(me, index, foe);
+    return engine.projectiles[engine.projectiles.length - 1].damage;
+  };
+  const [normal, early, late] = [torpedo('coil', 0), torpedo('patient', 0), torpedo('patient', 6)];
+  check('a Patient coil makes a gun that waited stronger', near(early / normal, 0.8) && near(late / normal, 1.5), [normal, early, late]);
+
+  for (const coil of ['coil', 'frenzy']) {
+    const { zone, engine, me, foe } = spar({ coil });
+    me.weapons.forEach((w) => (w.currentCooldown = 3));
+    engine.applyDamage(me, foe, 99999, 'phaser_beam', { ...foe.position });
+    const ready = zone.guns().every((g) => g.weapon.currentCooldown === 0);
+    check(coil === 'frenzy' ? 'a kill makes the guns of a Frenzy coil ready' : 'and only those', foe.isDestroyed && ready === (coil === 'frenzy'));
+  }
+  const blast = spar({ shield: 'powder', coil: 'spite' });
+  blast.run(0.05);
+  blast.engine.applyDamage(blast.foe, blast.me, 9999 / 60, 'mob_blast');
+  const beforeBlast = blast.left();
+  blast.run(0.05);
+  check('a coil only counts for guns', near(beforeBlast - blast.left(), 70), beforeBlast - blast.left());
+
+  // Weaves
+  const hullOfFit = (weave: string) => fly('vanguard_brawler', { weave }).me;
+  const usual = hullOfFit('weave');
+  check('weaves change the hull and the weight', near(hullOfFit('plated').maxHull, usual.maxHull * 1.3) && near(hullOfFit('light').maxHull, usual.maxHull * 0.8) && hullOfFit('light').shipClass.mass! < usual.shipClass.mass! * 0.7);
+  const after5 = (weave: string) => {
+    const { me, engine, run } = fly('vanguard_brawler', { weave });
+    engine.helm.push = 1;
+    run(4);
+    return ShipFlightController.getFlightState(me).linearVelocity.z;
+  };
+  const speeds = ['light', 'weave', 'plated'].map(after5);
+  check('a light ship is quicker to speed up, a heavy one slower', speeds[0] > speeds[1] * 1.15 && speeds[2] < speeds[1] * 0.9, speeds);
+
+  const smashed = (weave: string, marked: boolean) => {
+    const { zone, engine, me, foe, run } = spar({ weave });
+    foe.mob!.def = { ...foe.mob!.def, cripples: 'engines' };
+    SIDES.forEach((side) => (me.shields[side].current = 0));
+    zone.player.lastHit = 1e9;
+    const { hull } = me;
+    if (marked) zone.smash(engine, foe, zone.player, 100);
+    else {
+      zone.shoot(engine, foe, me, 100, '#fff', 1);
+      run(1);
+    }
+    return { lost: hull - me.hull, out: zone.player.hurt.engines > 0 };
+  };
+  const [bigUsual, bigBraced, smallUsual, smallBraced] = [smashed('weave', true), smashed('braced', true), smashed('weave', false), smashed('braced', false)];
+  check('a Braced weave takes the sting out of announced attacks', near(bigBraced.lost / bigUsual.lost, 0.6) && bigUsual.out && !bigBraced.out, [bigUsual, bigBraced]);
+  check('and suffers more from the others', near(smallBraced.lost / smallUsual.lost, 1.2), [smallUsual, smallBraced]);
+
+  const patched = (weave: string) => {
+    const { zone, engine, me, run } = fly('vanguard_brawler', { weave });
+    zone.player.lastHit = 1e9;
+    me.hull = me.maxHull / 2;
+    me.shields.front.current = 0;
+    engine.rechargeSide('front');
+    run(3);
+    return [me.hull / me.maxHull - 0.5, me.shields.front.current];
+  };
+  const [bare, mended] = [patched('weave'), patched('mending')];
+  check('a Mending weave repairs the hull in a fight and slows the shield down', bare[0] === 0 && bare[1] > 5 && mended[0] > 0.025 && near(mended[1], bare[1] / 2), [bare, mended]);
+
+  const seen = (weave: string) => {
+    const zone = new HuntingZoneController({ ...newProgress('vanguard_brawler'), fits: { vanguard_brawler: { weave } }, modules: [weave] });
+    const engine = zone.createEngine();
+    const foe = zone.mobs.find((m) => m.mob!.kind === 'skiff')!;
+    zone.mobs.filter((m) => m !== foe).forEach((m) => { m.isDestroyed = true; Object.assign(m.mob!, { mode: 'dead', timer: 1e9 }); });
+    zone.pilots.filter((p) => p.captain).forEach((p) => (p.ship.isDestroyed = true));
+    Object.assign(foe.mob!, { age: 99, level: 1 });
+    Object.assign(engine.player.position, { x: foe.position.x + 25, z: foe.position.z });
+    zone.update(1 / 60, engine);
+    const noticed = foe.mob!.mode === 'fight';
+    Object.assign(foe.mob!, { mode: 'idle' });
+    foe.hull = foe.maxHull = 5000;
+    SIDES.forEach((side) => (foe.shields[side].current = 0));
+    const hit = () => {
+      const { hull } = foe;
+      engine.applyDamage(engine.player, foe, 100, 'phaser_beam', { ...foe.position });
+      return hull - foe.hull;
+    };
+    const hits = [hit(), hit()];
+    for (let t = 0; t < 1.6; t += 1 / 60) zone.update(1 / 60, engine);
+    return { noticed, hits: [...hits, hit()] };
+  };
+  const [loud, quiet] = [seen('weave'), seen('silk')];
+  check('enemies notice a Silk weave late', loud.noticed && !quiet.noticed, [loud, quiet]);
+  check('and its first shots at one do more', near(loud.hits[0], 100) && near(quiet.hits[0], 150) && near(quiet.hits[1], 150) && near(quiet.hits[2], 100), quiet.hits);
+
+  const { zone: ashes, engine: fire, me: bird, foe: hunter, run: burn } = spar({ weave: 'phoenix' });
+  const lose = () => {
+    SIDES.forEach((side) => (bird.shields[side].current = 0));
+    fire.applyDamage(hunter, bird, 9999, 'mob_blast');
+  };
+  const hunterHad = hunter.hull;
+  lose();
+  check('a Phoenix weave saves the ship', !bird.isDestroyed && near(bird.hull / bird.maxHull, 0.35), bird.hull);
+  burn(0.05);
+  check('and bursts', near(hunterHad - hunter.hull, 70), hunterHad - hunter.hull);
+  lose();
+  check('once in a fight', bird.isDestroyed);
+  bird.isDestroyed = false;
+  Object.assign(hunter.mob!, { mode: 'idle', prey: null });
+  hunter.position.z = 160;
+  ashes.player.lastHit = -99;
+  burn(0.1);
+  lose();
+  check('and again in the next one', !bird.isDestroyed);
+  Math.random = luck;
 }
 {
   // Saves
@@ -511,23 +693,24 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   again.shop!.stock[0] = 'no such weapon';
   saveProgress(again);
   check('a shop that makes no sense is filled anew', !loadProgress()!.shop);
-  // Engines and shields used to be gear that only made numbers bigger
+  // All four slots used to hold gear that only made numbers bigger
   store['spacerpg.zone.v1'] = JSON.stringify({ ...old, credits: 100, materials: { ray: 3, 'no such thing': 2 }, gear: { hull: { slot: 'hull', rarity: 0, bonus: 0.04 }, engine: { slot: 'engine', rarity: 1, bonus: 0.05 }, shield: { slot: 'shield', rarity: 1, bonus: 0.09 } }, fits: { sanctuary_support: { engine: 'gyro', shield: 'gyro' } }, modules: ['nonsense', 'comet', 'comet'] });
   const traded = loadProgress()!;
-  check('old engine and shield gear becomes credits, once', traded.credits === 700 && traded.traded === 600 && Object.keys(traded.gear).join() === 'hull', traded);
+  check('old gear becomes credits, once', traded.credits === 1000 && traded.traded === 900 && !('gear' in traded), traded);
   saveProgress(traded);
-  check('really only once', loadProgress()!.credits === 700);
-  check('slots only hold what fits there and belongs to the pilot', traded.modules.join() === 'comet' && traded.fits.sanctuary_support.engine === 'engine' && traded.fits.sanctuary_support.shield === 'shield' && Object.keys(traded.materials).join() === 'ray', traded);
-  const prize = rollRewards('normal', 'Sunforged');
-  check('a raid offers two pieces of gear and something new for a slot', prize.length === 3 && prize.filter((r) => r.piece).length === 2 && !!prize[2].module && !owns(traded, prize[2].module), prize);
-  takeReward(prize[2]);
-  check('which the pilot then has', loadProgress()!.modules.includes(prize[2].module!.id));
-  saveProgress({ ...traded, modules: MODULES.map((m) => m.id) });
-  check('or credits, for those who have everything', !!rollRewards('normal', 'Sunforged')[2].credits);
+  check('really only once', loadProgress()!.credits === 1000);
+  check('slots only hold what fits there and belongs to the pilot', traded.modules.join() === 'comet' && traded.fits.sanctuary_support.engine === 'engine' && traded.fits.sanctuary_support.shield === 'shield' && traded.fits.sanctuary_support.coil === 'coil' && Object.keys(traded.materials).join() === 'ray', traded);
+  const prize = rollRewards('normal');
+  check('a raid offers a part and a weapon that the pilot does not have, or credits', prize.length === 3 && !owns(traded, prize[0].module!) && !has(traded, prize[1].weapon!) && prize[2].credits === 250, prize);
+  prize.forEach(takeReward);
+  const winner = loadProgress()!;
+  check('the pilot gets what they chose', winner.modules.includes(prize[0].module!.id) && winner.weapons.includes(prize[1].weapon!.id) && winner.credits === 1250, winner);
+  saveProgress({ ...traded, modules: MODULES.map((m) => m.id), weapons: ALL_WEAPONS.map((w) => w.id) });
+  check('only credits for those who have everything', rollRewards('hard').map((r) => r.credits).join() === '350');
   check('weapons that no longer exist disappear', again.weapons.join() === 'pulse.heavy' && again.fresh.join() === 'pulse.heavy' && loadout(again).length === 3, again);
   // Weapons used to have a rarity, a damage bonus and traits
   const find = (id: string, kind: string, traits: string[] = [], more = {}) => ({ id, kind, rarity: traits.length, bonus: 0.1, traits, ...more });
-  const wreck = { ...old, classId: 'vanguard_brawler', credits: 10, gear: {}, shop: { stock: [find('s', 'beam', ['wide'])], until: 50 },
+  const wreck = { ...old, classId: 'vanguard_brawler', credits: 10, shop: { stock: [find('s', 'beam', ['wide'])], until: 50 },
     weapons: [find('a', 'battery', [], { standard: true }), find('b', 'lance', ['far', 'wide']), find('c', 'beam', ['strong']), find('d', 'beam'), find('e', 'stall', ['strong']), find('f', 'beam', ['strong']), find('g', 'gone', ['wide'])],
     loadouts: { vanguard_brawler: { left: 'a', right: 'b', turret: 'c', stern: 'd', bow: 'e' } } };
   store['spacerpg.zone.v1'] = JSON.stringify(wreck);

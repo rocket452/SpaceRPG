@@ -350,7 +350,7 @@ export const MISSIONS: Mission[] = [
   {
     id: 'mission_hunting_zone',
     title: 'Open Zone: Haven Reach',
-    description: 'A separate open map to hunt at your own pace. Pick a ship, fly out from the outpost and fight common mobs in their camps. You gain levels, gear and contracts, and your progress is kept. The other captains out there are flown by the computer.',
+    description: 'A separate open map to hunt at your own pace. Pick a ship, fly out from the outpost and fight common mobs in their camps. You gain levels, weapons, parts for your ship and contracts, and your progress is kept. The other captains out there are flown by the computer.',
     difficulty: 'Cadet',
     objectives: [
       'Fight your way from level 1 to 10 through four areas',

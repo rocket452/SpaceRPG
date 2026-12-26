@@ -244,7 +244,7 @@ export const stormKit: RaidKit<SingingStormRaid> = {
     dps: ['Break the marked side, then fly around to the opposite one', 'Save your charge for the moment when Ondrith is stunned', 'Turn to the waves, then the nose back to Ondrith'],
   },
   phases: SCRIPT.length,
-  create: (role, difficulty, gear) => new SingingStormRaid(role, difficulty, 'You', gear),
+  create: (role, difficulty) => new SingingStormRaid(role, difficulty),
   callHint: 'call the side to break next',
   advise,
   goodMoment,
@@ -258,5 +258,4 @@ export const stormKit: RaidKit<SingingStormRaid> = {
     return [`Waves caught: ${caught} of ${caught + missed}`, `Stuns: ${raid.counts.grounded}`];
   },
   won: 'The singer is free',
-  reward: 'Stormforged',
 };

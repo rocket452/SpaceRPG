@@ -156,7 +156,7 @@ export const sunKit: RaidKit<HollowSunRaid> = {
   icons: ICONS,
   cards: SIDES.map((side) => ({ power: FACES[side], note: `${FACE_NAME[side]} face` })),
   phases: SCRIPT.length,
-  create: (role, difficulty, gear) => new HollowSunRaid(role, difficulty, 'You', gear),
+  create: (role, difficulty) => new HollowSunRaid(role, difficulty),
   callHint: 'call the face to break next',
   advise,
   goodMoment,
@@ -165,5 +165,4 @@ export const sunKit: RaidKit<HollowSunRaid> = {
   lesson,
   facts: (raid) => [`Faces broken: ${raid.counts.breaks}. Attacks stopped: ${raid.counts.interrupted}`],
   won: 'The sun is free',
-  reward: 'Sunforged',
 };

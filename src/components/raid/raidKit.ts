@@ -2,7 +2,6 @@ import type React from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type { Difficulty, PowerDef, Role } from '../../game/raid/crewData';
 import type { Advice, RaidBattle } from '../../game/raid/RaidBattle';
-import type { GearBonus } from '../../game/raid/raidRewards';
 import type { RadarTools } from './Radar';
 
 /** Everything that the shared screens need to know about one raid. */
@@ -23,7 +22,7 @@ export interface RaidKit<R extends RaidBattle<any, any> = any> {
   /** Tips before the fight, if those of the ship do not fit. */
   duties?: Record<Role, string[]>;
   phases: number;
-  create: (role: Role, difficulty: Difficulty, gear: GearBonus) => R;
+  create: (role: Role, difficulty: Difficulty) => R;
   /** What the F key does. */
   callHint: string;
   advise: (raid: R) => Advice | null;
@@ -39,6 +38,4 @@ export interface RaidKit<R extends RaidBattle<any, any> = any> {
   lesson: (raid: R) => string;
   facts: (raid: R) => string[];
   won: string;
-  /** Name of the parts that a victory gives, see RARITY in zoneData.ts. */
-  reward: string;
 }

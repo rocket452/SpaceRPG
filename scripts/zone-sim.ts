@@ -2,6 +2,7 @@
  * Plays the hunting zone without graphics to check its pace and difficulty.
  *
  *   npx tsx scripts/zone-sim.ts [minutes] [ship] [runs]
+ *   WEAVE=silk npx tsx ...     with this part from the start and no others, to compare it with WEAVE=weave
  *
  * "lazy" clicks its way to a mob, stops and turns to it. "awake" also uses its skills,
  * circles its target and leaves marked ground. Both start as a new player at level 1.
@@ -15,7 +16,7 @@ import { buy, offers } from '../src/game/zone/shop';
 import { acquire, fitModule, fitOf, MODULES, owns, shortName, SLOTS } from '../src/game/zone/modules';
 import { newProgress } from '../src/game/zone/zoneProgress';
 import { ShipEntity } from '../src/types';
-import { trigger } from './trigger';
+import { chooseSlots, trigger } from './trigger';
 
 (globalThis as any).window ??= {}; // the sound manager looks for an audio context
 
@@ -42,7 +43,7 @@ function shopping({ progress }: HuntingZoneController): number {
   return best && buy(progress, best.id) ? 1 : 0;
 }
 
-/** Gets every engine and shield as soon as it can, and changes them now and then as somebody would who tries them out. */
+/** Gets every part as soon as it can, and changes them now and then as somebody would who tries them out. */
 function slots(zone: HuntingZoneController, got: string[], minutes: number) {
   const { progress } = zone;
   MODULES.forEach((m) => {
@@ -58,6 +59,9 @@ function slots(zone: HuntingZoneController, got: string[], minutes: number) {
 function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
   const zone = new HuntingZoneController(newProgress(classId));
   const engine = zone.createEngine();
+  const { ENGINE, SHIELD, COIL, WEAVE } = process.env;
+  const chosen = !!(ENGINE || SHIELD || COIL || WEAVE);
+  chooseSlots(zone);
   const me = zone.player;
   const setup = zoneShipFor(classId);
   const levelAt: number[] = [0];
@@ -120,7 +124,7 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
     wasFighting = hunters.length > 0;
     if (!hunters.length && zone.canRefit) {
       // Weapons and parts compete for the same credits, so the pilot takes turns
-      if (Math.floor(time / 60) % 2) slots(zone, got, time / 60);
+      if (Math.floor(time / 60) % 2 && !chosen) slots(zone, got, time / 60);
       else bought += shopping(zone);
       useFinds(zone, turn);
     }
@@ -187,7 +191,6 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
   return {
     level: p.level, kills: p.kills, deaths, perKill: fighting / Math.max(1, p.kills), fightShare: fighting / (minutes * 60),
     low: lows / Math.max(1, packs), packTime: fighting / Math.max(1, packs), credits: p.credits, levelAt, contracts: p.finished.length,
-    gear: Object.values(p.gear).map((g) => `${g!.slot} +${Math.round(g!.bonus * 100)}%`).join(', '),
     finds: `${p.finds} found, ${bought} bought, on board: ${loadout(p).map(({ weapon }) => weapon.id).join(', ')}, has ${p.weapons.length}`,
     slots: `minute of each part: ${got.join(', ') || 'none'}; left over: ${Object.entries(p.materials).map(([kind, count]) => `${count} ${kind}`).join(', ')}`,
     captains: zone.pilots.filter((c) => c.captain).map((c) => (c.ship.isDestroyed ? 'lost' : 'alive')).join(' '),
@@ -204,7 +207,7 @@ for (const ship of ZONE_SHIPS.filter((s) => !only || s.title.toLowerCase() === o
       console.log(
         `${ship.title.padEnd(9)}${style.padEnd(6)} level ${String(r.level).padStart(2)}  kills ${String(r.kills).padStart(3)}  lost ${r.deaths}` +
         `  ${r.perKill.toFixed(1)}s per kill  ${r.packTime.toFixed(0)}s per fight  health low ${Math.round(r.low * 100)}%  fighting ${Math.round(r.fightShare * 100)}%` +
-        `  contracts ${r.contracts}  credits ${r.credits}  levels at ${r.levelAt.slice(1).map((t) => t.toFixed(1)).join(' ')}  [${r.gear}] [${r.finds}] [${r.slots}] ${r.captains}`
+        `  contracts ${r.contracts}  credits ${r.credits}  levels at ${r.levelAt.slice(1).map((t) => t.toFixed(1)).join(' ')}  [${r.finds}] [${r.slots}] ${r.captains}`
       );
     }
   }

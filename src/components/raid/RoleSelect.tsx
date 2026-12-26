@@ -12,19 +12,17 @@ interface RoleSelectProps {
   kit: RaidKit;
   raids: RaidKit[];
   record: RaidRecord;
-  /** Strength of gear from Haven Reach, 0.1 is +10%. */
-  gear: number;
   /** Set while a raid is paused and can be returned to. */
   onClose?: () => void;
   onChange: (change: Partial<RaidRecord>) => void;
   onLaunch: () => void;
   onLeave: () => void;
   onRaid: (id: RaidKit['id']) => void;
-  /** To the hunting grounds, where gear comes from. */
+  /** To the hunting grounds, where the rewards are for. */
   onHunt: () => void;
 }
 
-export const RoleSelect: React.FC<RoleSelectProps> = ({ kit, raids, record, gear, onClose, onChange, onLaunch, onLeave, onRaid, onHunt }) => {
+export const RoleSelect: React.FC<RoleSelectProps> = ({ kit, raids, record, onClose, onChange, onLaunch, onLeave, onRaid, onHunt }) => {
   const stages = useShipStages(ROLES.map((role) => ({ model: SHIPS[role].model, faction: 'federation' })), ROLES.indexOf(record.role));
   const best = record.best[record.difficulty];
   const { look, Rule } = kit;
@@ -119,7 +117,6 @@ export const RoleSelect: React.FC<RoleSelectProps> = ({ kit, raids, record, gear
           <div className="flex items-center gap-4">
             <div className="text-right text-xs text-slate-300">
               {best !== undefined && <div>Your best: <b className="text-white">{clock(best)}</b></div>}
-              {gear > 0 && <div>Your Haven Reach gear counts here: <b className="text-white">+{Math.round(gear * 100)}%</b></div>}
               <div>The other four ships are flown by the computer</div>
             </div>
             <button onClick={onLaunch} className="rounded-xl bg-amber-300 px-8 py-3 text-lg font-bold text-slate-950 hover:bg-amber-200">

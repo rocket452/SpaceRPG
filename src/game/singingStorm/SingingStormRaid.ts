@@ -7,7 +7,6 @@ import { soundManager } from '../../audio/soundManager';
 import type { ShipEntity } from '../../types';
 import { Difficulty, Role, RULES, Side, SIDES, SKILL } from '../raid/crewData';
 import { Cast, Crew, Minion, RaidBattle } from '../raid/RaidBattle';
-import type { GearBonus } from '../raid/raidRewards';
 import { buildBoss, buildMinion } from '../raid/raidShips';
 import { bearing, CENTRE, clamp, gap, polar, roll, sideToward, Spot, wrap } from '../raid/space';
 import { BOSS_NAME, OPPOSITE, other, PART_NAME, Power, POWERS, SCRIPT, STORM, Tone, TONE_COLOR, TONE_OF } from './stormData';
@@ -70,8 +69,8 @@ export class SingingStormRaid extends RaidBattle<Power, StormCast> {
   private markNow: Side | null = null;
   private sung = 0;
 
-  constructor(role: Role, difficulty: Difficulty, playerName = 'You', gear?: GearBonus) {
-    super(role, difficulty, STORM.arena, playerName, gear);
+  constructor(role: Role, difficulty: Difficulty, playerName = 'You') {
+    super(role, difficulty, STORM.arena, playerName);
     this.boss = buildBoss('ondrith', BOSS_NAME, 'boss_ondrith', STORM.hull * this.level.hull, STORM.side[0] * this.level.hull);
     this.boss.rotation.y = Math.PI / 2;
     [this.boss, ...this.crew.map((c) => c.ship)].forEach((ship) => (ship.twoTone = true));

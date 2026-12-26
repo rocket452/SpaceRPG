@@ -6,7 +6,6 @@ import { soundManager } from '../../audio/soundManager';
 import type { ShipEntity } from '../../types';
 import { Difficulty, Role, RULES, Side, SIDES, SKILL } from '../raid/crewData';
 import { Cast, Crew, Minion, perSide, RaidBattle } from '../raid/RaidBattle';
-import type { GearBonus } from '../raid/raidRewards';
 import { buildBoss, buildMinion } from '../raid/raidShips';
 import { bearing, CENTRE, clamp, gap, polar, roll, sideToward, Spot, wrap } from '../raid/space';
 import { think } from './crewMind';
@@ -42,8 +41,8 @@ export class HollowSunRaid extends RaidBattle<Power, SunCast> {
   private volleyIn = 7;
   private pulseIn = 0;
 
-  constructor(role: Role, difficulty: Difficulty, playerName = 'You', gear?: GearBonus) {
-    super(role, difficulty, RAID.arena, playerName, gear);
+  constructor(role: Role, difficulty: Difficulty, playerName = 'You') {
+    super(role, difficulty, RAID.arena, playerName);
     this.boss = buildBoss('caldrith', BOSS_NAME, 'boss_caldrith', RAID.hull * this.level.hull, RAID.face[0] * this.level.hull);
     this.boss.rotation.y = Math.PI;
     this.minions = Array.from({ length: 8 }, (_, i) => buildMinion(`mote_${i}`, 'Mote', 'raid_mote', RAID.motes.hull));

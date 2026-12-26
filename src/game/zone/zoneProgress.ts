@@ -2,14 +2,7 @@
 import { tidyArsenal } from './arsenal';
 import { type FitIds, tidyModules } from './modules';
 import { type Shop, tidyShop } from './shop';
-import { AreaId, CONTRACTS, ContractDef, GearSlot, MobKind, xpToNext, ZONE_TUNING } from './zoneData';
-
-export interface GearPiece {
-  slot: GearSlot;
-  rarity: number;
-  /** Extra share, 0.06 is +6%. */
-  bonus: number;
-}
+import { AreaId, CONTRACTS, ContractDef, MobKind, xpToNext, ZONE_TUNING } from './zoneData';
 
 export interface ZoneProgress {
   classId: string;
@@ -17,19 +10,18 @@ export interface ZoneProgress {
   xp: number;
   credits: number;
   materials: Partial<Record<MobKind, number>>;
-  gear: Partial<Record<GearSlot, GearPiece>>;
   /** Ids of the weapons that the pilot has besides the plain ones, those not looked at yet, and what each hull has on which hardpoint, see arsenal.ts. */
   weapons: string[];
   fresh: string[];
   loadouts: Record<string, Record<string, string>>;
-  /** Engines and shields that the pilot has besides the standard ones, and which hull has which of them in its slots, see modules.ts. */
+  /** Engines, shields, coils and weaves that the pilot has besides the standard ones, and which hull has which of them in its slots, see modules.ts. */
   modules: string[];
   fits: Record<string, FitIds>;
   /** Credits that came for old pieces of gear, until the pilot was told. */
   traded?: number;
   /** Had weapons with rarities, and was not told yet what became of them. */
   remade?: boolean;
-  /** Knows about the engine and shield slots. */
+  /** Knows about the slots for them. */
   taughtSlots?: boolean;
   /** What the outpost sells, see shop.ts. Missing until the first look. */
   shop?: Shop;
@@ -55,7 +47,7 @@ const ACTIVE_CONTRACTS = 2;
 
 export function newProgress(classId: string): ZoneProgress {
   const progress: ZoneProgress = {
-    classId, level: 1, xp: 0, credits: 0, materials: {}, gear: {}, weapons: [], fresh: [], loadouts: {}, modules: [], fits: {}, finds: 0, contracts: [], finished: [], kills: 0, met: [], visited: [],
+    classId, level: 1, xp: 0, credits: 0, materials: {}, weapons: [], fresh: [], loadouts: {}, modules: [], fits: {}, finds: 0, contracts: [], finished: [], kills: 0, met: [], visited: [],
   };
   refillContracts(progress);
   return progress;

@@ -1,10 +1,10 @@
 /**
- * Compares everything that fits into the engine or the shield slot, or all makes of guns or torpedoes, in fights without graphics.
+ * Compares everything that fits into one of the slots, or all makes of guns or torpedoes, in fights without graphics.
  *
- *   npx tsx scripts/slot-sim.ts engine|shield|guns|tubes [fights] [Meridian|Wisp|Solace] [level]
+ *   npx tsx scripts/slot-sim.ts engine|shield|coil|weave|guns|tubes [fights] [Meridian|Wisp|Solace] [level]
  *   HARD=1 ONLY=engine,comet npx tsx ...     a golden hauler and one more enemy in every group, and only these ids
  *
- * Every line is one engine, shield or make (on all guns or torpedoes of the ship), every column a kind of fight: seconds to win, and how much hull and shield is left
+ * Every line is one part or make (on all guns or torpedoes of the ship), every column a kind of fight: seconds to win, and how much hull and shield is left
  * in percent, for a pilot who keeps flying ("moves") and one who only stops and shoots ("stands"). Lost fights stand behind it.
  * The pilots pick the side towards the enemy with the arrow keys and boost out of marked ground, with an Ember drive also in
  * between. Nobody is good at everything here, that is the point: what is best in every column needs a higher price.

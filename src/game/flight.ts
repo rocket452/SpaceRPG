@@ -55,5 +55,17 @@ type Driven = { drive?: Drive };
 export const boostOf = (ship: Driven) => ship.drive?.boost ?? BOOST;
 export const backOf = (ship: Driven) => ship.drive?.back ?? BACK;
 
+/** Seconds from a stop to nine tenths of the top speed. */
+export function spoolUp({ top, push, grip }: Flight): number {
+  const step = 0.05;
+  let [engines, speed, time] = [0, 0, 0];
+  while (speed < top * 0.9) {
+    engines = Math.min(top, engines + push * step);
+    speed += (engines - speed) * grip * step;
+    time += step;
+  }
+  return time;
+}
+
 /** How far a ship still goes once the engines are told to stop. */
 export const stopping = (f: Flight, speed: number): number => speed / f.grip + (speed * speed) / (2 * f.brake);

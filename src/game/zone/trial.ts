@@ -7,7 +7,7 @@ export interface Trial {
   classId: string;
   /** A ship from the shipyard. Without one, the ship has the loadout of the progress that the arena was opened with. */
   build?: Build;
-  /** What is in its engine and shield slot, see modules.ts. */
+  /** What is in its slots, see modules.ts. */
   fit?: FitIds;
   /** One of LINEUPS. */
   lineup: string;

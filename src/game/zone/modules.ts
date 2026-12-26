@@ -1,5 +1,5 @@
 /**
- * What goes into the engine slot and the shield slot of a ship.
+ * What goes into the four slots of a ship: an engine, a shield, a coil for its guns and a weave for its hull.
  *
  * None of them is better than another. Each gives one thing and takes another away, there are no levels and no rarities,
  * and the standard ones stay a fair choice for ever. So a new one is another way to fly, not a stronger ship. Half of them
@@ -12,7 +12,14 @@ import { BOOST, type Drive } from '../flight';
 import { MOBS, type MobKind } from './zoneData';
 import type { ZoneProgress } from './zoneProgress';
 
-export type ModuleSlot = 'engine' | 'shield';
+export type ModuleSlot = 'engine' | 'shield' | 'coil' | 'weave';
+
+/** A factor for the damage that grows from one number to another in so many seconds. */
+export interface Growth {
+  from: number;
+  to: number;
+  time: number;
+}
 
 export interface Module {
   id: string;
@@ -39,6 +46,32 @@ export interface Module {
   mirror?: number;
   /** A side that breaks hurts every enemy within `wide` metres, at most once in `rest` seconds. */
   blast?: { damage: number; wide: number; rest: number };
+
+  // Coils. All numbers are factors for the damage.
+  against?: { shield: number; hull: number };
+  /** Grows while a gun is ready and nobody fires it. */
+  waits?: Growth;
+  /** Grows while the ship hits nobody but the same enemy. */
+  grudge?: Growth;
+  /** Against an enemy with a part knocked out, and against all others. */
+  wrecks?: { more: number; less: number };
+  /** While a side of the ship's own shield is `below` this share, and while none is. */
+  spite?: { more: number; less: number; below: number };
+  /** Every kill makes all guns ready at once. */
+  frenzy?: { less: number };
+
+  // Weaves. Hull and weight are factors.
+  hull?: number;
+  weight?: number;
+  /** What announced attacks do to the ship, and all other hits. An announced one does not knock out parts either. */
+  braced?: { marked: number; others: number };
+  /** Share of the hull that comes back every second in a fight, and a factor for the recharge of the shield. */
+  mends?: number;
+  slower?: number;
+  /** Share of the usual distance at which enemies notice the ship, and the damage in the first `time` seconds to one that had not. */
+  hidden?: { notice: number; more: number; time: number };
+  /** Once in every fight the ship is not lost: it bursts, and flies on with this share of its hull. */
+  rise?: { hull: number; damage: number; wide: number };
 }
 
 const all = (share: number) => ({ front: share, port: share, starboard: share, back: share });
@@ -81,24 +114,39 @@ export const MODULES: Module[] = [
     id: 'mirror', slot: 'shield', name: 'Mirror shield', gives: 'The side you pick with an arrow key throws half of each hit back', costs: 'No recharge while a side is picked', built: { from: 'mender', count: 3 },
     mirror: 0.5,
   },
+
+  { id: 'coil', slot: 'coil', name: 'Standard coil', gives: 'Same damage at any time' },
+  { id: 'breach', slot: 'coil', name: 'Breach coil', gives: '20% more damage to a bare hull', costs: '30% less to a shield', price: PRICE, against: { shield: 0.7, hull: 1.2 } },
+  { id: 'patient', slot: 'coil', name: 'Patient coil', gives: 'A gun that waits hits harder, up to 50% after 5 s', costs: '20% less when you fire at once', price: PRICE, waits: { from: 0.8, to: 1.5, time: 5 } },
+  { id: 'grudge', slot: 'coil', name: 'Grudge coil', gives: 'Hits one enemy harder and harder, up to 30% after 12 s', costs: 'Starts 20% weaker on each new one', price: PRICE, grudge: { from: 0.8, to: 1.3, time: 12 } },
+  { id: 'frenzy', slot: 'coil', name: 'Frenzy coil', gives: 'A kill makes every gun ready at once', costs: '10% less damage', built: { from: 'skiff', count: 8 }, frenzy: { less: 0.9 } },
+  { id: 'wrecker', slot: 'coil', name: 'Wrecker coil', gives: '40% more damage to an enemy with a part knocked out', costs: '10% less to all others', built: { from: 'leader', count: 4 }, wrecks: { more: 1.4, less: 0.9 } },
+  { id: 'spite', slot: 'coil', name: 'Spite coil', gives: '35% more damage while one of your shield sides is below half', costs: '10% less while none is', built: { from: 'hauler', count: 4 }, spite: { more: 1.35, less: 0.9, below: 0.5 } },
+
+  { id: 'weave', slot: 'weave', name: 'Standard weave', gives: 'A plain, solid hull' },
+  { id: 'plated', slot: 'weave', name: 'Plated weave', gives: 'Hull 30% stronger', costs: '40% heavier: slow to speed up and to stop', price: PRICE, hull: 1.3, weight: 1.4 },
+  { id: 'light', slot: 'weave', name: 'Light weave', gives: 'A third lighter: quick to speed up and to stop', costs: 'Hull 20% weaker', price: PRICE, hull: 0.8, weight: 0.65 },
+  { id: 'braced', slot: 'weave', name: 'Braced weave', gives: 'Announced attacks do 40% less and knock nothing out', costs: 'All other hits do 20% more', price: PRICE, braced: { marked: 0.6, others: 1.2 } },
+  { id: 'silk', slot: 'weave', name: 'Silk weave', gives: 'Enemies notice you late, and your first shots at one do 50% more', costs: 'Hull 20% weaker', built: { from: 'ray', count: 8 }, hull: 0.8, hidden: { notice: 0.5, more: 1.5, time: 1.5 } },
+  { id: 'mending', slot: 'weave', name: 'Mending weave', gives: 'Repairs 1% of the hull a second in a fight', costs: 'Shields recharge half as fast', built: { from: 'mender', count: 3 }, mends: 0.01, slower: 0.5 },
+  { id: 'phoenix', slot: 'weave', name: 'Phoenix weave', gives: 'Once in a fight you burst and fly on instead of being lost', costs: 'Hull 25% weaker', built: { from: 'jelly', count: 5 }, hull: 0.75, rise: { hull: 0.35, damage: 70, wide: 26 } },
 ];
 
-export const STANDARD: Record<ModuleSlot, Module> = { engine: MODULES.find((m) => m.id === 'engine')!, shield: MODULES.find((m) => m.id === 'shield')! };
-export const SLOTS: ModuleSlot[] = ['engine', 'shield'];
+export const SLOTS: ModuleSlot[] = ['engine', 'shield', 'coil', 'weave'];
+const perSlot = <T,>(what: (slot: ModuleSlot) => T) => Object.fromEntries(SLOTS.map((slot) => [slot, what(slot)])) as Record<ModuleSlot, T>;
+/** Each is called like its slot. */
+export const STANDARD = perSlot((slot) => MODULES.find((m) => m.id === slot)!);
 export const moduleOf = (id?: string | null) => MODULES.find((m) => m.id === id);
 /** "Gyro", for places with little room. */
 export const shortName = (module: Module) => module.name.split(' ')[0];
 
 export type Fit = Record<ModuleSlot, Module>;
-/** Ids of what is in the two slots. What is missing or does not belong there is a standard one. */
+/** Ids of what is in the slots. What is missing or does not belong there is a standard one. */
 export type FitIds = Partial<Record<ModuleSlot, string>>;
-export const fitFrom = (ids: FitIds = {}): Fit => {
-  const get = (slot: ModuleSlot) => {
-    const found = moduleOf(ids[slot]);
-    return found?.slot === slot ? found : STANDARD[slot];
-  };
-  return { engine: get('engine'), shield: get('shield') };
-};
+export const fitFrom = (ids: FitIds = {}): Fit => perSlot((slot) => {
+  const found = moduleOf(ids[slot]);
+  return found?.slot === slot ? found : STANDARD[slot];
+});
 
 export const owns = (progress: ZoneProgress, module: Module) => module === STANDARD[module.slot] || progress.modules.includes(module.id);
 /** What the ship in flight has in its slots. */
@@ -132,30 +180,36 @@ export function acquire(progress: ZoneProgress, module: Module): boolean {
   return true;
 }
 
-/** What the pilot can build from a material and has not built yet. */
-export const wanting = (progress: ZoneProgress, kind: MobKind) => MODULES.find((m) => m.built?.from === kind && !owns(progress, m));
+/** What the pilot can build from a material and has not built yet. All that are built from one material take the same amount. */
+export const wanting = (progress: ZoneProgress, kind: MobKind) => MODULES.filter((m) => m.built?.from === kind && !owns(progress, m));
 
-/** What an engine or shield from before there were slots is worth now. */
+/** One that the pilot does not have, as an enemy of this kind leaves it behind: sold at the outpost, or built from what this kind drops. */
+export function rollModule(progress: ZoneProgress, kind: MobKind): Module | undefined {
+  const fresh = MODULES.filter((m) => !owns(progress, m) && (!m.built || m.built.from === kind));
+  return fresh[Math.floor(Math.random() * fresh.length)];
+}
+
+/** Credits for a piece of gear from before there were slots. */
 const TRADED = PRICE;
 
 /**
- * Drops whatever does not belong into a save. Engines and shields used to be pieces of gear that only made numbers bigger.
- * Whoever still has them gets credits for them, enough for one of the new ones each.
+ * Drops whatever does not belong into a save. All four used to be pieces of gear that only made numbers bigger.
+ * Whoever still has some gets credits for them, enough for one of the new ones each.
  */
 export function tidyModules(progress: ZoneProgress) {
   const plain = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
   progress.modules = Array.isArray(progress.modules) ? [...new Set(progress.modules)].filter((id) => moduleOf(id)) : [];
   progress.fits = plain(progress.fits) ? progress.fits : {};
   Object.keys(progress.fits).forEach((classId) => {
-    const { engine, shield } = fitFrom(progress.fits[classId]);
-    progress.fits[classId] = { engine: owns(progress, engine) ? engine.id : 'engine', shield: owns(progress, shield) ? shield.id : 'shield' };
+    const fit = fitFrom(progress.fits[classId]);
+    progress.fits[classId] = perSlot((slot) => (owns(progress, fit[slot]) ? fit[slot].id : slot));
   });
   const materials = Object.entries(progress.materials ?? {}).filter(([kind, count]) => kind in MOBS && Number.isFinite(count) && count! > 0);
   progress.materials = Object.fromEntries(materials) as ZoneProgress['materials'];
-  const old = progress.gear as Record<string, unknown>;
-  SLOTS.filter((slot) => old[slot]).forEach((slot) => {
-    delete old[slot];
-    progress.credits += TRADED;
-    progress.traded = (progress.traded ?? 0) + TRADED;
-  });
+  const old = progress as { gear?: Record<string, unknown> };
+  const worth = TRADED * ['weapon', 'hull', 'engine', 'shield'].filter((slot) => plain(old.gear) && old.gear[slot]).length;
+  delete old.gear;
+  if (!worth) return;
+  progress.credits += worth;
+  progress.traded = (progress.traded ?? 0) + worth;
 }

@@ -3,7 +3,6 @@ import { soundManager } from '../../audio/soundManager';
 import type { RaidRole } from '../../game/BossRaidModeController';
 import type { RaidBattle } from '../../game/raid/RaidBattle';
 import { loadRecord, RaidRecord, saveRecord } from '../../game/raid/raidProgress';
-import { gearBonus } from '../../game/raid/raidRewards';
 import { MISSIONS } from '../../game/shipPresets';
 import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import type { Mission } from '../../types';
@@ -51,7 +50,7 @@ export const RaidScreen: React.FC<RaidScreenProps> = ({ kit, mission, onSelectMi
   }, [kit]);
 
   const launch = () => {
-    const next = kit.create(record.role, record.difficulty, gearBonus());
+    const next = kit.create(record.role, record.difficulty);
     setAttempt({ raid: next, engine: next.createEngine() });
     setFastest(false);
     setChoosing(false);
@@ -91,7 +90,6 @@ export const RaidScreen: React.FC<RaidScreenProps> = ({ kit, mission, onSelectMi
   }, [choosing, showMissions, canReturn]);
 
   const over = raid && (raid.stage === 'won' || raid.stage === 'lost') && raid.since > PAUSE[raid.stage];
-  const gear = Object.values(gearBonus()).reduce((most, bonus) => Math.max(most, bonus), 0);
 
   return (
     <div className="relative h-screen w-screen overflow-hidden " style={{ background: kit.look.stage }}>
@@ -113,7 +111,6 @@ export const RaidScreen: React.FC<RaidScreenProps> = ({ kit, mission, onSelectMi
           kit={kit}
           raids={RAIDS}
           record={record}
-          gear={gear}
           onClose={canReturn ? () => setChoosing(false) : undefined}
           onChange={change}
           onLaunch={launch}

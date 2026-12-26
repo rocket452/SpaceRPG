@@ -1320,6 +1320,7 @@ export class SpaceCombatEngine {
     // Power damage multiplier
     const powerMult = 0.6 + (shooter.power.weapons / 100) * 0.9;
     let finalDamage = weapon.baseDamage * powerMult;
+    if (shooter.isPlayer && this.huntingZone) finalDamage *= this.huntingZone.modules.loaded(weapon);
 
     // High yield torpedo bonus
     if (weapon.isTorpedo && shooter.highYieldTimer && shooter.highYieldTimer > 0) {
@@ -1889,6 +1890,7 @@ export class SpaceCombatEngine {
   }
 
   public destroyShip(ship: ShipEntity, message: string) {
+    if (this.huntingZone?.saves(ship)) return;
     ship.isDestroyed = true;
     ship.hull = 0;
     soundManager.playExplosion();

@@ -23,11 +23,12 @@ export function countKnocks(zone: HuntingZoneController) {
 }
 
 /**
- * ENGINE=gyro SHIELD=prow before the command puts these into the slots, see MODULES. Call `useSlots` in every step to make use of them.
+ * ENGINE=gyro SHIELD=prow COIL=breach WEAVE=plated before the command puts these into the slots, see MODULES. Call `useSlots` in every step to make use of them.
  * GUNS=heavy TUBES=swift turns all guns and torpedoes on board into that make, see MAKES.
  */
 export function chooseSlots(zone: HuntingZoneController) {
-  const { ENGINE, SHIELD, GUNS, TUBES } = process.env;
+  const { ENGINE, SHIELD, COIL, WEAVE, GUNS, TUBES } = process.env;
+  const parts = [ENGINE, SHIELD, COIL, WEAVE].filter(Boolean);
   loadout(zone.progress).forEach(({ mount, weapon }) => {
     const make = weapon.disables ? TUBES : GUNS;
     if (!make || make === 'plain') return;
@@ -37,13 +38,13 @@ export function chooseSlots(zone: HuntingZoneController) {
     mountWeapon(zone.progress, other.id, mount.id);
   });
   if (GUNS || TUBES) zone.refit();
-  [ENGINE, SHIELD].filter(Boolean).forEach((id) => {
+  parts.forEach((id) => {
     const module = moduleOf(id);
-    if (!module) throw new Error(`There is no engine or shield called ${id}`);
+    if (!module) throw new Error(`There is no part called ${id}`);
     zone.progress.modules.push(module.id);
     fitModule(zone.progress, module);
   });
-  if (ENGINE || SHIELD) zone.refitModules();
+  if (parts.length) zone.refitModules();
 }
 
 /**

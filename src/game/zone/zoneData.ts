@@ -4,7 +4,6 @@ import type { Part } from './parts';
 
 export type MobKind = 'ray' | 'skiff' | 'leader' | 'hauler' | 'mender' | 'jelly';
 export type AreaId = 'shoals' | 'yard' | 'ember' | 'works';
-export type GearSlot = 'weapon' | 'hull';
 
 export const ZONE_TUNING = {
   maxLevel: 10,
@@ -24,13 +23,13 @@ export const ZONE_TUNING = {
   chainStep: 0.08,            // extra experience per kill in the chain
   chainMax: 5,
   lootReach: 34,
-  gearChance: 0.05,
-  weaponChance: 0.1,          // per pod, like gear. Which one depends on who carried it, see `carries` and `makes`
-  /** One in so many siege ships is a loaded one: it fires twice, and carries gear and a weapon for sure. */
+  partChance: 0.04,           // per pod, something for the slots of the ship, see `rollModule`
+  weaponChance: 0.1,          // per pod. Which one depends on who carried it, see `carries` and `makes`
+  /** One in so many siege ships is a loaded one: it fires twice, and carries a weapon and a part for sure. */
   loaded: { chance: 0.12, hull: 1.2, xp: 1.8, credits: 2.5, again: 3.2, swing: 0.9 },
   /** Growth per level above the first. */
   mob: { hull: 0.17, damage: 0.13, xp: 0.12 },
-  player: { damage: 0.12, defence: 0.11, shield: 0.14 },
+  player: { damage: 0.15, defence: 0.13, shield: 0.14 },
 };
 
 /** Experience needed to leave a level. */
@@ -317,15 +316,3 @@ export const CAPTAINS = [
   { name: 'Teodor Pike', classId: 'vanguard_brawler', level: 5, camps: ['yard2', 'yard3', 'yard4', 'ember1'] },
   { name: 'Sable Okoro', classId: 'sanctuary_support', level: 6, camps: ['ember2', 'ember3', 'ember1', 'yard5'] },
 ];
-
-export const RARITY = [
-  { name: 'Common', color: '#cbd5e1', factor: 1, weight: 70 },
-  { name: 'Fine', color: '#4ade80', factor: 1.5, weight: 23 },
-  { name: 'Rare', color: '#60a5fa', factor: 2.2, weight: 7 },
-  { name: 'Sunforged', color: '#ffb84d', factor: 3, weight: 0 },   // only from the Hollow Sun raid
-  { name: 'Stormforged', color: '#c4a1ff', factor: 3.3, weight: 0 }, // only from the Singing Storm raid
-];
-export const GEAR: Record<GearSlot, { name: string; stat: string }> = {
-  weapon: { name: 'Focusing Coil', stat: 'damage' },
-  hull: { name: 'Hull Weave', stat: 'hull' },
-};

@@ -4,7 +4,7 @@ import { setCourse } from '../../game/helm';
 import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import type { ShipEntity } from '../../types';
 import { HuntingZoneController, threatColor } from '../../game/zone/HuntingZoneController';
-import { AREAS, GEAR, GearSlot, MOBS, RARITY, xpToNext, ZONE_TUNING } from '../../game/zone/zoneData';
+import { AREAS, MOBS, xpToNext, ZONE_TUNING } from '../../game/zone/zoneData';
 import { shortName, SLOTS, STANDARD } from '../../game/zone/modules';
 import { contractDef, contractXp } from '../../game/zone/zoneProgress';
 import { Part, PART_NAMES, PART_TUNING, PARTS } from '../../game/zone/parts';
@@ -76,6 +76,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
   const advice = mob ? zone.advice(mob) : null;
   const alert = zone.alert();
   const guns = zone.guns();
+  const coil = zone.modules.coilNow();
   const special = ship.abilities.find((a) => a.id === setup.special.ability);
   const charge = ship.plasmaCharge?.isCharging ? ship.plasmaCharge.chargeTime / ship.plasmaCharge.maxChargeTime : 0;
   const atTop = p.level >= ZONE_TUNING.maxLevel;
@@ -94,25 +95,13 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
           {safe ? 'Safe, repairing' : jump.running ? 'Jumping' : calm ? 'All quiet' : 'In combat'}
           {safe && <button onClick={() => props.onHold?.('shop')} className="pointer-events-auto rounded-md bg-[#12384a] px-2 py-0.5 font-semibold text-white hover:bg-[#1b4f66]">Shop (B)</button>}
         </div>
-        {(Object.keys(p.gear).length > 0 || p.taughtSlots) && <div className="mt-2 grid grid-cols-[1fr_1fr_1.35fr_1.35fr] gap-1.5">
-          {(Object.keys(GEAR) as GearSlot[]).map((slot) => {
-            const piece = p.gear[slot];
-            return (
-              <div key={slot} title={piece ? `${RARITY[piece.rarity].name} ${GEAR[slot].name}` : `${GEAR[slot].name}: nothing found yet`}
-                className="rounded bg-black/40 px-1 py-1 text-center text-[11px] leading-tight"
-                style={{ color: piece ? RARITY[piece.rarity].color : '#8092a3' }}>
-                <div className="capitalize">{GEAR[slot].stat}</div>
-                <div className="font-semibold">{piece ? `+${Math.round(piece.bonus * 100)}%` : '-'}</div>
-              </div>
-            );
-          })}
+        {p.taughtSlots && <div className="mt-2 grid grid-cols-2 gap-1">
           {SLOTS.map((slot) => {
             const module = zone.modules.fit[slot];
             return (
               <button key={slot} onClick={() => props.onHold?.('parts')} title={`${module.name}: ${module.gives}. Change it (U)`}
-                className={`pointer-events-auto overflow-hidden rounded bg-black/40 px-0.5 py-1 text-center text-[11px] leading-tight hover:bg-[#12384a] ${module === STANDARD[slot] ? 'text-slate-300' : 'text-cyan-200'}`}>
-                <div>{SLOT_NAMES[slot]}</div>
-                <div className="font-semibold">{shortName(module)}</div>
+                className="pointer-events-auto flex justify-between gap-1 overflow-hidden whitespace-nowrap rounded bg-black/40 px-1.5 py-0.5 text-[11px] text-slate-300 hover:bg-[#12384a]">
+                {SLOT_NAMES[slot]}<span className={`font-semibold ${module === STANDARD[slot] ? '' : 'text-cyan-200'}`}>{shortName(module)}</span>
               </button>
             );
           })}
@@ -239,6 +228,9 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
         {alert ? <div className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm font-semibold ${alert.good ? 'bg-[#062318]/85 text-emerald-300' : 'bg-[#2a1405]/85 text-orange-300'}`}>
           {alert.text}
         </div> : zone.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{zone.aim}</div>}
+        {coil !== null && !calm && !ship.isDestroyed && (
+          <div className={`text-xs font-semibold tabular-nums [text-shadow:0_1px_3px_#000] ${coil > 0 ? 'text-emerald-300' : 'text-slate-200'}`}>{zone.modules.fit.coil.name}: {coil < 0 ? '−' : '+'}{Math.abs(Math.round(coil * 100))}% damage</div>
+        )}
         <GunKeys guns={guns} keys onFire={props.onFire} />
         <div className="pointer-events-auto flex gap-2">
           <FireSlot guns={guns} onFire={props.onFire} />

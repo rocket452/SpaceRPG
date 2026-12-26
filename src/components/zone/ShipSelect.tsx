@@ -58,7 +58,7 @@ export const ShipSelect: React.FC<ShipSelectProps> = ({ progress, onClose, onLau
             <p className="mt-1 text-slate-300">
               {isNew
                 ? 'Open hunting grounds around a small outpost. Pick a ship and go at your own pace.'
-                : `Level ${progress.level}, ${progress.credits.toLocaleString()} credits, ${progress.kills} kills. Your level and gear work in every ship.`}
+                : `Level ${progress.level}, ${progress.credits.toLocaleString()} credits, ${progress.kills} kills. Your level, weapons and parts work in every ship.`}
             </p>
           </div>
           <div className="flex gap-2 text-sm">
@@ -122,7 +122,7 @@ export const ShipSelect: React.FC<ShipSelectProps> = ({ progress, onClose, onLau
                 onBlur={() => setSure(false)}
                 className={`rounded-lg px-3 py-2 text-sm ${sure ? 'bg-red-900/70 text-red-100' : 'text-slate-400 hover:text-slate-200'}`}
               >
-                {sure ? 'Delete level, gear and weapons?' : 'Start over'}
+                {sure ? 'Delete level, weapons and parts?' : 'Start over'}
               </button>
             )}
             <button onClick={() => onLaunch(chosen)} className="rounded-xl bg-cyan-300 px-8 py-3 text-lg font-bold text-slate-950 hover:bg-cyan-200">

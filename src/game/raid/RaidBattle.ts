@@ -12,7 +12,6 @@ import type { BeamEffect, Projectile, ShipEntity } from '../../types';
 import { SpaceCombatEngine } from '../spaceCombatEngine';
 import { BEARING, CREW, DASH, Difficulty, LEVELS, PowerDef, RaidShip, Role, RULES, Side, SIDES, SHIPS, SKILL, Verse } from './crewData';
 import { Mind, newMind } from './crewFlight';
-import type { GearBonus } from './raidRewards';
 import { buildCrewShip } from './raidShips';
 import { bearing, clamp, gap, polar, roll, sideToward, Spot, wrap } from './space';
 import type { RaidStage } from './view/RaidStage';
@@ -22,8 +21,6 @@ export const perSide = <V,>(make: (side: Side) => V) => Object.fromEntries(SIDES
 export interface Crew {
   ship: ShipEntity;
   kit: RaidShip;
-  /** Damage and healing are multiplied by this. */
-  might: number;
   color: string;
   human: boolean;
   mind: Mind;
@@ -202,7 +199,7 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     return false;
   }
 
-  protected constructor(readonly role: Role, readonly difficulty: Difficulty, readonly arena: number, playerName: string, gear?: GearBonus) {
+  protected constructor(readonly role: Role, readonly difficulty: Difficulty, readonly arena: number, playerName: string) {
     this.level = LEVELS[difficulty];
     this.cores = RULES.cores[difficulty];
     this.edge = arena;
@@ -215,7 +212,6 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
       this.crew.push(this.enlist(human ? 'player_ship' : `crew_${i}`, human ? playerName : name, human ? '#ffffff' : color, SHIPS[r], human));
     });
     this.player = this.crew[mine];
-    if (gear) this.equip(this.player, gear);
     this.crew.forEach((c, i) => this.place(c, polar(Math.PI + (i - 2) * 0.13, 98), 0));
   }
 
@@ -230,16 +226,10 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
 
   // ---------------------------------------------------------------- Ships
 
-  protected equip(c: Crew, gear: GearBonus) {
-    const { ship } = c;
-    c.might = 1 + gear.weapon;
-    ship.hull = ship.maxHull = Math.round(ship.maxHull * (1 + gear.hull));
-  }
-
   protected enlist(id: string, name: string, color: string, kit: RaidShip, human: boolean): Crew {
     const ship = buildCrewShip(id, name, kit, human);
     return {
-      ship, flight: flightOf(ship.shipClass), thrust: { x: 0, z: 0 }, kit, might: 1, color, human, mind: newMind(), move: { x: 0, z: 0 }, spin: 0, velocity: { x: 0, z: 0 }, yawRate: 0,
+      ship, flight: flightOf(ship.shipClass), thrust: { x: 0, z: 0 }, kit, color, human, mind: newMind(), move: { x: 0, z: 0 }, spin: 0, velocity: { x: 0, z: 0 }, yawRate: 0,
       dash: { x: 0, z: 0, left: 0 }, safe: 0, wait: [0, ...kit.abilities.map(() => 0)], charge: 0, friend: null, brace: null, overdrive: 0, blessed: 0,
       scorch: perSide(() => ({ stacks: 0, left: 0 })), unhurt: perSide(() => 9), gunIn: roll(0, 1), sighted: 0, beam: null, needed: 0, down: null,
       tally: { dealt: 0, healed: 0, taken: 0, lost: 0, perfect: 0, breaks: 0, avoidable: 0 },
@@ -846,7 +836,7 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
   protected heal(by: Crew, c: Crew, amount: number, where: Side | 'hull') {
     if (c.down !== null) return;
     const before = where === 'hull' ? c.ship.hull : c.ship.shields[where].current;
-    const after = Math.min(where === 'hull' ? c.ship.maxHull : c.ship.shields[where].max, before + amount * by.might * this.boost(by));
+    const after = Math.min(where === 'hull' ? c.ship.maxHull : c.ship.shields[where].max, before + amount * this.boost(by));
     if (where === 'hull') c.ship.hull = after;
     else c.ship.shields[where].current = after;
     by.tally.healed += after - before;
@@ -927,7 +917,7 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
   // ---------------------------------------------------------------- Small enemies
 
   protected hurtMinion(c: Crew, m: Minion, amount: number) {
-    const damage = amount * c.might * this.boost(c) * (c.blessed > 0 ? SKILL.rekindle.bonus : 1);
+    const damage = amount * this.boost(c) * (c.blessed > 0 ? SKILL.rekindle.bonus : 1);
     m.ship.hull -= damage;
     c.tally.dealt += Math.min(damage, m.ship.maxHull);
     if (c.human && amount > 100) this.float(m.ship.position, `${Math.round(damage)}`, 'crit');
@@ -1045,9 +1035,9 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     this.engine.shieldImpacts.push({ id: `raid_${++this.serial}`, shipId: this.boss.id, position: at, arc: side, intensity: 1, duration: big ? 0.5 : 0.1 });
   }
 
-  /** Damage to the boss after gear, luck and blessings. */
+  /** Damage to the boss after luck and blessings. */
   protected strength(c: Crew, amount: number): number {
-    return amount * c.might * this.boost(c) * roll(0.95, 1.05) * (c.blessed > 0 ? SKILL.rekindle.bonus : 1);
+    return amount * this.boost(c) * roll(0.95, 1.05) * (c.blessed > 0 ? SKILL.rekindle.bonus : 1);
   }
 
   /** Counts damage to the boss and shows it. */

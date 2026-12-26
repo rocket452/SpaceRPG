@@ -6,11 +6,11 @@ import { makeOf } from '../../game/zone/makes';
 import { ALL_WEAPONS, fits, fitted, hullOf, moved, type YardWeapon, yardWeapon } from '../../game/zone/shipyard';
 import { acquire, fitModule, type Fit, fitOf, missing, type Module, moduleOf, type ModuleSlot, owns, priceText, SLOTS, STANDARD } from '../../game/zone/modules';
 import { buy, offers, SHOP, shopOf, whyNot } from '../../game/zone/shop';
-import { GEAR, type GearSlot, type MobKind, MOBS, RARITY, zoneShipFor } from '../../game/zone/zoneData';
+import { type MobKind, MOBS, zoneShipFor } from '../../game/zone/zoneData';
 import { soundManager } from '../../audio/soundManager';
 import { Dock, Firepower, Ghost, LIST, useCarry, WeaponCard } from '../yard/WeaponDock';
 import { WeaponList } from '../yard/WeaponList';
-import { Effects, ModuleIcon, ModuleList, SLOT_NAMES, Slots } from './Modules';
+import { Effects, ModuleIcon, ModuleList, SLOT_ABOUT, SLOT_NAMES, Slots } from './Modules';
 
 const quiet = 'rounded-lg border border-slate-600 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800';
 
@@ -26,7 +26,7 @@ interface InventoryProps {
 
 /**
  * What the pilot owns, and what the outpost sells. Weapons are dragged from the lists onto the hardpoints, and the arcs
- * show where they shoot. Engines and shields go into their two slots. All can be tried on the ship before they are paid.
+ * show where they shoot. Engines, shields, coils and weaves go into their slots. All can be tried on the ship before they are paid.
  */
 export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose }) => {
   const { progress } = zone;
@@ -39,7 +39,7 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose
   const [deal, setDeal] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [slot, setSlot] = useState<ModuleSlot>('engine');
-  /** An engine or shield that the pilot does not have and looks at, and the one under the mouse. */
+  /** A part for a slot that the pilot does not have and looks at, and the one under the mouse. */
   const [want, setWant] = useState<Module | null>(null);
   const [touched, setTouched] = useState<Module | null>(null);
   const [changes, setChanges] = useState(0);
@@ -71,7 +71,7 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose
     setDeal(id);
     setSpot(mountId ?? (can(id, mount.id) ? mount.id : hull.mounts.find((m) => can(id, m.id))!.id));
   };
-  /** Puts an engine or shield into its slot, or only looks at it if it is not there yet to put in. */
+  /** Puts a part into its slot, or only looks at it if it is not there yet to put in. */
   const choose = (module: Module) => {
     setSlot(module.slot);
     setWant(owns(progress, module) ? null : module);
@@ -184,18 +184,6 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose
         <Slots fit={fit} open={page === 'parts' ? slot : undefined} carry={carry} can={can} onOpen={(to) => { turn('parts'); setSlot(to); }}
           onGrab={free ? (e, from) => grab(e, fit[from].id, from) : undefined} />
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 text-xs text-slate-300">
-          <section>
-            <h2 className="mb-1 text-sm font-bold text-white">Gear</h2>
-            {(Object.keys(GEAR) as GearSlot[]).map((slot) => {
-              const piece = progress.gear[slot];
-              return (
-                <div key={slot} className="flex justify-between gap-2 leading-relaxed">
-                  <span style={{ color: piece && RARITY[piece.rarity].color }}>{GEAR[slot].name}</span>
-                  <span className="whitespace-nowrap">{piece ? `+${Math.round(piece.bonus * 100)}% ${GEAR[slot].stat}` : 'none yet'}</span>
-                </div>
-              );
-            })}
-          </section>
           {materials.length > 0 && (
             <section>
               <h2 className="mb-1 text-sm font-bold text-white">Materials</h2>
@@ -218,7 +206,7 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose
         <div className="pointer-events-none absolute inset-x-3 top-4">
           <div className="text-xl font-bold text-white">{setup.title}<span className="ml-3 text-xs font-normal text-slate-300">{Math.round(zone.player.ship.maxHull)} hull, {Math.round(zone.shieldMost(zone.player.ship))} shield in all</span></div>
           <p className={`max-w-sm text-sm leading-snug ${free || page === 'shop' ? 'text-slate-300' : 'font-semibold text-amber-300'}`}>
-            {page === 'parts' ? (free ? 'Every engine and shield is good at one thing and pays for it with another.' : 'You are in a fight. Engines and shields can be changed when it is over.')
+            {page === 'parts' ? (free ? 'Every part is good at one thing and pays for it with another.' : 'You are in a fight. Parts can be changed when it is over.')
               : page === 'shop' ? 'Pick a weapon to try it on your ship before you buy it.' : free ? 'Drag a weapon onto a hardpoint. The coloured fields show where it can shoot.' : 'You are in a fight. Weapons can be changed when it is over.'}
           </p>
         </div>
@@ -228,20 +216,21 @@ export const Inventory: React.FC<InventoryProps> = ({ zone, page: first, onClose
       </main>
 
       <aside data-list className={`flex min-h-0 flex-col gap-1.5 p-4 pl-2 ${carry?.from && carry.over === LIST ? 'bg-cyan-300/10' : ''}`}>
-        <div className="mb-1 grid shrink-0 grid-cols-[1fr_0.8fr_1.5fr] gap-1 rounded-lg bg-black/30 p-1" role="tablist">
-          {([['hold', 'Weapons', 'I'], ['shop', 'Shop', 'B'], ['parts', 'Engine, shield', 'U']] as const).map(([to, name, key]) => (
+        <div className="mb-1 grid shrink-0 grid-cols-3 gap-1 rounded-lg bg-black/30 p-1" role="tablist">
+          {([['hold', 'Weapons', 'I'], ['shop', 'Shop', 'B'], ['parts', 'Parts', 'U']] as const).map(([to, name, key]) => (
             <button key={to} role="tab" aria-selected={page === to} onClick={() => turn(to)} className={`whitespace-nowrap rounded-md py-1.5 text-[13px] font-semibold ${page === to ? 'bg-[#12384a] text-white' : 'text-slate-300 hover:text-white'}`}>
               {name} <span className="text-xs font-normal text-slate-400">{key}</span>
             </button>
           ))}
         </div>
         {page === 'parts' ? (<>
-        <div className="flex items-center justify-between">
-          <div className="flex gap-1">
-            {SLOTS.map((to) => (
-              <button key={to} aria-pressed={slot === to} onClick={() => { setSlot(to); setWant(null); }} className={`rounded-md px-3 py-1 text-sm font-semibold ${slot === to ? 'bg-cyan-300 text-slate-950' : 'text-slate-300 hover:text-white'}`}>{SLOT_NAMES[to]}s</button>
-            ))}
-          </div>
+        <div className="grid grid-cols-4 gap-1">
+          {SLOTS.map((to) => (
+            <button key={to} aria-pressed={slot === to} onClick={() => { setSlot(to); setWant(null); }} className={`rounded-md py-1 text-sm font-semibold ${slot === to ? 'bg-cyan-300 text-slate-950' : 'text-slate-300 hover:text-white'}`}>{SLOT_NAMES[to]}s</button>
+          ))}
+        </div>
+        <div className="flex items-baseline justify-between text-xs text-slate-300">
+          {SLOT_ABOUT[slot]}
           <span className="text-sm font-semibold text-amber-200">{progress.credits.toLocaleString()} credits</span>
         </div>
         <div className="-mr-2 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-2">

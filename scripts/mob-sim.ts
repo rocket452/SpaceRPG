@@ -3,7 +3,7 @@
  *
  *   npx tsx scripts/mob-sim.ts [fights] [Meridian|Wisp|Solace|all] [level] [loaded]
  *   PART=weapons npx tsx ...     what the torpedo knocks out: engines, weapons, shields, or none for a gun in its place
- *   ENGINE=gyro SHIELD=prow npx tsx ...     what is in the engine and shield slots
+ *   ENGINE=gyro SHIELD=prow COIL=breach WEAVE=plated npx tsx ...     what is in the slots
  *
  * "careless" flies up, stops, points its nose and shoots. "dodger" also leaves marked ground. "flanker" flies round
  * behind the enemy while it cannot turn. Each fight starts whole. The last column is how many fights in a row,

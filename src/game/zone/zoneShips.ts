@@ -124,9 +124,9 @@ export function buildPilotShip(id: string, name: string, setup: ZoneShip, isPlay
 
 export const shieldAt = (level: number) => 1 + ZONE_TUNING.player.shield * (level - 1);
 
-/** Sets a ship's strength for its level, gear and kind of shield. `heal` also makes it whole. */
-export function strengthen(ship: ShipEntity, setup: ZoneShip, level: number, gear: ZoneProgress['gear'], heal: boolean, sides?: Module['sides']) {
-  const hull = Math.round(setup.hull * defenceAt(level) * (1 + (gear.hull?.bonus ?? 0)));
+/** Sets a ship's strength for its level, its shield and its weave. `heal` also makes it whole. */
+export function strengthen(ship: ShipEntity, setup: ZoneShip, level: number, heal: boolean, sides?: Module['sides'], tough = 1) {
+  const hull = Math.round(setup.hull * defenceAt(level) * tough);
   ship.hull = heal ? hull : Math.min(hull, (ship.hull / ship.maxHull) * hull);
   ship.maxHull = hull;
   SIDES.forEach((side) => {

@@ -12,9 +12,9 @@ import { ShipModelBuilder } from '../shipModelBuilder';
 import { SIDES } from '../shieldRecharge';
 import { SpaceCombatEngine } from '../spaceCombatEngine';
 import {
-  Area, AREAS, Camp, CAMPS, CAPTAINS, GEAR, GearSlot, MOBS, MobKind, RARITY, xpToNext, ZoneShip, zoneShipFor, ZONE_TUNING as T,
+  Area, AREAS, Camp, CAMPS, CAPTAINS, MOBS, MobKind, xpToNext, ZoneShip, zoneShipFor, ZONE_TUNING as T,
 } from './zoneData';
-import { contractDef, contractXp, GearPiece, refillContracts, ZoneProgress } from './zoneProgress';
+import { contractDef, contractXp, refillContracts, ZoneProgress } from './zoneProgress';
 import { burstBell, flyBell } from './bells';
 import { flyMender, unlink } from './menders';
 import { contact, Pack } from './packs';
@@ -25,17 +25,19 @@ import { AGAINST, DISABLES, shipOf, type YardWeapon } from './shipyard';
 import { offers, SHOP } from './shop';
 import { Trial, TRIAL, trialCamp } from './trial';
 import { ModuleEffects } from './moduleEffects';
-import { fitFrom, fitOf, missing, MODULES, owns, wanting } from './modules';
+import { fitFrom, fitOf, missing, type Module, MODULES, owns, rollModule, wanting } from './modules';
 import { buildMob, classOf, buildPilotShip, damageAt, defenceAt, MobState, setMobLevel, strengthen } from './zoneShips';
 
 type Spot = { x: number; z: number };
+/** Of everything that has to do with the slots. */
+const PART_COLOR = '#8fe9ff';
 
 /** A ship flown by the player or by the computer on the same side. */
 export interface Pilot {
   ship: ShipEntity;
   setup: ZoneShip;
   level: number;
-  /** Damage multiplier from level and gear. */
+  /** Damage multiplier from the level. */
   damage: number;
   speed: number;
   /** Means to fight its target. The guns of captains then fire by themselves, those of the player never do. */
@@ -60,7 +62,8 @@ export interface LootPod {
   color: string;
   credits: number;
   material?: MobKind;
-  gear?: GearPiece;
+  /** Something for the slots of the ship. */
+  part?: Module;
   weapon?: YardWeapon;
   pulled: boolean;
 }
@@ -282,7 +285,7 @@ export class HuntingZoneController {
   /** A hit from here does more than usual: it knocks out a part, finds burnt-out engines or the open back of a siege ship, or is what the weapon was made for. */
   private isOpen(ship: ShipEntity, weapon: Weapon): boolean {
     const { def, vent } = ship.mob!;
-    if (this.pays(makeOf(weapon.make), this.me.ship, ship)) return true;
+    if (this.pays(makeOf(weapon.make), this.me.ship, ship) || this.modules.ripe(weapon, ship)) return true;
     if (weapon.disables) return !!def.parts && this.shieldAt(ship) <= 0;
     if (!def.weak) return false;
     return def.siege ? SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, this.me.ship.position) === 'back' : vent > 0;
@@ -489,28 +492,30 @@ export class HuntingZoneController {
 
     // A mine reports itself with its owner's id, but it has no hull of its own
     const torpedo = DISABLES[weapon];
-    const against = make?.against ?? AGAINST[weapon];
+    const coil = pilot === this.me && weapon !== 'part' ? this.modules : null;
+    const { shield: onShield = 1, hull: onHull = 1 } = make?.against ?? AGAINST[weapon] ?? {};
+    const against = { shield: onShield * (coil?.fit.coil.against?.shield ?? 1), hull: onHull * (coil?.fit.coil.against?.hull ?? 1) };
     const plasma = weapon.includes('torpedo') && !torpedo && !!shooter.shipClass;
     const { sides, siege } = mob.def;
     const arc = SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, impact);
     // Big numbers are luck, except where they can be earned
     const weak = (siege ? arc === 'back' : mob.vent > 0) ? mob.def.weak : undefined;
-    const crit = !!weak || (!sides && weapon !== 'splash' && Math.random() < 0.08);
+    const direct = weapon !== 'splash' && weapon !== 'part';
+    const crit = !!weak || (!sides && direct && Math.random() < 0.08);
     let amount = raw * pilot.damage * roll(0.92, 1.08) * (weak ?? (crit ? 1.6 : 1)) * (plasma ? PLASMA : 1) * (isDown(ship, 'shields') ? PART_TUNING.bare : 1);
     if (make?.bonus) amount *= this.pays(make, shooter, ship) ? make.bonus.more : make.bonus.less;
+    if (coil) amount *= coil.power(ship, direct);
     if (plasma && sides) amount *= ship.shields[arc].current > 0 ? PLASMA_ON.shield : PLASMA_ON.hull;
     const shield = sides ? ship.shields[arc].current : this.shieldOf(ship);
-    if (against) amount *= shield > 0 ? against.shield : against.hull;
+    amount *= shield > 0 ? against.shield : against.hull;
     let dealt = Math.round(amount);
     pilot.lastHit = mob.hurtAt = this.time;
 
     if (shield > 0) {
       const left = Math.max(0, shield - amount);
       amount = Math.max(0, amount - shield);
-      if (against) { // what is left over hits the hull as this weapon does
-        amount *= against.hull / against.shield;
-        dealt = Math.round(shield - left + amount);
-      }
+      amount *= against.hull / against.shield; // what is left over hits the hull as this weapon does
+      dealt = Math.round(shield - left + amount);
       if (sides) {
         ship.shields[arc].current = left;
         if (!left) this.broken(engine, ship, arc);
@@ -567,9 +572,9 @@ export class HuntingZoneController {
   private siphoned = 0;
   private siphonShown = 0;
 
-  /** Damage from the engine or the shield of the player. It grows with the level of the ship, unless it is an `exact` amount. */
+  /** Damage from the slots of the player's ship, not from its guns. It grows with the level of the ship, unless it is an `exact` amount. */
   hurt(engine: SpaceCombatEngine, mob: ShipEntity, damage: number, exact = false) {
-    this.hurtMob(engine, this.me.ship, mob, exact ? damage / this.me.damage : damage, 'splash', undefined, 0.3);
+    this.hurtMob(engine, this.me.ship, mob, exact ? damage / this.me.damage : damage, 'part', undefined, 0.3);
   }
 
   /** A side of an enemy lost its shield. */
@@ -603,10 +608,13 @@ export class HuntingZoneController {
     if (part === 'weapons' && mob.def.siege && mob.cast) this.backfire(engine, ship, pilot);
   }
 
+  /** The ship is about to be lost. Whether something on board saves it. */
+  saves = (ship: ShipEntity): boolean => ship === this.me.ship && this.modules.rises();
+
   /** An announced attack got through the shield of a ship of the players and knocks out a part. */
   private crippled(p: Pilot, from: ShipEntity) {
     const part = from.mob!.def.cripples;
-    if (!part || p.ship.isDestroyed) return;
+    if (!part || p.ship.isDestroyed || (p === this.me && this.modules.fit.weave.braced)) return;
     p.hurt[part] = PART_TUNING.ours.time;
     p.ship.subsystems[part] = PART_TUNING.ours[part];
     if (p !== this.me) return;
@@ -617,6 +625,7 @@ export class HuntingZoneController {
   /** The big hits on ships of the players: runs, shots and bursts that were announced. */
   smash(engine: SpaceCombatEngine, from: ShipEntity, p: Pilot, damage: number) {
     const side = SpaceCombatEngine.calculateShieldArcHit(p.ship.position, p.ship.rotation.y, from.position);
+    if (p === this.me) damage *= this.modules.takes(true);
     engine.applyDamage(from, p.ship, damage, 'mob_blast');
     if (p === this.me) this.say(p.ship.position, `-${Math.round(damage)}`, 'hurt');
     if (p.ship.shields[side].current <= 0) this.crippled(p, from);
@@ -736,7 +745,9 @@ export class HuntingZoneController {
       if (pilot.ship.targetId === ship.id) this.nextTarget(pilot);
     });
     // Everybody who did a fair share of the work gets the full reward
-    if (mine >= 0.1) this.reward(ship);
+    if (mine < 0.1) return;
+    this.modules.killed();
+    this.reward(ship);
   }
 
   private reward(ship: ShipEntity) {
@@ -760,35 +771,22 @@ export class HuntingZoneController {
       const far = count > 1 ? 5 : 0;
       return {
         id: `loot_${++this.serial}`, x: ship.position.x + Math.cos(turn) * far, y: 0, z: ship.position.z + Math.sin(turn) * far, age: -0.25 * i,
-        color: RARITY[0].color, credits: Math.round((4 + 2.5 * mob.level) * roll(0.7, 1.4) * (mob.loaded ? T.loaded.credits : 1)), pulled: false,
+        color: '#ffd98a', credits: Math.round((4 + 2.5 * mob.level) * roll(0.7, 1.4) * (mob.loaded ? T.loaded.credits : 1)), pulled: false,
       };
     });
     const [pod] = pods;
     if (count > 1 || Math.random() < 0.65) pod.material = mob.kind;
-    // The first ones come early, so that the first minutes show what loot does
-    if (mob.loaded || Math.random() < T.gearChance * count || p.kills === 4 || p.kills === 12) {
-      pod.gear = this.rollGear(mob.level, mob.loaded ? 1 : 0);
-      pod.color = RARITY[pod.gear.rarity].color;
-    }
+    // The first one comes early, so that the first minutes show what loot does
+    if (mob.loaded || Math.random() < T.partChance * count || p.kills === 5) pod.part = rollModule(p, mob.kind);
+    if (pod.part) pod.color = PART_COLOR;
     // The first two come early, for old players as well
     if (Math.random() < T.weaponChance * count || mob.loaded || p.finds < (p.kills >= 8 ? 2 : p.kills >= 2 ? 1 : 0)) {
       p.finds++;
       const weapon = rollWeapon(p, mob.kind);
-      pods.push({ ...pod, id: `loot_${++this.serial}`, x: ship.position.x + 3, credits: 0, material: undefined, gear: undefined, weapon, color: weapon.color, pulled: false });
+      pods.push({ ...pod, id: `loot_${++this.serial}`, x: ship.position.x + 3, credits: 0, material: undefined, part: undefined, weapon, color: weapon.color, pulled: false });
     }
     this.loot.push(...pods);
     this.revision++;
-  }
-
-  private rollGear(level: number, least = 0): GearPiece {
-    const weights = RARITY.map((r, i) => (i < least ? 0 : r.weight));
-    let left = Math.random() * weights.reduce((sum, w) => sum + w, 0);
-    const rarity = weights.findIndex((w) => (left -= w) < 0);
-    const slots = Object.keys(GEAR) as GearSlot[];
-    const empty = slots.filter((s) => !this.progress.gear[s]);
-    const slot = pick(empty.length && Math.random() < 0.6 ? empty : slots);
-    const bonus = (2.5 + 1.1 * level) * RARITY[rarity].factor * roll(0.9, 1.1);
-    return { slot, rarity: Math.max(0, rarity), bonus: Math.round(bonus) / 100 };
   }
 
   private gainXp(amount: number, at: Spot) {
@@ -815,14 +813,15 @@ export class HuntingZoneController {
   }
   private leveled = false;
 
-  /** Applies level, gear, engine and shield to the player's ship. */
+  /** Applies the level and what is in the slots to the player's ship. */
   private equip(heal: boolean) {
-    const { gear, level } = this.progress;
+    const { level } = this.progress;
     const { ship, setup } = this.me;
-    const { engine, shield } = this.modules.fit;
-    const { maxSpeed, turnRate } = classOf(setup);
-    strengthen(ship, setup, level, gear, heal, shield.sides);
-    this.me.damage = damageAt(level) * (1 + (gear.weapon?.bonus ?? 0));
+    const { engine, shield, weave } = this.modules.fit;
+    const { maxSpeed, turnRate, mass = 1500 } = classOf(setup);
+    strengthen(ship, setup, level, heal, shield.sides, weave.hull);
+    this.me.damage = damageAt(level);
+    ShipFlightController.getFlightState(ship).mass = ship.shipClass.mass = mass * (weave.weight ?? 1);
     this.me.speed = ship.shipClass.maxSpeed = maxSpeed * (engine.top ?? 1);
     ship.shipClass.turnRate = turnRate * (engine.turn ?? 1);
     ship.drive = engine.drive;
@@ -868,7 +867,7 @@ export class HuntingZoneController {
       const { traded } = this.progress;
       if (traded) {
         delete this.progress.traded;
-        this.tell('system', `The outpost took your old engine and shield gear for ${traded} credits.`, '#ffd76a');
+        this.tell('system', `The outpost took your old gear for ${traded} credits. Coils and weaves are now a choice like engines and shields: each gives one thing and costs another.`, '#ffd76a');
         this.teachSlots(`You have ${traded} more credits for it.`);
       }
     }
@@ -953,13 +952,13 @@ export class HuntingZoneController {
     this.mobs.forEach(({ mob, name, isDestroyed, position }) => {
       if (!mob!.loaded || mob!.seen || isDestroyed || gap(position, ship.position) > 90) return;
       mob!.seen = true;
-      this.tell('system', `A ${name} is close by. It fires twice in a row, and it carries gear.`, '#ffd76a');
+      this.tell('system', `A ${name} is close by. It fires twice in a row, and it carries a weapon and a part for your ship.`, '#ffd76a');
     });
   }
 
   private teachSlots(more = '') {
     this.progress.taughtSlots = true;
-    this.tips.push({ title: 'Your ship has an engine slot and a shield slot', text: `Press U to choose. ${more}`.trim(), time: 9 });
+    this.tips.push({ title: 'Your ship has slots for an engine, a shield, a coil and a weave', text: `Press U to choose. ${more}`.trim(), time: 9 });
     this.revision++;
   }
 
@@ -1026,7 +1025,7 @@ export class HuntingZoneController {
     ship.abilities.forEach((a) => (a.currentCooldown = 0));
     if (ship.plasmaCharge) Object.assign(ship.plasmaCharge, { isCharging: false, chargeTime: 0 });
     if (pilot === this.me) this.equip(true);
-    else strengthen(ship, pilot.setup, pilot.level, {}, true);
+    else strengthen(ship, pilot.setup, pilot.level, true);
     this.place(ship, roll(-14, 14), roll(8, 20), roll(-0.5, 0.5));
     if (pilot.captain) Object.assign(pilot.captain, { camp: null, rest: 6, retreat: false });
   }
@@ -1106,7 +1105,8 @@ export class HuntingZoneController {
         const near = this.pilots.find((p) => {
           if (p.safe || p.ship.isDestroyed) return false;
           const over = mob.level - p.level;
-          return gap(p.ship.position, ship.position) < def.aggro * clamp(1 + over * 0.12, 0.35, 1.3);
+          const notice = p === this.me ? this.modules.fit.weave.hidden?.notice ?? 1 : 1;
+          return gap(p.ship.position, ship.position) < def.aggro * clamp(1 + over * 0.12, 0.35, 1.3) * notice;
         });
         if (near) this.provoke(ship, near, 1);
       }
@@ -1283,6 +1283,7 @@ export class HuntingZoneController {
 
   shoot(engine: SpaceCombatEngine, from: ShipEntity, to: ShipEntity, damage: number, color: string, pulses: number) {
     if (isDown(from, 'weapons')) return;
+    if (to === this.me.ship) damage *= this.modules.takes(false);
     for (let i = 0; i < pulses; i++) {
       engine.projectiles.push({
         id: `mob_shot_${++this.serial}`, ownerId: from.id, targetId: to.id, weaponType: 'mob_pulse' as never,
@@ -1368,16 +1369,17 @@ export class HuntingZoneController {
     if (pod.material) {
       const have = (p.materials[pod.material] = (p.materials[pod.material] ?? 0) + 1);
       const next = wanting(p, pod.material);
-      parts.push(MOBS[pod.material].drop + (next ? ` (${have} of ${next.built!.count})` : ''));
-      if (next && have === next.built!.count) {
-        this.tell('system', `You have enough ${MOBS[pod.material].drop} for a ${next.name}. The outpost can build it.`, '#8fe9ff');
-        this.show(next.name, 'The outpost can build it for you now (U)', '#8fe9ff', 4);
+      parts.push(MOBS[pod.material].drop + (next.length ? ` (${have} of ${next[0].built!.count})` : ''));
+      if (have === next[0]?.built!.count) {
+        const names = next.map((m) => m.name).join(' or ');
+        this.tell('system', `You have enough ${MOBS[pod.material].drop} for a ${names}. The outpost can build it.`, PART_COLOR);
+        this.show(names, 'The outpost can build it for you now (U)', PART_COLOR, 4);
       }
       this.count('collect', { kind: pod.material });
     }
-    if (pod.material || pod.gear) this.tell('loot', parts.join(', ')); // the other pods of a big ship need no line of their own
+    if (pod.material || pod.part) this.tell('loot', parts.join(', ')); // the other pods of a big ship need no line of their own
     this.say({ ...this.me.ship.position, y: 4 }, pod.material ? MOBS[pod.material].drop : `+${pod.credits} credits`, 'loot');
-    if (pod.gear) this.tryOn(pod.gear);
+    if (pod.part) this.unpack(pod.part);
     this.revision++;
   }
 
@@ -1397,21 +1399,18 @@ export class HuntingZoneController {
     p.taughtHold = true;
   }
 
-  private tryOn(piece: GearPiece) {
+  /** The player found something for a slot. Whether it goes in there is up to the player. */
+  private unpack(part: Module) {
     const p = this.progress;
-    const { name, stat } = GEAR[piece.slot];
-    const { name: rarity, color } = RARITY[piece.rarity];
-    const label = `${rarity} ${name} (+${Math.round(piece.bonus * 100)}% ${stat})`;
-    if ((p.gear[piece.slot]?.bonus ?? 0) >= piece.bonus) {
-      const price = Math.round(piece.bonus * 300);
-      p.credits += price;
-      this.tell('loot', `${label} sold for ${price} credits, yours is better.`, color);
-      return;
+    const { name } = part;
+    if (owns(p, part)) {
+      p.credits += SPARE;
+      return this.tell('loot', `You have a ${name} already. Sold for ${SPARE} credits.`, PART_COLOR);
     }
-    p.gear[piece.slot] = piece;
-    this.equip(false);
-    this.show(`${rarity} ${name}`, `Fitted: +${Math.round(piece.bonus * 100)}% ${stat}`, color, 3.5);
-    this.tell('loot', `${label} fitted.`, color);
+    p.modules.push(part.id);
+    this.tell('loot', `${name} found.`, PART_COLOR);
+    this.show(name, `${part.gives}. Put it in with U`, PART_COLOR, 4);
+    if (!p.taughtSlots) this.teachSlots();
   }
 
   // ---------------------------------------------------------------- Captains
@@ -1620,7 +1619,7 @@ export class HuntingZoneController {
     };
     this.pilots.push(pilot);
     this.byId.set(ship.id, pilot);
-    if (!ship.isPlayer) strengthen(ship, setup, level, {}, true);
+    if (!ship.isPlayer) strengthen(ship, setup, level, true);
     return pilot;
   }
 

@@ -78,7 +78,7 @@ Two raids share their ships and rules: Bulwark (tank), Vesper (healer) and Javel
 - `src/game/raid/` is the shared part. `RaidBattle.ts` holds the rules of ships, shields and abilities, `crewData.ts` their numbers, `crewFlight.ts` the flying of the computer's crew, and `view/` the drawing that every arena needs.
 - Each raid has its own folder with numbers and texts (`...Data.ts`), rules (`...Raid.ts`), crew behaviour (`...Mind.ts`), the one line that tells the player what to do now (`advice.ts`) and `view/`.
 - `src/components/raid/` has the screens. A raid describes itself to them with a `RaidKit` (`raidKit.ts`), and `raids.ts` lists all raids. `usePilot.ts` reads keyboard and gamepad, `RaidStage.ts` the mouse.
-- Gear from Haven Reach gives half its bonus in raids, and a victory gives a part for Haven Reach (`raidRewards.ts`).
+- Nothing from Haven Reach makes a ship stronger in a raid, so the numbers here are the whole balance. A victory gives one of three things for Haven Reach: a part, a weapon or credits (`raidRewards.ts`).
 
 Show one instruction at a time and keep the arena calm. The ship's nose moves only when the player turns it, except with the option "nose follows the mouse", which is off by default.
 
@@ -106,11 +106,11 @@ After changing shared code, run the simulations of both raids. On normal, good p
 
 The combat test (`?test`, `components/zone/CombatTest.tsx`) is an empty arena with the same rules: three lists choose the ship, the enemy and the number, `R` or Reset starts again. It is a `HuntingZoneController` with a `Trial` (`trial.ts`): one camp, no captains, outpost, loot or XP, and it never touches the saved progress. Its ships carry what the player mounted in Haven Reach, at level 1. Add new enemies to `LINEUPS` there. Keyboard and gamepad are shared with Haven Reach in `useZoneControls.ts`.
 
-- `zoneData.ts` holds every number: ships, mobs, camps, contracts, gear and `ZONE_TUNING`.
+- `zoneData.ts` holds every number: ships, mobs, camps, contracts and `ZONE_TUNING`.
 - `HuntingZoneController.ts` holds the rules: mobs, captains, experience, loot and contracts. `view/` draws the map.
 - Progress is kept in the browser's local storage (`zoneProgress.ts`).
 - Common enemies follow one rule: one habit you can see, one answer to it that is about where to fly, and a clear payoff. Ignoring the habit costs time and shields, hardly ever the ship. Aim for about 30 seconds when flown well and 45 when not.
-- The Slag Hauler is the first one built like that (`siege` and `sides` in `MOBS`, `siege()` in the controller): four shield sides with a bare back, and a rhythm of lining up, charging and cooling down in which it can only turn during the first. Hull hits from behind do 50% more, and enough of them while it charges make the shot blow up inside. It always fights alone. One in eight is a loaded one that fires twice and carries gear and a weapon that is not common.
+- The Slag Hauler is the first one built like that (`siege` and `sides` in `MOBS`, `siege()` in the controller): four shield sides with a bare back, and a rhythm of lining up, charging and cooling down in which it can only turn during the first. Hull hits from behind do 50% more, and enough of them while it charges make the shot blow up inside. It always fights alone. One in eight is a loaded one that fires twice and carries a weapon and a part for sure.
 - Skiffs fight as a pack (`packs.ts`, one `Pack` for each camp, numbers in `PACK_TUNING`): they circle, and take turns at an attack run down a marked lane. A run strikes when the skiff touches the shield that the player sees (`contact`), and the skiff crashes there; otherwise it goes straight past. Ship collisions leave it alone during a run. After a run they are burnt out, without engines and shields, and for much longer if they missed; that is when to shoot, and `Tab` picks them first. A Pack Leader sends two at once from opposite sides, the first at the weakest shield. When it dies the others are burnt out too. The warning over the guns and the orange marks on the shield ring come from `incoming()`.
 - Ember Bells (`bells.ts`, numbers in `MobDef.swell`): one at a time swells, follows its prey and bursts in a ring. The others trail behind the ship, so a ship that keeps flying leaves them in the ring: the burst burns them and leaves them and the Bell itself limp. A Bell that hits a ship is limp only for a moment. The ring turns green when it would hit other mobs and not you.
 - Mender Drones (`menders.ts`, numbers in `MobDef.mend`) repair one friend at a time through a line on the ground. A ship that flies through the line takes the repair for its weakest shield side and shorts the drone out. The drone goes to a place where the line passes near its prey, and does nothing once it is alone.
@@ -144,29 +144,32 @@ The player's ship is a hull with hardpoints from the shipyard. Every weapon come
 - The dock, the cards, the list and the dragging are shared with the shipyard (`components/yard/WeaponDock.tsx`, `WeaponList.tsx`). A click on a card does the same as a drag, and a finger still scrolls the list.
 - The outpost sells weapons (`zone/shop.ts`, `B`, a second page of the inventory): two light guns, two heavy ones and two torpedoes, all for the same price and none that the pilot has, new ones every 25 kills. The player can keep one offer for later. Anybody can look, but only a ship inside the ring can buy (`canBuy`). Two or three purchases in ten minutes is the aim.
 - Old saves had weapons with a rarity, a bonus and traits. `tidyArsenal` turns each trait into the make that comes closest, and the rest into credits.
-- The first page of gear only has damage and hull left. Engines and shields have slots of their own, see below.
 - The shipyard and the combat test have every make. Builds from the shipyard do not come to Haven Reach, otherwise nobody would need finds.
 - Computer pilots and the raids still use the fixed weapons of `ZONE_SHIPS`.
 
-### Engine slot and shield slot
+### Parts: engine, shield, coil and weave
 
-`zone/modules.ts` lists everything that fits into the two slots, `zone/moduleEffects.ts` does what cannot be put into a number. They are a choice, not progress: every one gives something and costs something, none has a level or a rarity, and the standard ones stay good for ever. Keep it that way. A new one needs a cost that is felt by whoever uses what it gives.
+Every ship has four slots. The engine is how it flies, the shield how its four sides hold, the coil when its guns hit hardest and the weave what its hull is made of. `zone/modules.ts` lists everything that fits into them, `zone/moduleEffects.ts` does what cannot be put into a number. They are a choice, not progress: every one gives something and costs something, none has a level or a rarity, and the standard ones stay good for ever. Keep it that way. A new one needs a cost that is felt by whoever uses what it gives. Only the level of the pilot makes a ship simply stronger.
 
-- Half of them are sold for one price. The others are built from what one kind of enemy leaves (`built`), one for each kind, and do what that enemy does: a Skiff rushes, a Bell burns, a Hauler blows up when it is cracked.
+- Every slot has three for sale, all for one price, and three to build. Each kind of enemy leaves the material for two (`built`, the same amount for both), and they do what that enemy does: a Bell burns and bursts, a Hauler is dangerous once it is cracked, a Drift Ray is hardly noticed.
+- Enemies also leave whole parts behind (`ZONE_TUNING.partChance`, `rollModule`): one that the pilot does not have, sold ones or built from what this enemy leaves. The first comes with the fifth kill, loaded enemies always have one.
 - They belong to the pilot (`progress.modules`), and every hull remembers its own (`progress.fits`). Buying needs the outpost (`canBuy`), changing needs the end of the fight (`canRefit`). The page is `U`, `components/zone/Modules.tsx`.
 - `ship.drive` (`flight.ts`) carries what an engine changes in the flight code: how fast it goes backwards, its boost, or a jump instead of the boost. Every other map leaves it out, so ships fly there as before. Computer pilots and raids do not use the slots.
 - The four sides can have different strengths, so never take `shields.front.max` for all of them. `zone.shieldMost(ship)` is the sum.
-- Damage that comes from a slot goes through `zone.hurt`, and only to enemies that are in the fight already.
-- Old saves had engines and shields as gear with a bonus. `tidyModules` turns them into credits.
-- The combat test has both slots as lists, with everything in them.
+- A coil only counts for guns, torpedoes and skills: `power()` in `hurtMob`, `loaded()` when a gun fires. Damage that comes from a part itself goes through `zone.hurt`, without the coil and only to enemies that are in the fight already.
+- When a coil or a weave has its moment, the gun buttons turn amber (`ripe`), and the line over them shows what the coil does to the damage right now (`coilNow`). A coil with a moment needs both.
+- `Module.weight` changes the mass in the flight state, so it changes how fast a ship speeds up, stops and swings round, never its top speed.
+- The Phoenix weave hooks into `destroyShip` (`zone.saves`). Everything that can destroy the player's ship has to go through there.
+- Old saves had gear with a rarity and a bonus in these four places. `tidyModules` turns every piece into credits.
+- The combat test has the four slots as lists, with everything in them.
 
 Compare them after every change of a number. No line should be the best in every column:
 
-    npx tsx scripts/slot-sim.ts shield 16 Wisp           # engine or shield, fights, ship, level
+    npx tsx scripts/slot-sim.ts shield 16 Wisp           # engine, shield, coil or weave, then fights, ship, level
     HARD=1 ONLY=engine,comet npx tsx scripts/slot-sim.ts engine 24   # harder fights, only these
     npx tsx scripts/slot-sim.ts guns 16 Meridian         # every make of gun on all hardpoints, or tubes for torpedoes
 
-The pilots there pick the side towards the enemy and boost out of marked ground, but they always fly at the same share of their top speed. So a fast engine looks worse than it is, because they do not slow down for a turn. They also do not fly in the way that a make asks for, so read "stands" for a steady gun and "moves" for a running one.
+The pilots there pick the side towards the enemy and boost out of marked ground, but they always fly at the same share of their top speed. So a fast engine looks worse than it is, because they do not slow down for a turn. They also do not fly in the way that a make asks for, so read "stands" for a steady gun and "moves" for a running one. A Light weave looks worse than it is for the same reason, and these fights begin with everybody awake, so a Silk weave only shows its price: compare that one with `WEAVE=silk npx tsx scripts/zone-sim.ts`.
 
 ## Shipyard
 
