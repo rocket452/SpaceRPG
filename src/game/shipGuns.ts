@@ -1,4 +1,5 @@
 import type { ShipEntity, Weapon } from '../types';
+import { ShipModelBuilder } from './shipModelBuilder';
 import { SpaceCombatEngine } from './spaceCombatEngine';
 
 const SHORT: Record<string, string> = {
@@ -39,10 +40,11 @@ export const bears = (ship: ShipEntity, target: { position: ShipEntity['position
 /** What the pilot has to do so that a gun reaches the target. */
 export function whyNoGun(ship: ShipEntity, target: ShipEntity, guns = ship.weapons.filter(isGun)): string | null {
   if (!guns.length) return 'No weapon mounted';
-  const far = Math.hypot(target.position.x - ship.position.x, target.position.z - ship.position.z);
+  const edge = target.craft?.station ? ShipModelBuilder.getShieldRadius(target.shipClass.modelType) : 0;
+  const far = Math.hypot(target.position.x - ship.position.x, target.position.z - ship.position.z) - edge;
   const near = guns.filter((w) => far <= w.range - 1);
   if (!near.length) return 'Too far away, fly closer';
-  const bears = (turn: number) => near.some((w) => SpaceCombatEngine.isInFiringArc(ship.position, ship.rotation.y + turn, target.position, w.firingArc, w));
+  const bears = (turn: number) => near.some((w) => SpaceCombatEngine.aimAt({ ...ship, rotation: { ...ship.rotation, y: ship.rotation.y + turn } }, w, target));
   for (let turn = 0; turn < Math.PI; turn += 0.1) {
     if (bears(turn)) return turn ? 'Turn left to aim' : null;
     if (bears(-turn)) return 'Turn right to aim';

@@ -2,7 +2,7 @@
 import { soundManager } from '../../audio/soundManager';
 import type { ShipEntity } from '../../types';
 import { SpaceCombatEngine } from '../spaceCombatEngine';
-import { gap } from './craft';
+import { gapTo } from './craft';
 import { dockNear, type TrickButton, Tricks, type WarShip } from './tricks';
 import { otherSide } from './warData';
 
@@ -55,7 +55,7 @@ export class Magpie extends Tricks {
   get full(): boolean {
     return this.load >= this.hold - 0.01;
   }
-  private far = (s: ShipEntity) => gap(s.position, this.at) - (s.craft!.station ? s.craft!.def.room : 0);
+  private far = (s: ShipEntity) => gapTo(s, this.at);
   private has = ({ isDestroyed, craft }: ShipEntity) => !isDestroyed && !!craft && ((craft.kind === 'miner' && craft.load >= 1) || (craft.kind === 'refinery' && craft.built >= 1));
 
   /** Whom E would take crystal from: the target, otherwise a loaded miner, otherwise a refinery. */

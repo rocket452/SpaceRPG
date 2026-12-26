@@ -49,7 +49,7 @@ export class ModuleEffects {
 
   update(dt: number, engine: SpaceCombatEngine) {
     const { ship } = this.zone.player;
-    rechargeOf(ship).stream = RECHARGE.stream * this.rechargeShare(ship);
+    Object.assign(rechargeOf(ship), { stream: RECHARGE.stream * this.rechargeShare(ship), picks: !!this.fit.shield.mirror });
     this.returned.splice(0).forEach(({ mob, damage }) => !mob.isDestroyed && this.zone.hurt(engine, mob, damage, true));
     ship.weapons.filter(isGun).forEach(({ id, currentCooldown }) => this.rested.set(id, currentCooldown > 0 ? 0 : (this.rested.get(id) ?? 0) + dt));
     this.mend(dt, engine, ship);

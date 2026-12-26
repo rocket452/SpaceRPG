@@ -6,7 +6,7 @@
  */
 import { EARLY, FIRE_HINT } from '../gunnery';
 import { BALANCED, Flight, flightOf, turnShare } from '../flight';
-import { chooseSide, RECHARGE, rechargeOf } from '../shieldRecharge';
+import { chooseSide, shiftShields } from '../shieldRecharge';
 import { soundManager } from '../../audio/soundManager';
 import type { BeamEffect, Projectile, ShipEntity } from '../../types';
 import { SpaceCombatEngine } from '../spaceCombatEngine';
@@ -325,12 +325,12 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     else this.waiting = null;
   }
 
-  /** Arrow keys: the side of the player's ship that recharges first. */
+  /** Arrow keys: this side of the player's ship takes strength from the others for a while. */
   rechargeSide(side: Side) {
     const { player } = this;
     if (player.down !== null || this.stage === 'won' || this.stage === 'lost') return;
-    chooseSide(player.ship, side);
-    soundManager.playPowerPreset();
+    if (chooseSide(player.ship, side)) soundManager.playPowerPreset();
+    else soundManager.playAlertBeep();
   }
 
   /**
@@ -743,6 +743,7 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
       c.unhurt[side] += dt;
     });
     this.runTether(c, dt);
+    if (c.down === null) shiftShields(ship, dt);
     if (c.down === null) this.rechargeShields(c, dt * (rested || !this.fighting ? 3 : 1));
     if (c.down !== null || this.stage === 'won') return;
 
@@ -843,16 +844,12 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     if (by.human && amount > 100 && after - before > 40) this.float(c.ship.position, `+${Math.round(after - before)}`, 'heal');
   }
 
-  /** Every side that is left alone recovers. A chosen side gets what all of them would have had. */
+  /** Every side that is left alone recovers, slowly. */
   private rechargeShields({ ship, unhurt }: Crew, dt: number) {
-    const { to } = rechargeOf(ship);
-    const quiet = SIDES.filter((side) => unhurt[side] > RULES.rest.after || !this.fighting);
-    const fill = (side: Side, streams: number) => {
+    SIDES.filter((side) => unhurt[side] > RULES.rest.after || !this.fighting).forEach((side) => {
       const arc = ship.shields[side];
-      arc.current = Math.min(arc.max, arc.current + arc.max * RULES.rest.share * streams * dt);
-    };
-    if (to && ship.shields[to].current < ship.shields[to].max) fill(to, quiet.length * (quiet.includes(to) ? 1 : RECHARGE.underFire));
-    else quiet.forEach((side) => fill(side, 1));
+      arc.current = Math.min(arc.max, arc.current + arc.max * RULES.rest.share * dt);
+    });
   }
 
   // ---------------------------------------------------------------- Damage to the crew

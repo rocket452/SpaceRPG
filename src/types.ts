@@ -414,6 +414,9 @@ export type EffectEvent =
   | { kind: 'explosion'; position: EffectPosition; size: number; shipId?: string; rock?: boolean }
   | { kind: 'mine'; position: EffectPosition; radius: number }
   | { kind: 'burst'; shipId: string }
+  /** A jump drive winds up, `share` of it is done. */
+  | { kind: 'jumpCharge'; shipId: string; share: number }
+  | { kind: 'jumpBroken'; shipId: string }
   | { kind: 'healWave'; position: EffectPosition; radius: number }
   | { kind: 'bloom'; position: EffectPosition; color: string; size: number }
   | { kind: 'strike'; shape: 'lane' | 'circle'; position: EffectPosition; angle: number; length: number; width: number; color: string }

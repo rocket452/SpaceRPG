@@ -3,7 +3,7 @@ import type { ShipEntity } from '../../types';
 import { DirectionalShieldSystem } from '../DirectionalShieldSystem';
 import { SIDES } from '../shieldRecharge';
 import { isHeal } from '../shipGuns';
-import { gap, health } from './craft';
+import { gap, gapTo, health } from './craft';
 import type { Hero } from './heroes';
 import type { WarController } from './WarController';
 
@@ -45,7 +45,7 @@ export function patientFor(war: WarController, hero: Hero): ShipEntity | null {
   const { ship } = hero;
   const reach = mendReach(hero);
   const picked = war.find(ship.targetId);
-  if (picked && picked !== ship && picked.team === ship.team && (picked.craft?.built ?? 1) >= 1 && gap(picked.position, ship.position) <= reach) return picked;
+  if (picked && picked !== ship && picked.team === ship.team && (picked.craft?.built ?? 1) >= 1 && gapTo(picked, ship.position) <= reach) return picked;
   if (health(ship) < 0.5) return ship;
   const near = friendsNear(war, hero, reach);
   // Big ships that lost a lot come first, but nobody waits until it is lost

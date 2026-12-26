@@ -30,13 +30,12 @@ export const MATES: Record<string, string> = {
 export const WAR = {
   edge: 640,                 // ships are turned back here
   dock: 98,                  // around the command station: heroes are repaired and can buy, ships repair more slowly
-  calmAfter: 4,              // seconds without a hit before repairs start and the jump drive works
+  calmAfter: 4,              // seconds without a hit before shields recover faster and the jump drive works
   wary: 82,                  // a jump ends this far from an armed enemy
+  // Nothing repairs its own hull. Ships fly home for that, and stations need a Mason
   dockRepair: 0.2,           // share of hull and shields per second for a hero at home
-  fleetRepair: 0.03,         // and for the other ships
-  calmRepair: 0.012,         // out of combat, everywhere
-  stationRepair: 0.0008,     // so slowly that every attack counts
-  calmShield: 0.06,
+  fleetRepair: 0.03,         // and for the hulls of the other ships
+  calmShield: 0.015,         // shields out of combat, everywhere
   sight: 145,                // a side sees enemies this far from its own ships and stations
   hidden: 34,                // a hero in an asteroid belt is only seen from this close
   xpReach: 135,              // everybody of the other side this close to a loss learns from it
@@ -149,7 +148,7 @@ export const CRAFT: Record<CraftKind, CraftDef> = {
 
   command: {
     name: 'Command station', plural: 'Command stations', model: 'war_command', size: 'station', cost: 0, time: 0, hull: 6000, sides: even(700), speed: 0, turn: 0, mass: 999999,
-    guns: [{ kind: 'beam', damage: 62, every: 1.3, reach: 78, points: 'round' }, { kind: 'bolt', damage: 90, every: 2.8, reach: 66, shots: 4, points: 'round' }],
+    guns: [{ kind: 'beam', damage: 62, every: 1.3, reach: 98, points: 'round' }, { kind: 'bolt', damage: 90, every: 2.8, reach: 92, shots: 4, points: 'round' }],
     power: 420, xp: 0, room: 27, tip: 'The heart of the fleet. The war is over when it falls.',
   },
   refinery: {
@@ -181,10 +180,10 @@ export const YARDS: Partial<Record<CraftKind, ShipKind[]>> = {
 };
 
 export const isWarModel = (model?: string): model is WarModel => !!model?.startsWith('war_');
-/** Shield radius and hull radius of the models. */
+/** Shield radius and hull radius of the models. Stations are hit at their edge, see `aimAt` in the engine. */
 export const WAR_SIZES: Record<WarModel, [number, number]> = {
   war_miner: [3.4, 2.4], war_builder: [3.6, 2.4], war_tender: [5, 3.4], war_frigate: [3.8, 2.6], war_cruiser: [6, 4.2], war_bombard: [5.8, 4], war_battleship: [11, 8], war_drone: [2.8, 1.9],
-  war_command: [32, 24], war_refinery: [15, 11], war_shipyard: [19, 14], war_drydock: [24, 18], war_lab: [14, 10], war_turret: [7, 4.6],
+  war_command: [32, 23], war_refinery: [15, 12], war_shipyard: [20, 16], war_drydock: [25, 21], war_lab: [14, 10], war_turret: [7, 5],
 };
 
 // ---------------------------------------------------------------- The map

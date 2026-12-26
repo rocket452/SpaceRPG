@@ -4,6 +4,7 @@ import { ShipModelBuilder } from '../../shipModelBuilder';
 import type { ShipEntity } from '../../../types';
 import { ChaseCamera } from '../../chaseCamera';
 import type { MapView } from '../../mapView';
+import { JumpGates } from '../../../fx/JumpGates';
 import { createSector, lightZone } from '../../../fx/zones';
 import { HuntingZoneController, threatColor } from '../HuntingZoneController';
 import { MobMarks, poseMob } from './mobMarks';
@@ -36,6 +37,7 @@ export class ZoneView implements MapView {
   private readonly scenery: ZoneScenery;
   private readonly labels = new ZoneLabels();
   private readonly marks: MobMarks;
+  private readonly gates: JumpGates;
   private readonly pods: THREE.InstancedMesh;
   private readonly fires = fireMesh();
   private readonly ring: THREE.Mesh;
@@ -58,7 +60,8 @@ export class ZoneView implements MapView {
     this.ring = createSector(4, 4.7, 0, Math.PI * 2, 0xffffff);
     this.ring.rotation.x = -Math.PI / 2;
     this.marks = new MobMarks(zone);
-    this.group.add(this.sky.group, this.scenery.group, this.pods, this.fires, this.ring, this.lamp, this.marks.group);
+    this.gates = new JumpGates(zone.trial ? [] : zone.pilots.map(({ ship, jump }) => ({ ship, jump, color: '#7fe6ff' })));
+    this.group.add(this.sky.group, this.scenery.group, this.pods, this.fires, this.ring, this.lamp, this.marks.group, this.gates.group);
     scene.add(this.group);
     this.before = { fog: scene.fog };
     scene.fog = zoneFog();
@@ -96,6 +99,7 @@ export class ZoneView implements MapView {
     const me = zone.player.ship;
     this.sky.update(dt, camera.position, me.position);
     this.scenery.update(zone.time, zone.player.safe);
+    this.gates.update(dt);
     this.drawPods();
     this.drawFires();
 

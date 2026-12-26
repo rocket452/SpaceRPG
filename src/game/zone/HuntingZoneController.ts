@@ -146,6 +146,8 @@ export class HuntingZoneController implements OpenMap, MobWorld {
   hint: { title: string; text: string; until: number } | null = null;
   /** Tips that wait until this one was read. */
   private tips: { title: string; text: string; time: number }[] = [];
+  /** When the player may be told again that hulls do not repair themselves. */
+  private nextReminder = 0;
   chain = { count: 0, left: 0, total: 1 };
   area: Area | null = null;
   time = 0;
@@ -958,14 +960,17 @@ export class HuntingZoneController implements OpenMap, MobWorld {
       if (pilot === this.me && !this.banner && !this.trial) this.show('Edge of the Reach', 'Only dust from here on', '#9fb4c8', 2.5);
     }
 
-    // Out of a fight ships repair themselves and can jump
+    // Out of a fight shields recover and ships can jump. The hull is only repaired at the outpost
     const hunted = this.mobs.some((m) => m.mob!.prey === ship.id && m.mob!.mode === 'fight');
     pilot.calm = pilot.safe || (!hunted && this.time - pilot.lastHit > T.calmAfter);
     ship.shipClass.maxSpeed = pilot.speed;
     if (pilot.calm) {
-      const share = (pilot.safe ? T.safeRepair : T.calmRepair) * dt;
-      ship.hull = Math.min(ship.maxHull, ship.hull + ship.maxHull * share);
-      Object.values(ship.shields).forEach((arc) => (arc.current = Math.min(arc.max, arc.current + arc.max * share * 1.6)));
+      if (pilot.safe) ship.hull = Math.min(ship.maxHull, ship.hull + ship.maxHull * T.safeRepair * dt);
+      Object.values(ship.shields).forEach((arc) => (arc.current = Math.min(arc.max, arc.current + arc.max * (pilot.safe ? T.safeRepair * 1.6 : T.calmShield) * dt)));
+      if (pilot === this.me && !pilot.safe && !this.trial && ship.hull < ship.maxHull * 0.6 && this.time > this.nextReminder) {
+        this.nextReminder = this.time + 150;
+        this.tips.push({ title: 'Your hull is damaged', text: 'It does not repair itself. Press K to fly to the outpost.', time: 9 });
+      }
     }
 
     const charge = ship.plasmaCharge;
@@ -1227,7 +1232,7 @@ export class HuntingZoneController implements OpenMap, MobWorld {
       if (patient) this.mend(engine, pilot, patient.ship);
     }
 
-    if (share < 0.32) mind.retreat = true;
+    if (share < (foes.length ? 0.32 : 0.5)) mind.retreat = true;
     if (share > 0.9) mind.retreat = false;
     if (mind.retreat) {
       const out = Math.hypot(ship.position.x, ship.position.z) || 1;

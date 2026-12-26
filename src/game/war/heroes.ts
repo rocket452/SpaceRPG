@@ -3,7 +3,7 @@ import { AIR, type Hangar } from './osprey';
 import type { ShipClass, ShipEntity } from '../../types';
 import { type Jump, noJump } from '../jumpDrive';
 import { isGun } from '../shipGuns';
-import { SIDES } from '../shieldRecharge';
+import { RECHARGE, rechargeOf, SIDES } from '../shieldRecharge';
 import type { Part } from '../zone/parts';
 import { buildPilotShip } from '../zone/zoneShips';
 import { type Effects, effectsOf, NOTHING, type Owned } from './items';
@@ -195,8 +195,7 @@ export function tune(hero: Hero, whole = false) {
     arc.current = whole ? most : (arc.current / (arc.max || 1)) * most;
     arc.max = most;
   });
-  const { to = null, quiet = { front: 99, port: 99, back: 99, starboard: 99 } } = ship.recharge ?? {};
-  ship.recharge = { to, quiet, stream: 0.032 * (1 + HERO.recharge * up) * (1 + e.recharge) };
+  rechargeOf(ship).stream = RECHARGE.stream * (1 + HERO.recharge * up) * (1 + e.recharge);
 
   const before = ship.weapons.map((w) => `${w.id}${w.range}`).join();
   const waits = new Map(ship.weapons.map((w) => [w.id, w.currentCooldown]));

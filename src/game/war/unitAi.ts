@@ -1,7 +1,7 @@
 /** How the ships and stations of both fleets fly and shoot. The commanders say where, this is how. */
 import type { ShipEntity, WarModel } from '../../types';
 import { around, pointNose, steerTo } from '../helm';
-import { bearing, type Craft, gap, health, type Spot, wrap } from './craft';
+import { bearing, coreOf, type Craft, gap, gapTo, health, type Spot, wrap } from './craft';
 import type { WarController } from './WarController';
 import { CRAFT, Gun, WAR, WAR_SIZES } from './warData';
 
@@ -41,12 +41,11 @@ export function runCraft(war: WarController, ship: ShipEntity, dt: number) {
   steer(war, ship, craft);
 }
 
-/** Out of a fight ships repair themselves, and at home they do it faster. */
+/** Out of a fight shields recover, and at home the hull is repaired. */
 function recover(war: WarController, ship: ShipEntity, craft: Craft, dt: number) {
   if (war.time - craft.lastHit < WAR.calmAfter + 2) return;
   const home = !craft.station && war.command[war.sideOf(ship)] && gap(ship.position, war.command[war.sideOf(ship)]!.position) < WAR.dock + 50;
-  const hull = home ? WAR.fleetRepair : craft.station ? WAR.stationRepair : WAR.calmRepair;
-  if (ship.hull < ship.maxHull && !(craft.kind === 'command' && war.time > WAR.last * 60)) ship.hull = Math.min(ship.maxHull, ship.hull + ship.maxHull * hull * dt);
+  if (home) ship.hull = Math.min(ship.maxHull, ship.hull + ship.maxHull * WAR.fleetRepair * dt);
   if (craft.kind === 'command' && war.time > WAR.weary * 60) return; // see WAR.weary
   Object.values(ship.shields).forEach((arc) => (arc.current = Math.min(arc.max, arc.current + arc.max * WAR.calmShield * dt)));
 }
@@ -87,11 +86,11 @@ function choose(war: WarController, ship: ShipEntity, craft: Craft): ShipEntity 
 
 /** Whether a gun points at somebody from here. */
 function points(ship: ShipEntity, gun: Gun, foe: ShipEntity): boolean {
-  const far = gap(ship.position, foe.position) - (foe.craft?.station ? foe.craft.def.room * 0.6 : 0);
-  if (far > gun.reach) return false;
+  if (gapTo(foe, ship.position) > gun.reach) return false;
   if (gun.points === 'round') return true;
   const off = Math.abs(wrap(bearing(ship.position, foe.position) - ship.rotation.y));
-  return gun.points === 'ahead' ? off < gun.arc! : Math.abs(off - Math.PI / 2) < gun.arc!;
+  const wide = gun.arc! + Math.asin(Math.min(1, coreOf(foe) / Math.max(1, gap(ship.position, foe.position))));
+  return gun.points === 'ahead' ? off < wide : Math.abs(off - Math.PI / 2) < wide;
 }
 
 function shoot(war: WarController, ship: ShipEntity, craft: Craft, dt: number) {
@@ -186,8 +185,7 @@ function steer(war: WarController, ship: ShipEntity, craft: Craft) {
 function fight(war: WarController, ship: ShipEntity, craft: Craft, foe: ShipEntity) {
   const { def } = craft;
   const top = ship.shipClass.maxSpeed;
-  const room = foe.craft?.station ? foe.craft.def.room : 0;
-  const far = gap(ship.position, foe.position) - room;
+  const far = gapTo(foe, ship.position);
   const way = bearing(ship.position, foe.position);
   const keeps = def.keeps!;
   const rocks = war.rocksNear(ship.position);

@@ -67,6 +67,9 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
   const setup = zoneShipFor(classId);
   const levelAt: number[] = [0];
   let deaths = 0;
+  let homeward = false;
+  let trips = 0;
+  let onWay = 0; // seconds for the trips home
   let bought = 0;
   const turn = { at: 0 };
   const got: string[] = [];
@@ -130,11 +133,19 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
       useFinds(zone, turn);
     }
 
-    // Rests when hurt, as people do
+    // Goes home when hurt, as people do: only the outpost repairs a hull
     const share = (ship.hull + Object.values(ship.shields).reduce((s, a) => s + a.current, 0)) / (ship.maxHull + Object.values(ship.shields).reduce((s, a) => s + a.max, 0));
-    if (!hunters.length && share < 0.7) {
-      ship.targetSpeed = 0;
-      ship.targetAngularVelocity = 0;
+    if (share > 0.95) homeward = false;
+    else if (!hunters.length && !homeward && (share < 0.55 || ship.hull < ship.maxHull * 0.55)) [homeward, trips] = [true, trips + 1];
+    if (homeward && !hunters.length) {
+      const out = Math.hypot(ship.position.x, ship.position.z);
+      ship.targetId = null;
+      if (me.safe) {
+        dropCourse(ship);
+        ship.targetSpeed = 0;
+        ship.targetAngularVelocity = 0;
+      } else if (!ship.waypoint || ship.waypoint.x * ship.waypoint.x + ship.waypoint.z * ship.waypoint.z > 1600) setCourse(ship, (ship.position.x / out) * 32, (ship.position.z / out) * 32);
+      onWay += STEP;
       continue;
     }
 

@@ -340,7 +340,8 @@ export class SpaceCombatEngine {
   public findFirstBeamHit(
     shooter: ShipEntity,
     sourcePos: { x: number; y: number; z: number },
-    intendedTarget: ShipEntity
+    intendedTarget: ShipEntity,
+    aim: { x: number; y: number; z: number } = intendedTarget.position
   ): {
     hitType: 'ship' | 'asteroid' | 'ordnance';
     targetShip?: ShipEntity;
@@ -349,9 +350,9 @@ export class SpaceCombatEngine {
     impactPoint: { x: number; y: number; z: number };
     distance: number;
   } {
-    const dx = intendedTarget.position.x - sourcePos.x;
-    const dy = intendedTarget.position.y - sourcePos.y;
-    const dz = intendedTarget.position.z - sourcePos.z;
+    const dx = aim.x - sourcePos.x;
+    const dy = aim.y - sourcePos.y;
+    const dz = aim.z - sourcePos.z;
     const distToTarget = Math.hypot(dx, dy, dz);
 
     if (distToTarget < 0.001) {
@@ -433,7 +434,7 @@ export class SpaceCombatEngine {
       const res = SpaceCombatEngine.raySphereIntersection(sourcePos, dir, candidate.position, hitRadius);
       if (res.hit && res.distance < minDistance) {
         minDistance = res.distance;
-        const preciseImpact = SpaceCombatEngine.getTargetImpactPoint(candidate, sourcePos, hitRadius);
+        const preciseImpact = candidate.craft?.station ? res.impactPoint : SpaceCombatEngine.getTargetImpactPoint(candidate, sourcePos, hitRadius);
         closestHit = {
           hitType: 'ship',
           targetShip: candidate,
@@ -630,6 +631,36 @@ export class SpaceCombatEngine {
     } else {
       return 'starboard';
     }
+  }
+
+  /**
+   * Where a weapon would hit its target from here, or null if it does not reach it.
+   * The stations of Glass Moons are so big that a part of them is enough: the range counts to their edge, and an arc
+   * that covers a side of them points at that side.
+   */
+  public static aimAt(shooter: ShipEntity, weapon: Weapon, target: Pick<ShipEntity, 'position' | 'craft' | 'shipClass'>, range = weapon.range): { x: number; y: number; z: number } | null {
+    const { position: from } = shooter;
+    const { position: to } = target;
+    const [dx, dz] = [to.x - from.x, to.z - from.z];
+    const far = Math.hypot(dx, dz);
+    const covers = (at: { x: number; y: number; z: number }) => SpaceCombatEngine.isInFiringArc(from, shooter.rotation.y, at, weapon.firingArc, weapon);
+    if (!target.craft?.station) return far <= range && covers(to) ? to : null;
+    const edge = ShipModelBuilder.getShieldRadius(target.shipClass.modelType);
+    const core = ShipModelBuilder.getHullRadius(target.shipClass.modelType);
+    if (far <= core) return to;
+    if (far - edge > range) return null;
+    // From the middle of the station outwards, to both sides
+    const most = Math.asin(core / far) * 0.96;
+    for (let i = 0; i <= 8; i++) {
+      for (const off of i ? [(most * i) / 8, (-most * i) / 8] : [0]) {
+        const along = far * Math.cos(off);
+        if (along - Math.sqrt(Math.max(0, edge * edge - (far * Math.sin(off)) ** 2)) > range) continue;
+        const [sin, cos] = [Math.sin(off), Math.cos(off)];
+        const at = { x: from.x + (dx * cos + dz * sin) * cos, y: to.y, z: from.z + (dz * cos - dx * sin) * cos };
+        if (covers(at)) return at;
+      }
+    }
+    return null;
   }
 
   // Validate if target is within weapon firing arc
@@ -1299,7 +1330,7 @@ export class SpaceCombatEngine {
 
       // Check distance
       const dist = this.getDistance(shooter.position, target.position);
-      if (dist > weapon.range) {
+      if (dist > weapon.range && !target.craft?.station) {
         if (shooter.isPlayer) {
           this.addLog(`Too far away for ${weapon.name}: ${Math.round(dist)} m of ${weapon.range} m.`, 'system');
         }
@@ -1307,7 +1338,7 @@ export class SpaceCombatEngine {
       }
 
       // Check firing arc
-      if (!SpaceCombatEngine.isInFiringArc(shooter.position, shooter.rotation.y, target.position, weapon.firingArc, weapon)) {
+      if (!SpaceCombatEngine.aimAt(shooter, weapon, target)) {
         if (shooter.isPlayer) {
           this.addLog(`${weapon.name} does not point at the target.`, 'system');
         }
@@ -1330,7 +1361,8 @@ export class SpaceCombatEngine {
       this.addLog(`${shooter.name} fired a High Yield shot.`, 'ability');
     }
 
-    const sourcePos = SpaceCombatEngine.getWeaponHardpointPosition(shooter, weapon, weaponIndex, target?.position);
+    const aim = target && (SpaceCombatEngine.aimAt(shooter, weapon, target) ?? target.position);
+    const sourcePos = SpaceCombatEngine.getWeaponHardpointPosition(shooter, weapon, weaponIndex, aim);
     const isPulseWeapon = !!weapon.isPulse || weapon.type === 'heavy_cannon' || (weapon.id.includes('pulse') && !weapon.id.includes('stripper'));
 
     if (weapon.isTorpedo) {
@@ -1362,7 +1394,7 @@ export class SpaceCombatEngine {
     } else if (isPulseWeapon) {
       if (!target) return false;
       // Check if pulse is blocked by an asteroid along line of sight
-      const asteroidHit = this.checkLineOfSightAsteroidHit(sourcePos, target.position);
+      const asteroidHit = this.checkLineOfSightAsteroidHit(sourcePos, aim ?? target.position);
       if (asteroidHit) {
         const pulseCount = weapon.pulseCount || 3;
         const damagePerPulse = finalDamage / pulseCount;
@@ -1417,7 +1449,7 @@ export class SpaceCombatEngine {
       if (!target) return false;
 
       // Find first valid target entity (or asteroid/ordnance) hit by phaser beam along line of sight
-      const beamHit = this.findFirstBeamHit(shooter, sourcePos, target);
+      const beamHit = this.findFirstBeamHit(shooter, sourcePos, target, aim);
       const beamStyle = weapon.type === 'disruptor_beam' || weapon.type === 'breaker_beam' ? 'disruptor' : 'phaser';
 
       if (beamHit.hitType === 'ordnance' && beamHit.ordnance) {
@@ -2135,11 +2167,11 @@ export class SpaceCombatEngine {
     }
   }
 
-  /** The side of the player's ship that recharges first. Null shares it out. */
+  /** An arrow key: this side of the player's ship takes strength from the others for a while. Null ends that. */
   public rechargeSide(side: ShieldArcKey | null) {
     if (this.player.isDestroyed) return;
-    chooseSide(this.player, side);
-    soundManager.playPowerPreset();
+    if (chooseSide(this.player, side)) soundManager.playPowerPreset();
+    else if (side) soundManager.playAlertBeep();
   }
 
   // AI Tactical Behavior with Dynamic Randomness, Predictive Lead Aiming & Torpedo Strike Runs
@@ -2894,14 +2926,15 @@ export class SpaceCombatEngine {
 
         if (owner && target) {
           const weapon = owner.weapons[proj.weaponIndex ?? 0];
+          const aim = (weapon && SpaceCombatEngine.aimAt(owner, weapon, target)) ?? target.position;
           const launchPos = weapon
-            ? SpaceCombatEngine.getWeaponHardpointPosition(owner, weapon, proj.weaponIndex ?? 0, target.position)
+            ? SpaceCombatEngine.getWeaponHardpointPosition(owner, weapon, proj.weaponIndex ?? 0, aim)
             : owner.position;
 
           proj.position = { ...launchPos };
 
-          const dx = target.position.x - launchPos.x;
-          const dz = target.position.z - launchPos.z;
+          const dx = aim.x - launchPos.x;
+          const dz = aim.z - launchPos.z;
           const dist = Math.hypot(dx, dz) || 1;
           const speed = proj.isPulse ? 135 : 45;
 

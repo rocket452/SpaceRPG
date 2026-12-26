@@ -42,8 +42,8 @@ export const Target: React.FC<{ target: ShipEntity; player: ShipEntity; note?: s
     <div className={`${PANEL} ${className} flex items-center gap-3 p-3`}>
       {!single && arc.max > 0 && <ShieldArcs ship={target} small className="h-14 w-14 shrink-0" marked={facing} />}
       <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="truncate font-bold" style={{ color: friend ? '#7fd4ff' : '#ff9a8a' }}>{target.name}{note && <span className="ml-2 text-sm font-normal text-slate-300">{note}</span>}</span>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+          <span className="font-bold leading-tight" style={{ color: friend ? '#7fd4ff' : '#ff9a8a' }}>{target.name}{note && <span className="ml-2 text-sm font-normal text-slate-300">{note}</span>}</span>
           <span className="shrink-0 text-sm tabular-nums text-slate-200">{Math.round(range)} m</span>
         </div>
         <div className="mt-1.5 space-y-1">

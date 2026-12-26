@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { soundManager } from '../../audio/soundManager';
 import { MISSIONS } from '../../game/shipPresets';
+import { setCourse } from '../../game/helm';
 import type { RaidRole } from '../../game/BossRaidModeController';
 import { HuntingZoneController } from '../../game/zone/HuntingZoneController';
 import { forgetProgress, loadProgress, newProgress, saveProgress } from '../../game/zone/zoneProgress';
@@ -72,8 +73,15 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
     };
   }, [hunt]);
 
+  /** To the outpost, the only place that repairs a hull. */
+  const home = () => {
+    if (!hunt) return;
+    const { ship } = hunt.zone.player;
+    const out = Math.hypot(ship.position.x, ship.position.z);
+    if (out > 40) setCourse(ship, (ship.position.x / out) * 32, (ship.position.z / out) * 32);
+  };
   const { fire, skillDown, skillUp, special } = useZoneControls(hunt, busy, {
-    keys: { KeyM: () => setShowMap((on) => !on), KeyI: () => setHold('hold'), KeyB: () => setHold('shop'), KeyU: () => setHold('parts'), Escape: () => setShowMap(false) },
+    keys: { KeyK: home, KeyM: () => setShowMap((on) => !on), KeyI: () => setHold('hold'), KeyB: () => setHold('shop'), KeyU: () => setHold('parts'), Escape: () => setShowMap(false) },
     buttons: { [PAD.up]: () => setShowMap((on) => !on), [PAD.down]: () => setHold('hold'), [PAD.start]: () => setChoosing(true) },
   });
 
@@ -84,7 +92,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
           <ThreeCanvas
             engine={hunt.engine}
             cameraMode="follow"
-            cornerClass="bottom-3 right-3 max-[1500px]:bottom-auto max-[1500px]:left-3 max-[1500px]:right-auto max-[1500px]:top-[132px]"
+            cornerClass="left-3 top-[132px]"
             selectedTargetId={hunt.zone.player.ship.targetId}
             onSelectShip={(id) => hunt.zone.select(hunt.engine, id)}
           />

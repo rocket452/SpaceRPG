@@ -7,7 +7,7 @@ import type { DuelRecord } from './duelRecord';
 
 const RULES = [
   { icon: ShieldHalf, title: 'Four shield sides', text: 'Each side has its own strength. Turn a worn side away before it is gone.' },
-  { icon: RotateCw, title: 'Arrow keys recharge', text: 'Pick the side that recharges. It hardly works while that side is being hit.' },
+  { icon: RotateCw, title: 'Arrow keys move shields', text: 'For 10 seconds one side takes strength from the other three.' },
   { icon: Crosshair, title: 'Torpedoes finish', text: 'Weak against shields, brutal on a bare hull. Keep them for an open side.' },
 ];
 

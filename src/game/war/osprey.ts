@@ -1,7 +1,7 @@
 import { soundManager } from '../../audio/soundManager';
 import type { ShipEntity } from '../../types';
 import type { ZoneShip } from '../zone/zoneData';
-import { bearing, gap, type Spot } from './craft';
+import { bearing, coreOf, gap, gapTo, type Spot } from './craft';
 import type { Hero } from './heroes';
 import { PASSIVE } from './passives';
 import type { WarController } from './WarController';
@@ -66,7 +66,7 @@ export class Hangar {
     const { ship, side } = this.hero;
     const target = this.war.find(ship.targetId);
     if (!target || target.isDestroyed || target.team === ship.team || !this.war.canSee(side, target)) this.fail('Pick an enemy with Tab');
-    else if (gap(ship.position, target.position) > AIR.reach) this.fail(`Fly within ${AIR.reach} m`);
+    else if (gapTo(target, ship.position) > AIR.reach) this.fail(`Fly within ${AIR.reach} m`);
     else return target;
     return null;
   }
@@ -173,7 +173,7 @@ export class Hangar {
           // Each target can be hit once across the three parallel lanes. The line stays fixed at launch.
           const along = (p.x - mark.x) * dx + (p.z - mark.z) * dz;
           if (along >= -25) for (const foe of nearby) {
-            if (flight.dropped.has(foe.id) || gap(foe.position, p) > 7 + (foe.craft?.station ? 6 : 0)) continue;
+            if (flight.dropped.has(foe.id) || gap(foe.position, p) > 7 + coreOf(foe) * 0.6) continue;
             flight.dropped.add(foe.id);
             war.flash({ kind: 'bloom', position: { ...foe.position }, size: 7, color: '#ffc15b' });
             this.strike(foe, flight.damage * this.power * (foe === target ? 1 : AIR.lane), p);

@@ -429,7 +429,7 @@ export default function App() {
           if (id === player.targetId && id === targetEnemy?.id && activeHostiles.includes(targetEnemy)) fireGuns(engine);
           else player.targetId = id;
         }}
-        cornerClass={useCompactHud ? 'top-[160px] right-2 max-sm:top-[256px]' : 'bottom-[222px] right-3'}
+        cornerClass={useCompactHud ? 'top-[160px] right-2 max-sm:top-[256px]' : 'right-3 top-[276px]'}
       />
 
       <Hud
@@ -462,7 +462,7 @@ export default function App() {
           title={won ? 'Victory' : raid ? 'The crew was lost' : siege && !player.isDestroyed ? 'Your starbase was destroyed' : 'Your ship was lost'}
           text={won ? (raid ? `You brought down the Omega Leviathan in ${clock(raid.elapsedTime)}.` : `${currentMission.title} is done.`)
             : raid ? `The Omega Leviathan had ${Math.ceil((raid.bossShip.hull / raid.bossShip.maxHull) * 100)}% of its hull left. Block every beam, leave the ground that burns, and follow the open side when it turns away.`
-              : 'Keep your strongest shield side towards the enemy. Turn a worn side away and let it recharge: the arrow keys choose which one.'}
+              : 'Keep your strongest shield side towards the enemy. Shields come back slowly, so turn a worn side away. The arrow keys move strength to a side from the other three.'}
           onAgain={restart}
           onShips={() => setShowHangar(true)}
           onMissions={() => setShowMissions(true)}

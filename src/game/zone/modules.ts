@@ -101,7 +101,7 @@ export const MODULES: Module[] = [
   { id: 'shield', slot: 'shield', name: 'Standard shield', gives: 'Four equal sides' },
   { id: 'prow', slot: 'shield', name: 'Prow shield', gives: 'Front 50% stronger', costs: 'Back 60% weaker', price: PRICE, sides: { front: 1.5, port: 1, starboard: 1, back: 0.4 } },
   { id: 'broadside', slot: 'shield', name: 'Broadside shield', gives: 'Left and right 35% stronger', costs: 'Front and back 40% weaker', price: PRICE, sides: { front: 0.6, port: 1.35, starboard: 1.35, back: 0.6 } },
-  { id: 'spring', slot: 'shield', name: 'Spring shield', gives: 'Recharges 2.5 times as fast', costs: 'Every side 30% weaker', price: PRICE, sides: all(0.7), recharge: 2.5 },
+  { id: 'spring', slot: 'shield', name: 'Spring shield', gives: 'Recharges 5 times as fast', costs: 'Every side 30% weaker', price: PRICE, sides: all(0.7), recharge: 5 },
   {
     id: 'slipstream', slot: 'shield', name: 'Slipstream shield', gives: 'Recharges up to 3 times as fast the faster you fly', costs: 'Hardly recharges when you stop', built: { from: 'ray', count: 8 },
     recharge: { rest: 0.2, full: 3 },

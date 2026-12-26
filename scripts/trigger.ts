@@ -59,7 +59,7 @@ export function useSlots(zone: HuntingZoneController, engine: SpaceCombatEngine)
   if (!after.length) return;
   const { x, z } = after[0].position;
   const side = SpaceSide(ship, { x, z });
-  if (process.env.ARROWS !== '0' && ship.recharge?.to !== side) chooseSide(ship, side);
+  if (process.env.ARROWS !== '0' && ship.recharge?.to !== side && (ship.recharge?.picks || !ship.recharge?.to) && ship.shields[side].current < ship.shields[side].max * 0.6) chooseSide(ship, side);
   const cast = zone.mobs.map((m) => m.mob!.cast).find((c) => c && c.left < c.total - 0.7 && inside(c, ship.position, 4));
   if (!cast && !(process.env.BOOST && far(after[0]) < 45)) return;
   if (cast) {

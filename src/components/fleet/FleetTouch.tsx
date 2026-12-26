@@ -96,9 +96,9 @@ export const FleetTouch: React.FC<FleetHudProps> = (props) => {
           </div>
           <div className={`${PANEL} order-3 w-[122px] shrink-0 p-1.5 sm:order-2`}>
             <div className="relative h-[110px] w-[110px]">
-              <ShieldArcs ship={player} filling={player.recharge?.to} toward={duel?.toward(duel.me)} className="h-full w-full" />
+              <ShieldArcs ship={player} shift={player.recharge} toward={duel?.toward(duel.me)} className="h-full w-full" />
               {(Object.keys(WEDGE) as ShieldArcKey[]).map((side) => (
-                <button key={side} onPointerDown={() => engine.rechargeSide(side)} aria-label={`Recharge the ${{ front: 'front', starboard: 'right', back: 'back', port: 'left' }[side]}`} className="pointer-events-auto absolute inset-0 active:bg-white/15" style={{ clipPath: WEDGE[side] }} />
+                <button key={side} onPointerDown={() => engine.rechargeSide(side)} aria-label={`Move shield strength to the ${{ front: 'front', starboard: 'right', back: 'back', port: 'left' }[side]}`} className="pointer-events-auto absolute inset-0 active:bg-white/15" style={{ clipPath: WEDGE[side] }} />
               ))}
             </div>
             <Bar part={player.hull} whole={player.maxHull} color={player.hull / player.maxHull > 0.3 ? '#2f9a63' : '#d2564a'} label={`Hull ${Math.ceil(player.hull)}`} />
@@ -128,7 +128,7 @@ export const FleetTouch: React.FC<FleetHudProps> = (props) => {
                   className={`rounded-lg py-2.5 text-xs font-semibold ${profile === preset ? 'bg-amber-300 text-slate-950' : 'bg-[#12384a] text-white'}`}>{name}</button>
               ))}
             </div>}
-            <button className={LINE} onClick={menu(() => engine.rechargeSide(null))}>Recharge all shield sides</button>
+            <button className={LINE} onClick={menu(() => engine.rechargeSide(null))}>Stop moving shield strength</button>
             {raid?.getSurvivors().filter((s) => s !== player).map((s) => <button key={s.id} className={LINE} onClick={menu(() => props.onTakeOver(s.id))}>Fly the {callName(s)}</button>)}
             <button className={LINE} onClick={() => props.onCamera(views[(views.indexOf(cameraMode) + 1) % views.length])}>Camera: <span className="font-normal text-slate-300">{VIEWS[cameraMode]}</span></button>
             <button className={LINE} onClick={props.onMute}>Sound: <span className="font-normal text-slate-300">{isMuted ? 'off' : 'on'}</span></button>

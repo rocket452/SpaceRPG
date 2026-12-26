@@ -303,6 +303,26 @@ class SoundManager {
     this.playNoise(0.6, 0.28);
   }
 
+  /** The jump drive winds up: a step higher every time, `share` of the way done. */
+  public playJumpCharge(share: number) {
+    const note = 110 * 2 ** (share * 2);
+    this.playGlide('triangle', note, note * 1.12, 0.05 + 0.05 * share, 0.42);
+    this.playGlide('sine', note * 2, note * 2.24, 0.02 + 0.04 * share, 0.34);
+  }
+
+  public playJump() {
+    this.playGlide('sine', 160, 880, 0.2, 0.5);
+    this.playGlide('sawtooth', 90, 38, 0.12, 0.9, 0.08);
+    this.playNoise(0.7, 0.2);
+  }
+
+  /** A hit broke the jump off. */
+  public playJumpBroken() {
+    this.playGlide('sawtooth', 520, 90, 0.13, 0.45);
+    this.playNotes([[392, 0.05], [277, 0.18]], 0.09, 0.3);
+    this.playNoise(0.2, 0.16);
+  }
+
   public playInterrupted() {
     this.playNotes([[523.3, 0.12], [784, 0.2], [1046.5, 0.28], [1568, 0.38]], 0.1, 0.55);
   }

@@ -3,6 +3,7 @@
  *
  *   npx tsx scripts/rules-check.ts
  */
+import { noJump, runJump } from '../src/game/jumpDrive';
 import * as THREE from 'three';
 import { SpaceCombatEngine } from '../src/game/spaceCombatEngine';
 import { has, loadout, mountWeapon, rollWeapon, sourcesOf, SPARE, take } from '../src/game/zone/arsenal';
@@ -485,6 +486,115 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   powder.run(0.1);
   check('but not twice in a row', all() === after && powder.me.shields.port.current < 1, [after, all()]);
 
+  {
+    const { zone, engine, me, run } = fly('vanguard_brawler', {});
+    // Somebody is after the ship, or it repairs itself
+    zone.mobs[0].isDestroyed = false;
+    const calm = () => (zone.player.lastHit = 1e9);
+    calm();
+    const { max } = me.shields.front;
+    const sum = () => SIDES.reduce((all, side) => all + me.shields[side].current, 0);
+    SIDES.forEach((side) => (me.shields[side].current = max * 0.8));
+    me.shields.front.current = 0;
+    const start = sum();
+    run(5);
+    check('a side gets back less than one part in a hundred per second by itself', me.shields.front.current > 0 && sum() - start < max * 0.05, [start, sum()]);
+    SIDES.forEach((side) => (me.shields[side].current = max * 0.8));
+    me.shields.front.current = 0;
+    engine.rechargeSide('front');
+    run(5);
+    const half = me.shields.front.current;
+    check('an arrow key moves strength from the other three sides', half > max * 0.24 && half < max * 0.31 && SIDES.every((side) => side === 'front' || me.shields[side].current < max * 0.75), SIDES.map((s) => me.shields[s].current / max));
+    check('and makes none of its own', sum() - max * 2.4 < max * 0.05, [sum() / max]);
+    run(4.8);
+    check('for 10 seconds', me.recharge!.to === 'front', me.recharge);
+    run(0.4);
+    check('and no longer', me.recharge!.to === null && me.recharge!.rest > 19, me.recharge);
+    engine.rechargeSide('port');
+    check('then it needs 20 seconds', me.recharge!.to === null, me.recharge);
+    run(20);
+    engine.rechargeSide('port');
+    run(2);
+    engine.rechargeSide('back');
+    check('another arrow key only gets what is left of the time', me.recharge!.to === 'back' && me.recharge!.left < 8.1, me.recharge);
+    engine.rechargeSide('back');
+    check('and the same one again ends it', me.recharge!.to === null, me.recharge);
+    me.recharge!.rest = 0;
+    SIDES.forEach((side) => (me.shields[side].current = side === 'front' ? max * 0.5 : 0));
+    engine.rechargeSide('front');
+    run(3);
+    check('nothing can be taken from sides that are empty', me.shields.front.current < max * 0.54 && SIDES.every((side) => me.shields[side].current >= 0), SIDES.map((s) => me.shields[s].current / max));
+  }
+
+  {
+    // The jump: five seconds, and any hit starts it all over
+    const { engine, me } = fly('vanguard_brawler', {});
+    const jump = noJump();
+    const wind = (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        me.waypoint = { x: me.position.x, z: me.position.z + 400 };
+        runJump(1 / 60, engine, me, jump, { calm: true, close: () => false, clear: () => true, heard: false });
+      }
+    };
+    wind(4.8);
+    check('a jump needs 5 seconds', !jump.running && jump.wound > 4.7, jump);
+    me.shields.back.current -= 1;
+    wind(0.1);
+    check('any damage breaks it off', !jump.running && jump.wound === 0 && jump.broken > 1, jump);
+    wind(5);
+    check('and it starts from nothing', !jump.running, jump);
+    wind(1.6);
+    check('then it jumps', jump.running, jump);
+  }
+  {
+    // Stations are hit at their edge, by every gun that points at a part of them
+    const war = new WarController('vanguard_brawler', 'even');
+    const engine = war.createEngine();
+    const me = engine.player;
+    const [bow, left, right] = me.weapons;
+    const command = war.crafts.cinder.find((s) => s.craft!.kind === 'command')!;
+    const { x, z } = command.position;
+    const [edge, core] = WAR_SIZES.war_command;
+    const at = (far: number, turn: number) => {
+      Object.assign(me.position, { x, z: z - far });
+      me.rotation.y = turn;
+      return (w: typeof bow) => SpaceCombatEngine.aimAt(me, w, command);
+    };
+    check('a gun reaches a station at its edge', !!at(edge + bow.range - 1, 0)(bow) && !at(edge + bow.range + 1, 0)(bow));
+    check('an arc that covers a side of it is enough', !!at(60, 0.75)(bow) && !at(60, 1.1)(bow));
+    const hit = at(60, 0.75)(bow)!;
+    check('and the shot goes to that side', hit.x - x > 4 && Math.hypot(hit.x - x, hit.z - z) < core, hit);
+    check('the guns on the other side do not fire', !!at(60, -0.6)(left) && !at(60, -0.6)(right));
+    for (const far of [40, 60, 85]) for (let turn = 0; turn < 6.28; turn += 0.13) {
+      const aims = at(far, turn);
+      const spot = me.weapons.map(aims).find(Boolean);
+      if (!spot) continue;
+      const off = Math.hypot(spot.x - x, spot.z - z);
+      if (off > core) check('aims past it', false, { far, turn, off });
+    }
+    at(edge + bow.range - 2, 0);
+    me.team = 'alpha';
+    const before = Object.values(command.shields).reduce((sum, s) => sum + s.current, 0);
+    check('the shot is fired and lands', engine.fireWeapon(me, 0, command) && Object.values(command.shields).reduce((sum, s) => sum + s.current, 0) < before);
+  }
+  {
+    // No hull mends itself, except where ships dock
+    const zone = new HuntingZoneController(newProgress('vanguard_brawler'));
+    const engine = zone.createEngine();
+    zone.mobs.forEach((m) => { m.isDestroyed = true; Object.assign(m.mob!, { mode: 'dead', timer: 1e9 }); });
+    const me = engine.player;
+    Object.assign(me.position, { x: 0, z: 140 });
+    me.hull = me.maxHull / 2;
+    SIDES.forEach((side) => (me.shields[side].current = 0));
+    for (let t = 0; t < 20; t += 1 / 30) engine.update(1 / 30);
+    const share = me.shields.front.current / me.shields.front.max;
+    check('a hull does not repair itself out in the Reach', me.hull === me.maxHull / 2, me.hull / me.maxHull);
+    check('and shields come back slowly there', share > 0.15 && share < 0.35, share);
+    Object.assign(me.position, { x: 0, z: 40 });
+    for (let t = 0; t < 4; t += 1 / 30) engine.update(1 / 30);
+    check('the outpost repairs it', me.hull === me.maxHull, me.hull / me.maxHull);
+  }
+
   const mirror = fly('vanguard_brawler', { shield: 'mirror' });
   Object.assign(mirror.foe.position, { x: 0, z: 15 });
   mirror.zone.provoke(mirror.foe, mirror.zone.player, 1);
@@ -632,12 +742,11 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
     zone.player.lastHit = 1e9;
     me.hull = me.maxHull / 2;
     me.shields.front.current = 0;
-    engine.rechargeSide('front');
     run(3);
     return [me.hull / me.maxHull - 0.5, me.shields.front.current];
   };
   const [bare, mended] = [patched('weave'), patched('mending')];
-  check('a Mending weave repairs the hull in a fight and slows the shield down', bare[0] === 0 && bare[1] > 5 && mended[0] > 0.025 && near(mended[1], bare[1] / 2), [bare, mended]);
+  check('a Mending weave repairs the hull in a fight and slows the shield down', bare[0] === 0 && bare[1] > 2 && mended[0] > 0.025 && near(mended[1], bare[1] / 2), [bare, mended]);
 
   const seen = (weave: string) => {
     const zone = new HuntingZoneController({ ...newProgress('vanguard_brawler'), fits: { vanguard_brawler: { weave } }, modules: [weave] });

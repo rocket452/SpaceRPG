@@ -233,7 +233,7 @@ export class WaveSpawner {
       const minionHealth = new MinionHealth({
         max_hull: 450,
         max_shield: 250,
-        shield_recharge_rate: 15.0,
+        shield_recharge_rate: 3.75,
         shield_recharge_delay: 3.5,
         last_hit_threshold: 120.0,
       });

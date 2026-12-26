@@ -24,7 +24,7 @@ export interface Verse<P> { loop: number; events: { at: number; powers: P[] }[] 
 export const RULES = {
   cores: { easy: 5, normal: 3, hard: 2 } as Record<Difficulty, number>,
   comeback: 8,                              // seconds until a lost ship returns
-  rest: { after: 4, share: 0.03 },          // a side that is not hit for a while recovers
+  rest: { after: 4, share: 0.0075 },        // a side that is not hit for a while recovers
   scorch: { more: 0.6, time: 16, max: 3 },  // each scorch adds this much to the damage that the side takes
 };
 

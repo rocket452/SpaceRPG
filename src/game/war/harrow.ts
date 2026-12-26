@@ -3,7 +3,7 @@ import { soundManager } from '../../audio/soundManager';
 import type { ShipEntity } from '../../types';
 import { ShipFlightController } from '../ShipFlightController';
 import { ShipModelBuilder } from '../shipModelBuilder';
-import { bearing, clamp, gap, type Spot } from './craft';
+import { bearing, clamp, coreOf, gap, gapTo, type Spot } from './craft';
 import { type TrickButton, Tricks, type WarShip } from './tricks';
 
 export const HARROW: WarShip = {
@@ -75,7 +75,7 @@ export class Harrow extends Tricks {
     return war.foesNear(hero.side, middle, reach / 2 + 30, war.find(ship.targetId)?.mob ? 'all' : 'roused').filter((s) => {
       const [dx, dz] = [s.position.x - at.x, s.position.z - at.z];
       const along = dx * sin + dz * cos;
-      const room = s.craft?.station ? s.craft.def.room * 0.8 : ShipModelBuilder.getHullRadius(s.shipClass.modelType);
+      const room = s.craft?.station ? coreOf(s) : ShipModelBuilder.getHullRadius(s.shipClass.modelType);
       return along > -2 && along < reach + room && Math.abs(dx * cos - dz * sin) < LANCE.wide + room;
     });
   }
@@ -140,7 +140,7 @@ export class Harrow extends Tricks {
   }
   hint(): string | null {
     const target = this.war.find(this.ship.targetId);
-    if (this.shots || !target || gap(target.position, this.at) > LANCE.reach) return this.shots ? null : 'E is your lance: it reaches twice as far as your guns and breaks stations. You stand still while it charges.';
+    if (this.shots || !target || gapTo(target, this.at) > LANCE.reach) return this.shots ? null : 'E is your lance: it reaches twice as far as your guns and breaks stations. You stand still while it charges.';
     return 'Point your nose at the target and press E. The lance goes through everything in line.';
   }
   tally(): [string, number] {

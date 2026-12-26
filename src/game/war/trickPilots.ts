@@ -1,6 +1,6 @@
 /** How the computer flies the ships with tricks: when it uses E and Q, and where it points while it does. */
 import type { ShipEntity } from '../../types';
-import { bearing, gap, health, type Spot, wrap } from './craft';
+import { bearing, gap, gapTo, health, type Spot, wrap } from './craft';
 import { Harrow, LANCE, SHOVE } from './harrow';
 import type { Hero } from './heroes';
 import { Magpie } from './magpie';
@@ -38,7 +38,7 @@ function flyMagpie(magpie: Magpie, ship: ShipEntity, { foe, far, turn, skill }: 
   if (magpie.specialLeft === 0 && far < 60 && !station && health(foe) > 0.3 && Math.random() < 0.05 + 0.1 * skill) magpie.special();
   if (magpie.from) {
     // Stays close to what it robs
-    const away = gap(ship.position, magpie.from.position) - (magpie.from.craft!.station ? magpie.from.craft!.def.room : 0);
+    const away = gapTo(magpie.from, ship.position);
     return { heading: bearing(ship.position, magpie.from.position) - turn * (away > 32 ? 0.4 : away < 16 ? 2 : 1.4), pace: 0.45 };
   }
   if (station || far > 70) return null;

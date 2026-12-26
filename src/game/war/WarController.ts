@@ -25,7 +25,7 @@ import { FANG_MOONS } from './twinFangs';
 import { Camps } from './Camps';
 import { Captain } from './captain';
 import { Commander } from './Commander';
-import { bearing, buildCraft, clamp, gap, health, roll, type Spot, wrap } from './craft';
+import { bearing, buildCraft, clamp, gap, gapTo, health, roll, type Spot, wrap } from './craft';
 import type { Fleet } from './Fleet';
 import { buildHero, HERO, type Hero, learn, SKILL, tune } from './heroes';
 import { type Item, priceOf } from './items';
@@ -252,7 +252,7 @@ export class WarController implements OpenMap {
   /** Everybody of the other side around a spot that this side can see, and the wild ones: those that are after somebody of this side, or all. */
   foesNear(side: Side, at: Spot, reach: number, wild: 'roused' | 'all' = 'roused'): ShipEntity[] {
     const foe = otherSide(side);
-    const close = (s: ShipEntity) => !s.isDestroyed && Math.abs(s.position.x - at.x) < reach + 20 && gap(s.position, at) - (s.craft?.station ? s.craft.def.room * 0.6 : 0) < reach;
+    const close = (s: ShipEntity) => !s.isDestroyed && Math.abs(s.position.x - at.x) < reach + 34 && gapTo(s, at) < reach;
     const list = this.crafts[foe].filter(close);
     this.heroesOf(foe).forEach(({ ship }) => close(ship) && this.canSee(side, ship) && list.push(ship));
     list.push(...this.camps.near(side, at, reach, wild));
@@ -1083,7 +1083,7 @@ export class WarController implements OpenMap {
     if (docked !== hero.docked) this.revision++;
     hero.hidden = !!beltAt(ship.position.x, ship.position.z) && this.time - hero.lastShot > 3;
     hero.calm = this.time - Math.max(hero.lastHit, hero.lastShot) > WAR.calmAfter;
-    const share = hero.docked && this.time - hero.lastHit > 1.5 ? WAR.dockRepair : hero.calm ? WAR.calmRepair : 0;
+    const share = hero.docked && this.time - hero.lastHit > 1.5 ? WAR.dockRepair : 0;
     ship.hull = Math.min(ship.maxHull, ship.hull + ship.maxHull * (share + hero.effects.repair) * dt);
     if (hero.docked || hero.calm) {
       const fill = (hero.docked ? WAR.dockRepair : WAR.calmShield) * dt;
@@ -1156,7 +1156,7 @@ export class WarController implements OpenMap {
   /** Whom a gun would hit from here: the target, or somebody else who is in the fight. */
   private markFor(hero: Hero, weapon: Weapon, foes: ShipEntity[]): ShipEntity | undefined {
     const { ship } = hero;
-    const reach = (m: ShipEntity) => gap(m.position, ship.position) <= weapon.range - 1 && SpaceCombatEngine.isInFiringArc(ship.position, ship.rotation.y, m.position, weapon.firingArc, weapon);
+    const reach = (m: ShipEntity) => !!SpaceCombatEngine.aimAt(ship, weapon, m, weapon.range - 1);
     const target = this.find(ship.targetId);
     if (target && target.team !== ship.team && foes.includes(target) && reach(target)) return target;
     const rank = (m: ShipEntity) => (m.craft && !m.craft.def.power ? 60 : 0) + (m.craft?.station ? 25 : 0) + gap(m.position, ship.position);
@@ -1507,11 +1507,11 @@ export class WarController implements OpenMap {
   private checkAim(dt: number, engine: SpaceCombatEngine) {
     const { ship } = this.me;
     const target = this.mobById(ship.targetId);
-    if (this.me.air && target && gap(target.position, ship.position) > this.me.setup.ranges) {
-      this.aim = gap(target.position, ship.position) > AIR.reach ? `Fly within ${AIR.reach} m to launch` : 'Aircraft in range · lasers out of range';
+    if (this.me.air && target && gapTo(target, ship.position) > this.me.setup.ranges) {
+      this.aim = gapTo(target, ship.position) > AIR.reach ? `Fly within ${AIR.reach} m to launch` : 'Aircraft in range · lasers out of range';
       return;
     }
-    const close = target && gap(target.position, ship.position) < 95;
+    const close = target && gapTo(target, ship.position) < 95;
     const wrong = close && !this.guns().some((g) => g.mark) ? whyNoGun(ship, target) : null;
     this.aimless = wrong ? this.aimless + dt : 0;
     this.aim = wrong && this.aimless > 0.4 ? wrong : engine.trigger.unsure ? FIRE_HINT : null;

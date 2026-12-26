@@ -1,8 +1,8 @@
 /** The ships and stations of the two fleets. */
-import type { ShieldArcKey, ShipClass, ShipEntity } from '../../types';
+import type { ShieldArcKey, ShipClass, ShipEntity, WarModel } from '../../types';
 import { PLAYABLE_SHIP_ARCHETYPES } from '../ShipArchetypeDefinitions';
 import { SIDES } from '../shieldRecharge';
-import { CRAFT, CraftBase, CraftKind, isStation, Side, TEAM } from './warData';
+import { CRAFT, CraftBase, CraftKind, isStation, Side, TEAM, WAR_SIZES } from './warData';
 
 export interface Spot { x: number; z: number }
 
@@ -133,6 +133,10 @@ export function plate(ship: ShipEntity, armour: number) {
 }
 
 export const gap = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z);
+/** Stations are so big that everything counts to their edge: their shield, and their hull inside of it. For ships it is their middle. */
+export const edgeOf = (s: ShipEntity) => (s.craft?.station ? WAR_SIZES[s.shipClass.modelType as WarModel][0] : 0);
+export const coreOf = (s: ShipEntity) => (s.craft?.station ? WAR_SIZES[s.shipClass.modelType as WarModel][1] : 0);
+export const gapTo = (s: ShipEntity, from: Spot) => Math.max(0, gap(s.position, from) - edgeOf(s));
 export const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 export const clamp = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
 export const roll = (low: number, high: number) => low + Math.random() * (high - low);

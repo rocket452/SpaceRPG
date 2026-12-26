@@ -14,7 +14,7 @@ import { LoadoutId, OPEN, SKILLS, SkillId } from '../src/game/duel/duelData';
 import { bearingTo } from '../src/game/duel/captain';
 import { fireGuns } from '../src/game/gunnery';
 import { pointNose } from '../src/game/helm';
-import { rechargeOf, SIDES } from '../src/game/shieldRecharge';
+import { chooseSide, rechargeOf, SIDES } from '../src/game/shieldRecharge';
 
 (globalThis as any).window ??= {}; // the sound manager looks for an audio context
 
@@ -41,7 +41,7 @@ function fight(row: string, mine: LoadoutId, theirs: LoadoutId) {
         if (wanted === undefined || (duel.share(ship, duel.shown(me)) < 0.12 && duel.time - turned > 6)) { wanted = SHOW[mine === 'cannons' && wanted === undefined ? 'front' : best]; turned = duel.time; }
       } else {
         wanted = parked;
-        rechargeOf(ship).to = duel.shown(me);
+        if (!rechargeOf(ship).to && duel.share(ship, duel.shown(me)) < 0.7) chooseSide(ship, duel.shown(me));
       }
       pointNose(ship, bearingTo(ship, foe.ship) - (distance > 62 ? 0 : wanted));
       ship.targetSpeed = distance > 45 ? 8 : distance < 28 ? -2 : 3;

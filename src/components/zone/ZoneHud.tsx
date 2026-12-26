@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Crosshair, Gauge, Map as MapIcon, Package, Rocket, Shield, Volume2, VolumeX, X } from 'lucide-react';
 import { setCourse } from '../../game/helm';
-import { JUMP } from '../../game/jumpDrive';
 import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import type { ShipEntity } from '../../types';
 import { HuntingZoneController, threatColor } from '../../game/zone/HuntingZoneController';
@@ -9,7 +8,7 @@ import { AREAS, MOBS, xpToNext, ZONE_TUNING } from '../../game/zone/zoneData';
 import { shortName, SLOTS, STANDARD } from '../../game/zone/modules';
 import { contractDef, contractXp } from '../../game/zone/zoneProgress';
 import { Part, PART_NAMES, PART_TUNING, PARTS } from '../../game/zone/parts';
-import { Bar, FireSlot, GunKeys, PANEL, percent, Slot } from '../hudParts';
+import { Bar, FireSlot, GunKeys, JumpBar, NEWS_SPOT, PANEL, percent, RIGHT_SIDE, Slot, TARGET_SPOT } from '../hudParts';
 import { ShieldArcs, shieldColor } from '../ShieldArcs';
 import { FlightPanel } from '../FlightPanel';
 import type { Page } from './Inventory';
@@ -110,17 +109,16 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
       </div>}
 
       {/* Target */}
-      <div className="absolute left-1/2 top-3 flex -translate-x-1/2 flex-col items-center gap-2">
       {target && (
-        <div className={`${PANEL} w-80 p-3`}>
+        <div className={`${PANEL} ${TARGET_SPOT} ${test ? 'max-[1520px]:left-auto max-[1520px]:right-3' : ''} p-3`}>
           <div className="flex items-center gap-3">
           {target.shields.front.max > 0 && (
             <ShieldArcs ship={target} small className="h-14 w-14 shrink-0"
               marked={facing} />
           )}
           <div className="min-w-0 flex-1">
-          <div className="flex items-baseline justify-between">
-            <span className="font-bold" style={{ color: mob ? (mob.mob!.loaded ? '#ffd76a' : threatColor(mob.mob!.level, p.level)) : '#7fd4ff' }}>{target.name}</span>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+            <span className="font-bold leading-tight" style={{ color: mob ? (mob.mob!.loaded ? '#ffd76a' : threatColor(mob.mob!.level, p.level)) : '#7fd4ff' }}>{target.name}</span>
             <span className="whitespace-nowrap text-sm tabular-nums text-slate-200">Level {mob ? mob.mob!.level : captain!.level}, {Math.round(range!)} m</span>
           </div>
           <div className="mt-1.5 space-y-1">
@@ -140,74 +138,77 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
           {mob?.mob!.def.parts && <Parts zone={zone} mob={mob} />}
         </div>
       )}
-      {zone.hint && !zone.banner && !ship.isDestroyed && (
-        <div className={`${PANEL} ${target ? '' : 'mt-32'} flex w-max max-w-[26rem] items-center gap-3 px-3 py-1.5 text-sm`}>
-          <Crosshair size={18} className="shrink-0 text-amber-300" />
-          <span><b className="text-white">{zone.hint.title}.</b> {zone.hint.text}</span>
-        </div>
-      )}
-      </div>
 
       {/* Map and contracts */}
-      {!test && <div className="absolute right-3 top-3 flex w-60 flex-col items-end gap-2">
-        <div className="flex w-max min-w-full items-center justify-between gap-2">
-          <span className="rounded-lg bg-[#071621]/80 px-2.5 py-1.5 text-sm font-semibold text-white">{place}</span>
-          <div className="pointer-events-auto flex gap-1">
-            <button onClick={() => props.onHold?.('hold')} title="Inventory (I)" aria-label="Inventory" className={`${icon} relative`}>
-              <Package size={16} />
-              {p.fresh.length > 0 && <i className="absolute right-1 top-1 h-2 w-2 rounded-full bg-amber-300" />}
-            </button>
-            <button onClick={props.onShips} title="Change ship" aria-label="Change ship" className={icon}><Rocket size={16} /></button>
-            <button onClick={props.onToggleMap} title="Map (M)" aria-label="Map" className={icon}><MapIcon size={16} /></button>
-            <button onClick={props.onToggleMute} title={isMuted ? 'Sound on' : 'Sound off'} aria-label={isMuted ? 'Sound on' : 'Sound off'} className={icon}>
-              {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-            </button>
+      <div className={`${RIGHT_SIDE} ${test ? '!top-24' : ''}`}>
+        {!test && <>
+          <div className="flex w-max min-w-60 items-center justify-between gap-2">
+            <span className="rounded-lg bg-[#071621]/80 px-2.5 py-1.5 text-sm font-semibold text-white">{place}</span>
+            <div className="pointer-events-auto flex gap-1">
+              <button onClick={() => props.onHold?.('hold')} title="Inventory (I)" aria-label="Inventory" className={`${icon} relative`}>
+                <Package size={16} />
+                {p.fresh.length > 0 && <i className="absolute right-1 top-1 h-2 w-2 rounded-full bg-amber-300" />}
+              </button>
+              <button onClick={props.onShips} title="Change ship" aria-label="Change ship" className={icon}><Rocket size={16} /></button>
+              <button onClick={props.onToggleMap} title="Map (M)" aria-label="Map" className={icon}><MapIcon size={16} /></button>
+              <button onClick={props.onToggleMute} title={isMuted ? 'Sound on' : 'Sound off'} aria-label={isMuted ? 'Sound on' : 'Sound off'} className={icon}>
+                {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+              </button>
+            </div>
           </div>
-        </div>
-        <div className="pointer-events-auto rounded-full border border-slate-500/70">
-          <ZoneMap zone={zone} size={window.innerHeight < 660 ? 150 : 180} onFly={(x, z) => setCourse(ship, x, z)} />
-        </div>
-        <div className={`${PANEL} w-full space-y-2.5 p-3`}>
-          <div className="text-sm font-bold text-emerald-200">Contracts</div>
-          {p.contracts.map((c) => {
-            const def = contractDef(c.id)!;
-            const { goal } = def;
-            const area = AREAS.find((a) => a.id === def.area)!;
-            const what = goal.type === 'collect' ? `Collect ${MOBS[goal.kind!].drop}` : goal.kind ? `Destroy ${MOBS[goal.kind].name}s` : `Destroy anything in ${area.name}`;
-            return (
-              <div key={c.id} className="text-xs">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-[13px] font-semibold text-white">{def.title}</span>
-                  <span className="shrink-0 text-violet-200">{contractXp(def, p.level)} XP</span>
+          <div className="pointer-events-auto rounded-full border border-slate-500/70">
+            <ZoneMap zone={zone} size={window.innerHeight < 660 ? 130 : window.innerWidth <= 1520 && window.innerHeight < 800 ? 150 : 180} onFly={(x, z) => setCourse(ship, x, z)} />
+          </div>
+          <div className={`${PANEL} w-60 shrink-0 space-y-2.5 p-3 max-[1520px]:space-y-1.5 max-[1520px]:p-2`}>
+            <div className="text-sm font-bold text-emerald-200">Contracts</div>
+            {p.contracts.map((c) => {
+              const def = contractDef(c.id)!;
+              const { goal } = def;
+              const area = AREAS.find((a) => a.id === def.area)!;
+              const what = goal.type === 'collect' ? `Collect ${MOBS[goal.kind!].drop}` : goal.kind ? `Destroy ${MOBS[goal.kind].name}s` : `Destroy anything in ${area.name}`;
+              return (
+                <div key={c.id} className="text-xs">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-[13px] font-semibold text-white">{def.title}</span>
+                    <span className="shrink-0 text-violet-200">{contractXp(def, p.level)} XP</span>
+                  </div>
+                  <div className="flex justify-between text-slate-300"><span>{what}</span><span className="tabular-nums text-white">{c.have}/{goal.count}</span></div>
+                  <div className="flex items-center gap-1.5 text-slate-300 [@media(max-height:660px)]:hidden"><i className="h-2 w-2 rounded-full" style={{ background: area.color }} />{area.name}, level {def.level}+</div>
                 </div>
-                <div className="flex justify-between text-slate-300"><span>{what}</span><span className="tabular-nums text-white">{c.have}/{goal.count}</span></div>
-                <div className="flex items-center gap-1.5 text-slate-300"><i className="h-2 w-2 rounded-full" style={{ background: area.color }} />{area.name}, level {def.level}+</div>
-              </div>
-            );
-          })}
-        </div>
-      </div>}
-
-      {/* What happened */}
-      {!test && <div className="absolute bottom-3 left-3 w-[270px] max-[1500px]:bottom-[232px]">
-        {chatOpen && (
-          <div className="flex h-36 flex-col justify-end overflow-hidden text-[13px] leading-snug [mask-image:linear-gradient(transparent,#000_30%)] [text-shadow:0_1px_2px_#000,0_0_3px_#000]" aria-live="off">
-            {zone.chat.slice(-8).map((line) => (
-              <div key={line.id} style={{ color: line.color ?? (line.kind === 'loot' ? '#ffe2a0' : line.kind === 'chat' ? '#ffffff' : '#b9d6e3') }}>
-                {line.who && <span className="text-sky-300">{line.who}: </span>}{line.text}
-              </div>
-            ))}
+              );
+            })}
           </div>
-        )}
-        <button onClick={() => setChatOpen(!chatOpen)} className="pointer-events-auto mt-1 text-xs text-slate-300 hover:text-white">
-          {chatOpen ? 'Hide messages' : 'Show messages'}
-        </button>
-      </div>}
+        </>}
+
+        {/* What happened, and what to do */}
+        <div className={NEWS_SPOT}>
+          {!test && <div className="flex min-h-0 flex-col items-start justify-end">
+            {chatOpen && (
+              <div className="flex h-36 min-h-0 shrink flex-col justify-end overflow-hidden text-[13px] leading-snug [mask-image:linear-gradient(transparent,#000_30%)] [text-shadow:0_1px_2px_#000,0_0_3px_#000]" aria-live="off">
+                {zone.chat.slice(-8).map((line) => (
+                  <div key={line.id} style={{ color: line.color ?? (line.kind === 'loot' ? '#ffe2a0' : line.kind === 'chat' ? '#ffffff' : '#b9d6e3') }}>
+                    {line.who && <span className="text-sky-300">{line.who}: </span>}{line.text}
+                  </div>
+                ))}
+              </div>
+            )}
+            <button onClick={() => setChatOpen(!chatOpen)} className="pointer-events-auto mt-1 text-xs text-slate-300 hover:text-white">
+              {chatOpen ? 'Hide messages' : 'Show messages'}
+            </button>
+          </div>}
+          {zone.hint && !zone.banner && !ship.isDestroyed && (
+            <div className={`${PANEL} flex shrink-0 items-center gap-3 px-3 py-1.5 text-sm`}>
+              <Crosshair size={18} className="shrink-0 text-amber-300" />
+              <span><b className="text-white">{zone.hint.title}.</b> {zone.hint.text}</span>
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* Shields, skills and engines */}
       <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-end gap-2.5">
         <div className={`${PANEL} relative h-[196px] w-[172px] shrink-0 p-2.5`}>
-          <ShieldArcs ship={ship} filling={zone.modules.mirrored ? null : ship.recharge?.to} tints={zone.modules.mirrored ? { [zone.modules.mirrored]: '#eaf6ff' } : undefined} threats={zone.incoming().map((r) => r.from)} className="mx-auto h-[152px] w-[152px]" />
+          <ShieldArcs ship={ship} shift={ship.recharge?.picks ? null : ship.recharge} tints={zone.modules.mirrored ? { [zone.modules.mirrored]: '#eaf6ff' } : undefined} threats={zone.incoming().map((r) => r.from)} className="mx-auto h-[152px] w-[152px]" />
           {PARTS.some((part) => hurt[part] > 0) && (
             <div className="absolute inset-x-0 -top-1 flex -translate-y-full flex-col gap-1">
               {PARTS.filter((part) => hurt[part] > 0).map((part) => (
@@ -226,6 +227,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
             <span className="h-1 w-16 overflow-hidden rounded bg-black/60"><span className="block h-full bg-violet-300" style={{ width: percent(zone.chain.left, zone.chain.total) }} /></span>
           </div>
         )}
+        {!ship.isDestroyed && <JumpBar jump={jump} />}
         {alert ? <div className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm font-semibold ${alert.good ? 'bg-[#062318]/85 text-emerald-300' : 'bg-[#2a1405]/85 text-orange-300'}`}>
           {alert.text}
         </div> : zone.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{zone.aim}</div>}
@@ -245,7 +247,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
         </div>}
         </div>
         <div className={`${PANEL} pointer-events-auto h-[196px] w-[154px] shrink-0 p-3`}>
-          <FlightPanel engine={engine} status={jump.running ? 'Jump' : jump.wound > 0.1 ? `Jump in ${Math.max(0, JUMP.wind - jump.wound).toFixed(1)} s` : undefined} />
+          <FlightPanel engine={engine} status={jump.running ? 'Jump' : jump.wound > 0.1 ? 'Charging' : undefined} />
         </div>
       </div>
 

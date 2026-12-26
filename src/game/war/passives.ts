@@ -1,7 +1,7 @@
 /** What each hero ship does all the time, without a key. Ranks come from the points of its levels. */
 import type { ShipEntity } from '../../types';
 import { SpaceCombatEngine } from '../spaceCombatEngine';
-import { clamp, gap } from './craft';
+import { clamp, gapTo } from './craft';
 import type { Hero } from './heroes';
 import type { WarController } from './WarController';
 
@@ -62,7 +62,7 @@ export function passivePower({ setup, ranks, pressed, ship }: Hero, target: Ship
     }
     case 'siege_harrow': {
       const { from, to, damage } = PASSIVE.aim;
-      const far = gap(target.position, ship.position) - (target.craft?.station ? target.craft.def.room * 0.6 : 0);
+      const far = gapTo(target, ship.position);
       return 1 + damage[rank] * clamp((far - from) / (to - from), 0, 1);
     }
     default: return 1;

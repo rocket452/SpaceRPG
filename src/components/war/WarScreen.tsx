@@ -80,7 +80,7 @@ export const WarScreen: React.FC<WarScreenProps> = ({ mission, onSelectMission }
           <ThreeCanvas
             engine={game.engine}
             cameraMode="follow"
-            cornerClass="bottom-3 right-3 max-[1500px]:bottom-auto max-[1500px]:left-3 max-[1500px]:right-auto max-[1500px]:top-[182px]"
+            cornerClass="left-3 top-[182px]"
             selectedTargetId={war.player.ship.targetId}
             onSelectShip={(id) => war.select(game.engine, id)}
           />

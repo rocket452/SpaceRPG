@@ -1,6 +1,7 @@
 /**
  * Ships fly the same in every map, but in the open ones the ways are long. So a ship on a long course jumps: once it is out of
- * a fight and points the right way, the drive winds up and carries it there in a straight line.
+ * a fight and points the right way, the drive winds up and carries it there in a straight line. Any damage before it is
+ * ready breaks it off, and it has to start again. `fx/JumpGates.ts` shows how far it is.
  */
 import type { ShipEntity } from '../types';
 import { ShipFlightController } from './ShipFlightController';
@@ -8,15 +9,24 @@ import type { SpaceCombatEngine } from './spaceCombatEngine';
 import { soundManager } from '../audio/soundManager';
 
 /** A course longer than `least` is jumped after `wind` seconds. The jump ends `short` of the goal, or `wary` metres from an enemy. */
-export const JUMP = { wind: 2.5, speed: 90, least: 90, short: 42, wary: 58 };
+export const JUMP = { wind: 5, speed: 90, least: 90, short: 42, wary: 58 };
+
+/** Seconds that a broken jump is shown, before the drive can start again. */
+const BROKEN = 1.5;
+/** Sparks and sounds per second while it winds up. */
+const PULSES = 2.4;
 
 export interface Jump {
   running: boolean;
   /** Seconds that the drive has been winding up. */
   wound: number;
   pace: number;
+  /** For a moment after damage broke it off. */
+  broken: number;
+  /** Hull and shields at the last look, to notice damage of any kind. */
+  strength: number;
 }
-export const noJump = (): Jump => ({ running: false, wound: 0, pace: 0 });
+export const noJump = (): Jump => ({ running: false, wound: 0, pace: 0, broken: 0, strength: 0 });
 
 const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
@@ -56,10 +66,26 @@ export function runJump(dt: number, engine: SpaceCombatEngine, ship: ShipEntity,
     engine.emitEffect({ kind: 'warpIn', position: { ...ship.position }, color: '#8fe9ff' });
     return;
   }
-  const ready = !!to && far > least && calm && !flight.boost && Math.abs(wrap(way - ship.rotation.y)) < 0.12 && clear(way);
+  const strength = ship.hull + Object.values(ship.shields).reduce((sum, { current }) => sum + current, 0);
+  if (jump.wound > 0 && strength < jump.strength - 0.05) {
+    if (jump.wound > 0.3) {
+      jump.broken = BROKEN;
+      engine.emitEffect({ kind: 'jumpBroken', shipId: ship.id });
+      if (heard) soundManager.playJumpBroken();
+    }
+    jump.wound = 0;
+  }
+  jump.strength = strength;
+  jump.broken = Math.max(0, jump.broken - dt);
+  const ready = !jump.broken && !!to && far > least && calm && !flight.boost && Math.abs(wrap(way - ship.rotation.y)) < 0.12 && clear(way);
+  const before = Math.floor(jump.wound * PULSES);
   jump.wound = ready ? jump.wound + dt : Math.max(0, jump.wound - dt * 2);
+  if (ready && Math.floor(jump.wound * PULSES) > before) {
+    engine.emitEffect({ kind: 'jumpCharge', shipId: ship.id, share: jump.wound / wind });
+    if (heard) soundManager.playJumpCharge(jump.wound / wind);
+  }
   if (jump.wound < wind) return;
   Object.assign(jump, { running: true, pace: ship.speed });
   engine.emitEffect({ kind: 'burst', shipId: ship.id });
-  if (heard) soundManager.playPowerPreset();
+  if (heard) soundManager.playJump();
 }

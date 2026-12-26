@@ -23,6 +23,7 @@ const RED = colourOf('#ff3b30');
 const GOLD = new THREE.Color(1.0, 0.47, 0.02);
 const VIOLET = new THREE.Color(0.40, 0.13, 1.0);
 const ALLY_ENGINE = colourOf('#4fd8ff');
+const JUMP_LOST = colourOf('#ff5a44');
 const ENEMY_ENGINE = colourOf('#ff8242');
 const SHIELD = colourOf('#38bdf8');
 const REPAIR = colourOf('#34e09a');
@@ -282,6 +283,21 @@ export class CombatEffects {
       case 'burst':
         this.burst(ships.find((s) => s.id === event.shipId));
         break;
+      case 'jumpCharge': {
+        const ship = ships.find((s) => s.id === event.shipId);
+        if (ship) this.gather(ship.position, 9 + 5 * event.share, ALLY_ENGINE, Math.round(5 + 13 * event.share), 0.09 + 0.05 * event.share);
+        break;
+      }
+      case 'jumpBroken': {
+        const ship = ships.find((s) => s.id === event.shipId);
+        if (!ship) break;
+        const { x, y, z } = ship.position;
+        const way = { x: Math.sin(ship.rotation.y), y: 0.3, z: Math.cos(ship.rotation.y) };
+        const at = { x: x + way.x * 16, y: y + 1, z: z + way.z * 16 };
+        this.flash(at, 7, JUMP_LOST, 0.9, 0.3);
+        this.spray(at, way, JUMP_LOST, 30, 20, 0.12, 0.7);
+        break;
+      }
       case 'healWave':
         this.particles.ring(event.position, 0, 1, 0, REPAIR, 3, event.radius, 3.5, 1.5, 0.8, true);
         this.particles.ring(event.position, 0, 1, 0, SHIELD, 2, event.radius * 0.7, 2.5, 1.2, 0.6, true, 0.15);

@@ -51,7 +51,7 @@ export const CRUISER: ShipClass = {
 };
 
 /** Share of one full side that comes back per second. Much more and an even fight never ends. */
-export const STREAM = 0.0105;
+export const STREAM = 0.0026;
 export const INTERCEPT = { cooldown: 14, reach: 60 };
 /** A side with less than this share left counts as open. */
 export const OPEN = 0.2;

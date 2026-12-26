@@ -46,8 +46,8 @@ export const RAID = {
   turn: 17,                   // degrees per second
   /** Shares of the hull at which the light breaks out. */
   gates: [0.7, 0.33],
-  bolt: { damage: [420, 480, 530], every: [1.7, 1.6, 1.5] },
-  volley: { damage: [320, 370, 400], every: [6.5, 5.5, 5] },
+  bolt: { damage: [335, 385, 425], every: [1.7, 1.6, 1.5] },
+  volley: { damage: [255, 295, 320], every: [6.5, 5.5, 5] },
   sunlance: { damage: 1250, hits: 3, gap: 2.8, half: 0.36, reach: 118 },
   cinder: { marks: [1, 2, 2], radius: 15, damage: 1500, own: 740, burn: [12, 20, 16], burnRadius: 10, burnDamage: 200 },
   starfall: { radius: 14, damage: 3800, need: 3, miss: 1000 },

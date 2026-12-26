@@ -98,7 +98,7 @@ export const RaidScreen: React.FC<RaidScreenProps> = ({ kit, mission, onSelectMi
           <ThreeCanvas
             engine={attempt.engine}
             cameraMode="follow"
-            cornerClass="bottom-3 right-3 max-[1340px]:bottom-[210px]"
+            cornerClass="bottom-3 left-3 max-[1340px]:bottom-[210px] max-[1240px]:left-auto max-[1240px]:right-3"
             selectedTargetId={attempt.raid.player.ship.targetId}
             onSelectShip={(id) => attempt.raid.choose(id)}
           />

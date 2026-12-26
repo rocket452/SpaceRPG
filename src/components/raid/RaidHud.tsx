@@ -136,24 +136,24 @@ export const RaidHud: React.FC<RaidHudProps> = ({ raid, kit: map, isMuted, onTog
         )}
       </div>
 
-      {/* Crew talk */}
-      <div className="absolute bottom-3 left-3 w-64 space-y-0.5 text-[13px] leading-snug [text-shadow:0_1px_2px_#000,0_0_3px_#000] max-[1240px]:bottom-[232px]">
-        {said.map((line) => <div key={line.id} className="text-white"><span style={{ color: line.color }}>{line.who}: </span>{line.text}</div>)}
-      </div>
-
-      {/* First time that an attack is seen */}
-      {raid.lesson && raid.fighting && (
-        <div className={`${PANEL} absolute left-3 top-[356px] flex w-60 items-start gap-2.5 px-3 py-2.5 max-[1180px]:w-[168px] max-[1180px]:gap-1.5 max-[1180px]:px-2 max-[1180px]:text-xs`}>
-          {React.createElement(icons[raid.lesson.power], { size: 18, color: powers[raid.lesson.power].color, className: 'mt-0.5 shrink-0' })}
-          <span className="text-sm leading-snug"><b style={{ color: powers[raid.lesson.power].color }}>{powers[raid.lesson.power].name}.</b> {powers[raid.lesson.power].about}</span>
+      {/* Crew talk, and the first time that an attack is seen. Small windows have no room for them at the bottom right */}
+      <div className="absolute bottom-3 right-3 flex w-64 flex-col gap-2 max-[1240px]:bottom-[232px] max-[1240px]:left-3 max-[1240px]:right-auto">
+        <div className="space-y-0.5 text-[13px] leading-snug [text-shadow:0_1px_2px_#000,0_0_3px_#000]">
+          {said.map((line) => <div key={line.id} className="text-white"><span style={{ color: line.color }}>{line.who}: </span>{line.text}</div>)}
         </div>
-      )}
+        {raid.lesson && raid.fighting && (
+          <div className={`${PANEL} flex items-start gap-2.5 px-3 py-2.5 max-[1240px]:fixed max-[1240px]:left-3 max-[1240px]:top-[356px] max-[1240px]:w-60 max-[1180px]:w-[168px] max-[1180px]:gap-1.5 max-[1180px]:px-2 max-[1180px]:text-xs`}>
+            {React.createElement(icons[raid.lesson.power], { size: 18, color: powers[raid.lesson.power].color, className: 'mt-0.5 shrink-0' })}
+            <span className="text-sm leading-snug"><b style={{ color: powers[raid.lesson.power].color }}>{powers[raid.lesson.power].name}.</b> {powers[raid.lesson.power].about}</span>
+          </div>
+        )}
+      </div>
 
       {/* Own ship */}
       {stage !== 'won' && stage !== 'lost' && (
         <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-end gap-2.5">
           <div className={`${PANEL} h-[196px] w-[172px] shrink-0 p-2.5`}>
-            <ShieldArcs ship={ship} tints={map.sideColors} scorch={scorchOf(player)} toward={toward} filling={ship.recharge?.to} className="mx-auto h-[152px] w-[152px]" />
+            <ShieldArcs ship={ship} tints={map.sideColors} scorch={scorchOf(player)} toward={toward} shift={ship.recharge} className="mx-auto h-[152px] w-[152px]" />
             <div className="mt-1.5">
               <Bar part={ship.hull} whole={ship.maxHull} color={ship.hull / ship.maxHull > 0.3 ? '#2f9a63' : '#d2564a'} label={`Hull ${Math.ceil(ship.hull)} / ${ship.maxHull}`} />
             </div>
@@ -202,7 +202,7 @@ export const RaidHud: React.FC<RaidHudProps> = ({ raid, kit: map, isMuted, onTog
                   <span><kbd className={KEY}>C</kbd> dash, nothing can hit you</span>
                   <span><kbd className={KEY}>F</kbd> {map.callHint}</span>
                   <span>{role === 'healer' ? <><kbd className={KEY}>R</kbd> Heal Beam, <kbd className={KEY}>Tab</kbd> choose who gets it</> : <><kbd className={KEY}>V</kbd> camera behind the ship</>}</span>
-                  <span className="col-span-full"><kbd className={KEY}>Arrow keys</kbd> choose the shield side that recharges. It hardly works on a side that is being hit. <kbd className={KEY}>P</kbd> pauses</span>
+                  <span className="col-span-full"><kbd className={KEY}>Arrow keys</kbd> let one shield side take strength from the other three for 10 seconds, then again 20 seconds later. <kbd className={KEY}>P</kbd> pauses</span>
                 </div>
                 <ul className="space-y-1 text-sm">
                   {(map.duties?.[role] ?? kit.duties).map((duty) => <li key={duty} className="flex gap-2"><Hand size={15} className="mt-0.5 shrink-0 text-amber-300" />{duty}</li>)}

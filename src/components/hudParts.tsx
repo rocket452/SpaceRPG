@@ -1,9 +1,18 @@
 import React from 'react';
 import type { AimedGun } from '../game/gunnery';
+import { JUMP, type Jump } from '../game/jumpDrive';
 import { gunName } from '../game/shipGuns';
 
 /** Look of all panels over the battle. */
 export const PANEL = 'rounded-xl bg-[#071621]/80 text-slate-100';
+/**
+ * The same corners in every map: what the player aims at is at the bottom left, everything that pops up at the bottom right.
+ * RIGHT_SIDE is the whole column there, with the map at its top, so that messages only take the room that is left.
+ * In narrow windows both end above the controls.
+ */
+export const TARGET_SPOT = 'absolute bottom-3 left-3 w-[266px] min-[1720px]:w-80 max-[1520px]:bottom-[220px]';
+export const RIGHT_SIDE = 'absolute bottom-3 right-3 top-3 flex w-[266px] min-[1720px]:w-80 flex-col items-end gap-2 max-[1520px]:bottom-[220px]';
+export const NEWS_SPOT = 'mt-auto flex min-h-0 w-full flex-col justify-end gap-2';
 export const percent = (part: number, whole: number) => `${Math.max(0, Math.min(100, (part / (whole || 1)) * 100))}%`;
 
 export const Bar: React.FC<{ part: number; whole: number; color: string; label?: string; high?: string }> = ({ part, whole, color, label, high = 'h-4' }) => (
@@ -80,5 +89,18 @@ const GunKey: React.FC<{ name: string; hotkey: string; wait: number; total: numb
         <span className="text-xs tabular-nums text-slate-200">{ready ? hotkey : wait < 9.95 ? wait.toFixed(1) : Math.ceil(wait)}</span>
       </span>
     </button>
+  );
+};
+
+/** The jump drive winds up, or a hit just broke it off. */
+export const JumpBar: React.FC<{ jump: Jump }> = ({ jump }) => {
+  if (jump.broken > 0) return <div className="whitespace-nowrap rounded-md bg-[#3a0f0c]/90 px-3 py-1.5 text-sm font-semibold text-red-200">You were hit, the jump was stopped</div>;
+  if (jump.running || jump.wound < 0.1) return null;
+  return (
+    <div className="w-72 rounded-md bg-[#062430]/90 px-3 py-1.5">
+      <div className="flex justify-between text-sm font-semibold text-cyan-100"><span>Jump drive charging</span><span className="tabular-nums">{Math.max(0, JUMP.wind - jump.wound).toFixed(1)} s</span></div>
+      <div className="mt-1 h-1.5 overflow-hidden rounded bg-black/60"><div className="h-full bg-cyan-300" style={{ width: percent(jump.wound, JUMP.wind) }} /></div>
+      <div className="mt-0.5 text-center text-xs text-slate-300">Any hit stops it</div>
+    </div>
   );
 };

@@ -276,12 +276,12 @@ export class DirectionalShieldSystem {
 
   /**
    * Regenerates directional shield arcs based on PowerManagementController multipliers.
-   * Playtesting Adjustment Hook: Change baseRegenPerSec (e.g. 2.0 HP/s per arc) to balance shield recovery speed.
+   * Playtesting Adjustment Hook: Change baseRegenPerSec (0.5 HP/s per arc) to balance shield recovery speed.
    */
   public static regenerateShields(
     ship: ShipEntity,
     delta: number,
-    baseRegenPerSec: number = 2.0
+    baseRegenPerSec: number = 0.5
   ) {
     // Tick progressive shield transfer if active
     DirectionalShieldSystem.processShieldTransfer(ship, delta);

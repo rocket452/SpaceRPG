@@ -1,7 +1,7 @@
 /** Flies a cruiser in the duel. It weighs up headings: which guns reach, which side that shows, and how long the turn takes. */
 import type { ShieldArcKey, ShipEntity, Weapon } from '../../types';
 import { around, pointNose } from '../helm';
-import { SIDES, rechargeOf } from '../shieldRecharge';
+import { saveSide, SIDES } from '../shieldRecharge';
 import { ShipFlightController } from '../ShipFlightController';
 import type { Duel, Fighter } from './Duel';
 import { OPEN, Skill } from './duelData';
@@ -40,7 +40,7 @@ export class Captain {
     if (this.look <= 0) {
       this.look = this.skill.think * (0.8 + Math.random() * 0.4);
       this.decide(foe);
-      if (this.skill.recharges) rechargeOf(ship).to = this.worn();
+      if (this.skill.recharges) saveSide(ship);
     }
     this.dodge(duel);
     this.steer(foe, duel);
@@ -81,14 +81,6 @@ export class Captain {
     if (this.sinceChange < 3 || best.score < worth(this.wanted) + 45) return;
     this.wanted = best.choice;
     this.sinceChange = 0;
-  }
-
-  /** The most worn side that is not being shot at. */
-  private worn(): ShieldArcKey | null {
-    const { ship } = this.own;
-    const facing = sideAt(this.wanted);
-    const [side] = SIDES.filter((s) => s !== facing && this.share(ship, s) < 0.98).sort((a, b) => this.share(ship, a) - this.share(ship, b));
-    return side ?? null;
   }
 
   private distance = (foe: Fighter) => Math.hypot(foe.ship.position.x - this.own.ship.position.x, foe.ship.position.z - this.own.ship.position.z);

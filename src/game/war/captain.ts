@@ -1,10 +1,10 @@
 /** Flies a hero for the computer, by the same rules as the player: it earns, levels, shops, fights and runs away. */
 import type { ShipEntity, ShieldArcKey } from '../../types';
 import { around, pointNose, steerTo } from '../helm';
-import { SIDES } from '../shieldRecharge';
+import { saveSide } from '../shieldRecharge';
 import { isHeal } from '../shipGuns';
 import { SpaceCombatEngine } from '../spaceCombatEngine';
-import { bearing, gap, health, type Spot, wrap } from './craft';
+import { bearing, gap, gapTo, health, type Spot, wrap } from './craft';
 import type { Site } from './Camps';
 import { canRaise, type Hero, raise, type Track } from './heroes';
 import { type Item, itemById, priceOf } from './items';
@@ -149,7 +149,7 @@ export class Captain {
     const rich = !!next && hero.credits >= next.price * (hero.level > 5 ? 1.5 : 1.05);
     const calm = !war.foesNear(side, ship.position, 90).length;
     if (this.aim === 'shop' && !hero.docked && (rich || health(ship) < 0.85)) return;
-    if ((rich || health(ship) < 0.5) && (calm || (next && hero.credits > next.price * 2.5))) {
+    if ((rich || health(ship) < 0.6) && (calm || (next && hero.credits > next.price * 2.5))) {
       this.aim = 'shop';
       this.goal = commander.spot([0, 48]);
       return;
@@ -301,8 +301,7 @@ export class Captain {
     const { hero, war, skill } = this;
     const { ship, setup } = hero;
     const top = ship.shipClass.maxSpeed;
-    const room = foe.craft?.station ? foe.craft.def.room : 0;
-    const far = gap(ship.position, foe.position) - room;
+    const far = gapTo(foe, ship.position);
     const way = bearing(ship.position, foe.position);
     const near = war.foesNear(hero.side, ship.position, 34).length;
     this.turnIn -= dt;
@@ -390,11 +389,6 @@ export class Captain {
       this.shares[index] = 0;
       engine.fireWeapon(hero.ship, index, mark);
     });
-    // Recharges the side that is hit hardest
-    if (skill > 0.5 && hero.ship.recharge) {
-      const { ship } = hero;
-      const [weak] = [...SIDES].sort((a, b) => ship.shields[a].current / ship.shields[a].max - ship.shields[b].current / ship.shields[b].max);
-      ship.recharge!.to = ship.shields[weak].current < ship.shields[weak].max * 0.7 ? weak : null;
-    }
+    if (skill > 0.5) saveSide(hero.ship);
   }
 }

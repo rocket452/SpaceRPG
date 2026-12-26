@@ -48,13 +48,14 @@ const GOOD_AT: Record<string, number[]> = {
 const RULES: [string, string][] = [
   ['Two computer commanders', 'mine crystal, build stations and send out fleets. You do not give orders.'],
   ['You fly one hero ship.', 'Enemies lost near you give experience, and the ones you hit pay credits.'],
-  ['Every level makes you stronger', 'and gives you a point for an ability. Your ultimate opens at level 6. At your base you buy equipment.'],
+  ['Every level makes you stronger', 'and gives you a point for an ability. Your ultimate opens at level 6.'],
+  ['Your base repairs your hull', 'and sells equipment. Nowhere else does a hull repair itself.'],
   ['The enemy has a hero as well.', 'The war ends when a command station falls, usually after 20 to 30 minutes.'],
   ['Pirates and creatures', 'guard free moons and camp in the belts. Two packs far out guard relics that no shop has.'],
   ['After 8 minutes the Glass Colossus', 'comes to the middle. The last hit makes a whole fleet stronger for a while.'],
 ];
 const KEYS: [string, string][] = [
-  ['W A S D', 'fly'], ['Tab', 'pick a target'], ['Space', 'fire'], ['1 to 3', 'one weapon'], ['E Q R F', 'abilities'], ['6 to 9', 'upgrade'], ['Arrow keys', 'recharge a shield side'],
+  ['W A S D', 'fly'], ['Tab', 'pick a target'], ['Space', 'fire'], ['1 to 3', 'one weapon'], ['E Q R F', 'abilities'], ['6 to 9', 'upgrade'], ['Arrow keys', 'shift shields'],
   ['J', 'join the fleet'], ['K', 'fly home'], ['B', 'shop'], ['M', 'map'], ['P', 'pause'],
 ];
 

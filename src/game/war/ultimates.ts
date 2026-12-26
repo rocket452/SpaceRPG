@@ -6,7 +6,7 @@ import { soundManager } from '../../audio/soundManager';
 import type { ShipEntity } from '../../types';
 import { SIDES } from '../shieldRecharge';
 import { isGun } from '../shipGuns';
-import { bearing, gap, health, roll, type Spot } from './craft';
+import { bearing, gap, gapTo, health, roll, type Spot } from './craft';
 import type { Hero } from './heroes';
 import { AIR } from './osprey';
 import { repairShip, reward } from './support';
@@ -100,7 +100,7 @@ export const runs = (hero: Hero, classId: string) => kindOf(hero) === classId &&
 export function markOf(war: WarController, hero: Hero): ShipEntity | null {
   const { ship, side } = hero;
   const picked = war.find(ship.targetId);
-  if (picked && picked.team !== ship.team && gap(picked.position, ship.position) < barrage.reach) return picked;
+  if (picked && picked.team !== ship.team && gapTo(picked, ship.position) < barrage.reach) return picked;
   return war.foesNear(side, ship.position, barrage.reach).sort((a, b) => gap(a.position, ship.position) - gap(b.position, ship.position))[0] ?? null;
 }
 
@@ -337,7 +337,7 @@ export function wantsUltimate(war: WarController, hero: Hero, foe: ShipEntity | 
     }
     case 'carrier_osprey': {
       const mark = war.find(ship.targetId);
-      return !!foe && !!mark && gap(mark.position, ship.position) < AIR.reach && (danger > 250 || !!mark.craft?.station);
+      return !!foe && !!mark && gapTo(mark, ship.position) < AIR.reach && (danger > 250 || !!mark.craft?.station);
     }
     default: return danger > 260 && left > 0.4 && near.length >= 2;
   }

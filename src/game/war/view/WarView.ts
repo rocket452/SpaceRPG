@@ -1,5 +1,6 @@
 import { AirView } from './AirView';
 import * as THREE from 'three';
+import { JumpGates } from '../../../fx/JumpGates';
 import { createSector, lightZone } from '../../../fx/zones';
 import type { ShipEntity } from '../../../types';
 import { ChaseCamera } from '../../chaseCamera';
@@ -8,7 +9,7 @@ import { ShipModelBuilder } from '../../shipModelBuilder';
 import { zoneFog, ZoneSky } from '../../zone/view/ZoneSky';
 import { MobMarks, poseMob } from '../../zone/view/mobMarks';
 import { WILD } from '../campData';
-import { type Craft, gap, wrap } from '../craft';
+import { coreOf, type Craft, gap, wrap } from '../craft';
 import { HERO } from '../heroes';
 import { followers, LEAD } from '../rally';
 import { patientFor } from '../support';
@@ -31,6 +32,9 @@ const ICE = { dark: '0.05, 0.10, 0.21', light: '0.30, 0.56, 0.74', pale: '0.86, 
 /** Draws what only the war has: moons, belts and bases, stations that grow, the target ring and names. */
 export class WarView implements MapView {
   hovered: string | null = null;
+  private camera: THREE.PerspectiveCamera | null = null;
+  private readonly ray = new THREE.Raycaster();
+  private readonly spot = new THREE.Vector3();
   private readonly group = new THREE.Group();
   private readonly sky: ZoneSky;
   private readonly scenery: WarScenery;
@@ -47,12 +51,13 @@ export class WarView implements MapView {
   private readonly tricks: TrickMarks;
   private readonly ultimates: UltimateMarks;
   private readonly omen: Omen;
+  private readonly gates: JumpGates;
   /** Only for a Mason. */
   private readonly seam: SeamMark | null;
   private readonly aircraft: AirView[] = [];
   private readonly before: { fog: THREE.Scene['fog'] };
 
-  constructor(private readonly scene: THREE.Scene, container: HTMLElement, private readonly war: WarController) {
+  constructor(private readonly scene: THREE.Scene, private readonly container: HTMLElement, private readonly war: WarController) {
     this.sky = new ZoneSky([
       ...war.moons.map(({ def }) => ({ x: def.x, z: def.z, radius: 130, color: def.color })),
       { ...HOME.tide, radius: 190, color: '#2fb7c9' }, { ...HOME.cinder, radius: 190, color: '#d2583a' },
@@ -62,7 +67,10 @@ export class WarView implements MapView {
     this.tricks = new TrickMarks(war);
     this.ultimates = new UltimateMarks(war);
     this.omen = new Omen(war);
-    this.group.add(this.tricks.group, this.ultimates.group, this.omen.group);
+    this.gates = new JumpGates(war.heroes.map((hero) => ({
+      ship: hero.ship, jump: hero.jump, color: hero.side === 'tide' ? '#7fe6ff' : '#ff9a62', unseen: () => hero.side !== 'tide' && hero.slip > 0,
+    })));
+    this.group.add(this.tricks.group, this.ultimates.group, this.omen.group, this.gates.group);
     this.seam = war.player.works ? new SeamMark() : null;
     if (this.seam) this.group.add(this.seam.group);
     for (const hero of war.heroes) if (hero.air) {
@@ -92,8 +100,22 @@ export class WarView implements MapView {
     });
   }
 
+  /** A name, or a station anywhere on its body. */
   pick(x: number, y: number): string | null {
-    return this.labels.pick(x, y);
+    const named = this.labels.pick(x, y);
+    if (named || !this.camera) return named;
+    const { clientWidth, clientHeight } = this.container;
+    this.ray.setFromCamera(new THREE.Vector2((x / clientWidth) * 2 - 1, 1 - (y / clientHeight) * 2), this.camera);
+    let best: string | null = null;
+    let nearest = SIGHT;
+    this.war.all.forEach((s) => {
+      if (!s.craft!.station || s.isDestroyed) return;
+      const { x: atX, z: atZ } = s.position;
+      const far = this.ray.ray.origin.distanceTo(this.spot.set(atX, 2, atZ));
+      if (far > nearest || this.ray.ray.distanceToPoint(this.spot) > coreOf(s) * 0.85) return;
+      [best, nearest] = [s.id, far];
+    });
+    return best;
   }
   cull(view: THREE.Frustum) {
     this.scenery.cull(view);
@@ -172,6 +194,8 @@ export class WarView implements MapView {
     this.tricks.update(dt);
     this.ultimates.update(dt);
     this.omen.update(dt);
+    this.gates.update(dt);
+    this.camera = camera;
     this.aircraft.forEach((view) => view.update());
 
     const target = war.find(me.targetId);

@@ -10,7 +10,7 @@ export interface MinionHealthConfig {
   current_hull?: number;
   max_shield: number;
   current_shield?: number;
-  shield_recharge_rate?: number; // Shield HP recharged per second (default: 15.0)
+  shield_recharge_rate?: number; // Shield HP recharged per second (default: 3.75)
   shield_recharge_delay?: number; // Delay in seconds after damage before shield recharge starts (default: 3.5)
   last_hit_threshold?: number; // HP threshold for execution / last-hit indicator (default: 120.0)
 }
@@ -65,7 +65,7 @@ export class MinionHealth {
     this.max_shield = Math.max(0, config.max_shield);
     this.current_shield = config.current_shield !== undefined ? config.current_shield : this.max_shield;
 
-    this.shield_recharge_rate = config.shield_recharge_rate ?? 15.0;
+    this.shield_recharge_rate = config.shield_recharge_rate ?? 3.75;
     this.shield_recharge_delay = config.shield_recharge_delay ?? 3.5;
     this.last_hit_threshold = config.last_hit_threshold ?? 120.0;
 

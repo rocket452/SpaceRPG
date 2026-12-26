@@ -9,9 +9,9 @@ export const ZONE_TUNING = {
   maxLevel: 10,
   safeRadius: 62,             // around the outpost: nothing attacks, everything is repaired
   edge: 520,                  // ships are turned back here
-  calmAfter: 4,               // seconds without a hit before repairs start and the jump drive works
-  calmRepair: 0.03,           // share of hull and shields per second. Slow, so that the damage of one fight is still felt in the next
-  safeRepair: 0.22,
+  calmAfter: 4,               // seconds without a hit before shields recover faster and the jump drive works
+  calmShield: 0.012,          // shields out of a fight, share per second. Slow, so that the damage of one fight is still felt in the next. Hulls are only repaired at the outpost
+  safeRepair: 0.22,           // share of hull and shields per second there
   respawn: 4,                 // seconds until a lost ship is back at the outpost
   leash: 142.5,               // a mob gives up this far from its camp
   grudge: { time: 8, reach: 1.6 }, // but goes this much further while it was hurt in the last seconds
