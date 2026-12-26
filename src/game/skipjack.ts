@@ -3,7 +3,7 @@ import { Kit, ngon } from './lowPolyKit.ts';
 
 const GOLD = 0xffb52e, FIRE = 0x4cc9ff;
 
-/** Strike ship: a teardrop split down the middle with one big engine in the gap, and two turrets above it that turn (`turret0`, `turret1`, one for each gun). */
+/** Strike ship: a teardrop split down the middle with one big engine in the gap, a missile launcher on each half and one heavy missile above the middle (`heavy`). */
 export function buildSkipjack() {
   const k = new Kit();
   const [white, ice, steel, dark, sky, deep] = [0xf6f9fc, 0xcfdcea, 0x8fa3ba, 0x2c3a4e, 0x3fa0ee, 0x1d5fae];
@@ -16,42 +16,33 @@ export function buildSkipjack() {
     // drooped winglets with an antenna at each tip
     k.wing([[[1.8, -0.05, 0.4], [1.7, -0.05, -1.3], 0.13], [[2.6, -0.6, -0.9], [2.5, -0.6, -1.9], 0.06]], (_, i) => (i % 3 ? deep : sky));
     k.bar([2.6, -0.62, -1.7], [2.6, -0.62, 0.7], 0.12, 0.06, dark, 6);
-    // armour along the top of each half
-    k.bar([1.2, 0.38, 2.1], [1.45, 0.4, 0.2], 0.1, 0.16, steel, 4);
-    k.bar([1.45, 0.4, 0.2], [1.36, 0.38, -1.5], 0.16, 0.1, steel, 4);
+    // a launcher on each half with two tubes, in the colour of the swarm
+    k.block(1.32, 1.05, -0.95, 0.44, 0.92, 0.3, [white, ice, steel, dark], 0.18);
+    k.bar([1.32, 0.94, 0.7], [1.32, 0.94, -0.7], 0.07, 0.07, 0x3fb4ff, 4, k.glow);
+    for (const x of [1.1, 1.54]) {
+      k.bar([x, 0.6, 0.9], [x, 0.6, 1.32], 0.19, 0.19, dark, 8);
+      k.loft([ngon(1.52, 0.02, 8, x, 0.6), ngon(1.33, 0.14, 8, x, 0.6)], () => 0x3fb4ff, k.glow);
+    }
   });
   // one big engine burning in the gap
   k.loft([ngon(1.9, 0.26, 8), ngon(1.5, 0.42, 8), ngon(-1.6, 0.46, 8), ngon(-2.4, 0.56, 8)], (s, i) => (s === 2 ? (i % 2 ? GOLD : 0xd48a12) : i % 2 ? ice : steel));
   k.engine(0, 0, -2.75, 0.52, dark, FIRE, 0xffffff, 8);
   // a blunt nose in front of it, and what the turrets stand on
   k.loft([ngon(3.0, 0.12, 8), ngon(2.7, 0.3, 8), ngon(1.8, 0.42, 8)], (s, i) => (s === 0 ? GOLD : i % 2 ? steel : dark));
-  k.bar([0, 0.1, 1.65], [0, 0.5, 1.65], 0.8, 0.66, dark, 8);
-  k.bar([0, 0.1, -1.25], [0, 0.76, -1.25], 0.86, 0.7, dark, 8);
+  // the rail that the heavy missile lies on
+  k.bar([0, 0.35, 0.9], [0, 0.66, 0.9], 0.3, 0.16, dark, 6);
+  k.bar([0, 0.35, -1.3], [0, 0.66, -1.3], 0.34, 0.18, dark, 6);
+  k.bar([0, 0.66, 1.3], [0, 0.66, -1.8], 0.11, 0.11, steel, 4);
   const ship = k.finish('skipjack', 0.95);
 
-  const turret = (name: string, y: number, z: number, build: (t: Kit) => void) => {
-    const t = new Kit();
-    build(t);
-    const head = t.finish(name, 1.25);
-    head.position.set(0, y * 0.95, z * 0.95);
-    ship.add(head);
-  };
-  // the beam: one long barrel with light along it
-  turret('turret0', 0.78, 1.65, (t) => {
-    t.disc([0, 0, -0.05], [[0, 0.5], [0.4, 0.36], [0.52, -0.1], [0.34, -0.5], [-0.34, -0.5], [-0.52, -0.1], [-0.4, 0.36]], [[0.26, 0.55], [0.1, 1], [-0.2, 0.9]], (l, i) => (l === -1 ? white : i % 2 ? sky : deep));
-    t.bar([0, 0.03, 0.2], [0, 0.03, 1.55], 0.17, 0.11, dark, 6);
-    t.bar([0, 0.18, 0.35], [0, 0.14, 1.4], 0.06, 0.05, 0x3fb4ff, 4, t.glow);
-    t.ball([0, 0.03, 1.6], 0.15, (r) => (r < 2 ? 0xffffff : 0x3fb4ff), t.glow);
-  });
-  // the cannon: two short, thick ones
-  turret('turret1', 1.1, -1.25, (t) => {
-    t.disc([0, 0, -0.1], [[0.24, 0.52], [0.6, 0.2], [0.6, -0.3], [0.34, -0.6], [-0.34, -0.6], [-0.6, -0.3], [-0.6, 0.2], [-0.24, 0.52]], [[0.3, 0.6], [0.12, 1], [-0.24, 0.88]], (l, i) => (l === -1 ? white : i % 2 ? ice : steel));
-    t.both(() => {
-      t.bar([0.27, 0.02, 0.2], [0.27, 0.02, 1.3], 0.19, 0.16, dark, 6);
-      t.bar([0.27, 0.02, 1.05], [0.27, 0.02, 1.36], 0.22, 0.22, steel, 6);
-      t.ball([0.27, 0.02, 1.4], 0.14, (r) => (r < 2 ? 0xe9fff0 : 0x5be58c), t.glow);
-    });
-    t.bar([0, 0.3, -0.45], [0, 0.3, 0.1], 0.1, 0.1, 0x5be58c, 4, t.glow);
-  });
+  // a part of its own, because it is gone until the next one is loaded
+  const m = new Kit();
+  m.loft([ngon(2.3, 0.02, 8, 0, 1.0), ngon(1.8, 0.21, 8, 0, 1.0), ngon(1.25, 0.31, 8, 0, 1.0)], () => 0x5be58c, m.glow);
+  m.loft([ngon(1.25, 0.32, 8, 0, 1.0), ngon(0.85, 0.32, 8, 0, 1.0), ngon(-1.5, 0.32, 8, 0, 1.0), ngon(-1.9, 0.2, 8, 0, 1.0)], (s, i) => (s === 0 ? dark : i % 2 ? white : ice));
+  for (const way of [0.8, 2.35, 3.93, 5.5]) {
+    const [x, y] = [Math.cos(way), Math.sin(way)];
+    m.plate([[x * 0.28, 1 + y * 0.28, -0.9], [x * 0.78, 1 + y * 0.78, -1.75], [x * 0.78, 1 + y * 0.78, -2.05], [x * 0.24, 1 + y * 0.24, -1.8]], 0.04, sky, deep);
+  }
+  ship.add(m.finish('heavy', 0.95));
   return ship;
 }

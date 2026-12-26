@@ -7,19 +7,22 @@ import { createSector, lightZone } from '../../../fx/zones';
 import type { ShipEntity } from '../../../types';
 import { ChaseCamera } from '../../chaseCamera';
 import type { MapView } from '../../mapView';
+import { forHulls } from '../../gunOrder';
 import { ShipModelBuilder } from '../../shipModelBuilder';
 import { zoneFog, ZoneSky } from '../../zone/view/ZoneSky';
 import { MobMarks, poseMob } from '../../zone/view/mobMarks';
 import { WILD } from '../campData';
-import { coreOf, type Craft, gap, wrap } from '../craft';
+import { coreOf, type Craft, gap, gapTo, wrap } from '../craft';
 import { HERO } from '../heroes';
 import { followers, LEAD } from '../rally';
 import { patientFor } from '../support';
+import { missileOf } from '../missiles';
 import { LOAD } from '../unitAi';
 import type { WarController } from '../WarController';
 import { CRAFT, type CraftKind, FLEETS, HOME, type Side } from '../warData';
 import { poseColossus } from './colossusModel';
 import { buildWarModel } from './warModels';
+import { MissileGuide } from './MissileGuide';
 import { SeamMark } from './SeamMark';
 import { TrickMarks } from './TrickMarks';
 import { Omen } from './Omen';
@@ -58,6 +61,8 @@ export class WarView implements MapView {
   private readonly seam: SeamMark | null;
   private readonly kestrels: KestrelView[] = [];
   private readonly aircraft: AirView[] = [];
+  /** Only for a ship with missiles that bend. */
+  private readonly missiles?: MissileGuide;
   private readonly before: { fog: THREE.Scene['fog'] };
 
   constructor(private readonly scene: THREE.Scene, private readonly container: HTMLElement, private readonly war: WarController) {
@@ -81,6 +86,7 @@ export class WarView implements MapView {
       this.kestrels.push(view);
       this.group.add(view.group);
     }
+    if (missileOf(war.player.ship)) this.group.add((this.missiles = new MissileGuide()).group);
     for (const hero of war.heroes) if (hero.air) {
       const view = new AirView(hero.air);
       this.aircraft.push(view);
@@ -129,7 +135,11 @@ export class WarView implements MapView {
     this.scenery.cull(view);
   }
   moveCamera(dt: number, camera: THREE.PerspectiveCamera, orbit: { theta: number; phi: number }, zoom: number) {
-    this.chase.move(dt, camera, this.war.player.ship, orbit, zoom);
+    const { war } = this;
+    const { ship } = war.player;
+    const missile = war.watching ? missileOf(ship) : undefined;
+    const target = missile && war.find(ship.targetId);
+    this.chase.move(dt, camera, ship, orbit, zoom, target && target.team !== ship.team && gapTo(target, ship.position) < missile!.range + 15 ? target.position : undefined);
   }
 
   /** Poses the ships and stations of the fleets. Heroes are left to the usual code. */
@@ -138,7 +148,8 @@ export class WarView implements MapView {
     if (!craft) {
       const hero = this.war.heroOf(ship);
       if (hero) poseKestrel(this.war, hero, model);
-      if (hero?.setup.guns?.some((g) => g.barrel)) this.turnTurrets(ship, model);
+      const heavy = hero && missileOf(ship) && model.getObjectByName('heavy');
+      if (heavy) heavy.visible = !ship.weapons.some((w) => w.bends && forHulls(w) && w.currentCooldown > 0.4);
       return !!hero && this.tricks.fade(hero, model);
     }
     if (ship.mob) {
@@ -179,14 +190,6 @@ export class WarView implements MapView {
     return true;
   }
 
-  /** The turrets of a hero follow its target, and look ahead without one. */
-  private turnTurrets({ position, targetId }: ShipEntity, model: THREE.Group) {
-    const target = this.war.find(targetId);
-    const heads = (model.userData.turrets ??= [0, 1].map((i) => model.getObjectByName(`turret${i}`)).filter(Boolean)) as THREE.Object3D[];
-    const way = target ? Math.atan2(target.position.x - position.x, target.position.z - position.z) - model.rotation.y : 0;
-    heads.forEach((head) => (head.rotation.y += wrap(way - head.rotation.y) * (target ? 0.25 : 0.05)));
-  }
-
   /** A ship grows between the halls of a yard while it is being built. */
   private yard({ kind, side, making }: Craft, model: THREE.Group) {
     if (kind !== 'shipyard' && kind !== 'drydock') return;
@@ -215,6 +218,7 @@ export class WarView implements MapView {
     this.gates.update(dt);
     this.camera = camera;
     this.kestrels.forEach(view => view.update());
+    this.missiles?.update(war);
     this.aircraft.forEach((view) => view.update());
 
     const target = war.find(me.targetId);

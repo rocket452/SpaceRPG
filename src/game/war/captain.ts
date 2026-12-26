@@ -11,6 +11,7 @@ import type { Site } from './Camps';
 import { canRaise, type Hero, raise, type Track } from './heroes';
 import { type Item, itemById, priceOf } from './items';
 import { Magpie } from './magpie';
+import { aimMissiles, missileOf } from './missiles';
 import { fleeTricks, flyRobber, flyTricks, wayHome } from './trickPilots';
 import { LEAD } from './rally';
 import { outOfShells, wantsUltimate } from './ultimates';
@@ -61,6 +62,8 @@ export class Captain {
   private robbing = false;
   /** On its way out again after a pass, for ships that also shoot behind them. */
   private past = false;
+  /** How far it turns away from its target to bend its missiles. */
+  private swing = 0;
   private readonly shares: number[] = [];
   /** Seconds of a duel with the other hero, and how long it has had enough of that. */
   private duel = 0;
@@ -323,12 +326,12 @@ export class Captain {
     const far = gapTo(foe, ship.position);
     const way = bearing(ship.position, foe.position);
     const near = war.foesNear(hero.side, ship.position, 34).length;
-    // A turret ship never turns to shoot, so it can always look after its shields
-    const turrets = ship.weapons.some((w) => w.barrel);
-    this.turnIn -= dt * (turrets ? 2.5 : 1);
+    const missiles = missileOf(ship);
+    this.turnIn -= dt * (missiles ? 3 : 1);
     if (this.turnIn <= 0) {
       this.turnIn = 3 + Math.random() * 3;
       this.turn = this.better();
+      if (missiles) this.swing = aimMissiles(war, ship, foe, far);
     }
     const left = health(ship);
     const course = flyTricks(war, hero, { foe, far, way, danger, friends, turn: this.turn, skill });
@@ -369,7 +372,16 @@ export class Captain {
       ship.targetSpeed = top * course.pace;
       return;
     }
-    const torpedo = ship.weapons.find((w) => forHulls(w) && !w.barrel);
+    if (missiles && far < 74) {
+      const heading = way + this.swing;
+      pointNose(ship, heading + this.bend(heading, 30));
+      // Never closer than it has to be: it only speeds up once its nose points away
+      const off = Math.abs(wrap(heading - way));
+      const away = Math.abs(wrap(ship.rotation.y - way)) > 1.4;
+      ship.targetSpeed = top * (far < 46 ? (away ? 1 : 0) : off < 0.5 && far < 60 ? 0.15 : 0.5);
+      return;
+    }
+    const torpedo = ship.weapons.find(forHulls);
     if (torpedo && Math.abs(torpedo.localFacingAngle ?? 0) > 2) {
       // Weapons ahead and behind: it flies at its target, past it, and turns round again
       if (far < 16) this.past = true;
@@ -411,6 +423,9 @@ export class Captain {
       if (this.aim === 'hunt' || !target || Math.abs(wrap(bearing(target.position, hero.ship.position) - target.rotation.y)) < 2.2) return;
     }
     this.fireIn = 0.15;
+    // Missiles wait until the nose is where it should be, or they come in on the wrong side
+    const mark = missileOf(hero.ship) && war.find(hero.ship.targetId);
+    if (mark && Math.random() < skill && Math.abs(wrap(bearing(hero.ship.position, mark.position) + this.swing - hero.ship.rotation.y)) > 0.45) return;
     war.guns(hero).forEach(({ weapon, index, mark, ready, held }) => {
       if (!ready || held || !mark || isHeal(weapon)) return;
       // A person does not press the key at the very moment that a gun is ready

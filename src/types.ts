@@ -1,5 +1,6 @@
 import type { MobState } from './game/zone/zoneShips';
 import type { Craft } from './game/war/craft';
+import type { Bow } from './game/war/missiles';
 import type { Drive } from './game/flight';
 import type { Recharge } from './game/shieldRecharge';
 
@@ -102,8 +103,8 @@ export interface Weapon {
   against?: { shield: number; hull: number };
   /** Where a gun sits on the hull, and what is drawn there (weaponModels.ts). A broadside has the same gun on the right side as well. Other ships have theirs in the model already. */
   mountAt?: [number, number, number];
-  /** A turret on `mountAt` that turns to the target. Its shots leave this far from the middle of it. */
-  barrel?: number;
+  /** Missiles that fly in a bow around the target (war/missiles.ts): metres per second, how many leave at once, and how close is too close. */
+  bends?: { speed: number; shots: number; least: number };
   model?: string;
 }
 
@@ -384,6 +385,8 @@ export interface Projectile {
   seeksGap?: boolean;
   /** The map moves it and says whom it hits. */
   own?: boolean;
+  /** The way of a missile, how much of it is done, and where its target was last. */
+  bow?: Bow & { at: number; goal: { x: number; z: number }; edge: number };
 }
 
 export interface BeamEffect {

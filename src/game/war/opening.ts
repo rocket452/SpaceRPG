@@ -43,7 +43,7 @@ const FIRST_FIGHT: Record<string, string> = {
   siege_harrow: 'Point your nose at them and press E: the lance goes through all of them in one line. Q throws them back.',
   trial_halberd: 'Turn a side to one of them and fire until its shield is gone. Then point your bow at it and fire the torpedo.',
   sunring_corona: 'Point your nose at one of them and fire until its shield is gone. Then fly past it and send the torpedo out behind you.',
-  twin_pivot: 'Your turrets fire in every direction. Shoot with Space, and when a shield side gets low, turn so that a fresh one faces them.',
+  twin_pivot: 'The line shows the way of your missiles. Turn, and they come in on another side. Fire with Space, and stay more than 25 m away.',
   guard_rampart: 'E raises a wall in front of you that stops their shots, Q drags one of them in front of your guns.',
 };
 

@@ -33,6 +33,7 @@ import { type Item, priceOf } from './items';
 import { Siege } from './siege';
 import { forHulls } from '../gunOrder';
 import { MASON, WORKS, Works } from './mason';
+import { bowOf, flyMissile, missileOf, salvo, sideAt, whyNoMissile } from './missiles';
 import { Opening, OPENING } from './opening';
 import { fleetToJoin, followers, LEAD, meetingPoint, rallyRest } from './rally';
 import { countFoes, PASSIVE, passivePower, passiveShelter } from './passives';
@@ -102,6 +103,8 @@ export class WarController implements OpenMap {
   private serial = 0;
   private slow = 0;
   private aimless = 0;
+  /** The camera keeps the target of a ship with missiles in view. */
+  watching = true;
   private meetIn = 0;
   /** Where every shot was a step ago, for the walls. */
   private readonly flown = new WeakMap<Projectile, Spot>();
@@ -520,6 +523,7 @@ export class WarController implements OpenMap {
   /** The shots of the fleets. A bolt is meant for one ship, a torpedo hits whoever is in its way. */
   fly(shot: Projectile, dt: number): boolean {
     const target = this.find(shot.targetId);
+    if (shot.bow) return this.flyBow(shot, dt, target);
     const v = shot.velocity;
     const from = { ...shot.position };
     if (shot.homing && target) {
@@ -549,6 +553,25 @@ export class WarController implements OpenMap {
       return true;
     }
     return shot.isTorpedo && this.moons.some(({ def, rim }) => gap(def, shot.position) < rim - 2);
+  }
+
+  /** The missiles of a hero. They only hit the ship that they were meant for. */
+  launch(shooter: ShipEntity, weapon: Weapon, damage: number, target: ShipEntity) {
+    this.engine.projectiles.push(...salvo(shooter, weapon, target, damage, `war_${++this.serial}`));
+  }
+  private flyBow(shot: Projectile, dt: number, target: ShipEntity | undefined): boolean {
+    if (!shot.hasLaunched && (shot.launchDelay = (shot.launchDelay ?? 0) - dt) > 0) return false;
+    shot.hasLaunched = true;
+    const hero = this.heroOf(shot.ownerId);
+    const from = { ...shot.position };
+    const there = flyMissile(shot, dt, hero?.ship.weapons.find((w) => w.type === shot.weaponType && w.bends)?.bends?.speed ?? 40, target);
+    if (there && hero && target && !target.isDestroyed) {
+      const impact = SpaceCombatEngine.getTargetImpactPoint(target, { ...from, y: 0 });
+      this.engine.createImpactSparks(impact, shot.color, 10);
+      this.hit(hero, target, shot.damage, shot.weaponType, impact, 0.4, undefined, from);
+    } else if (there || (shot.bow!.at < 0.96 && this.blocked(from, shot.position))) this.fizzle(shot.position, null);
+    else return false;
+    return true;
   }
 
   // ---------------------------------------------------------------- Walls of light, and ships that are thrown about
@@ -1200,7 +1223,12 @@ export class WarController implements OpenMap {
   }
   /** Whether the shield on this side would stop a good part of a shot that is made for hulls. The last sparks of one do not count. */
   barred(mark: ShipEntity, from: ShipEntity, weapon: Weapon): boolean {
-    return forHulls(weapon) && this.shieldTo(mark, from) > weapon.baseDamage * (weapon.against?.shield ?? 1) * 0.3;
+    return forHulls(weapon) && (weapon.bends ? mark.shields[this.struckSide(from, mark)].current : this.shieldTo(mark, from)) > weapon.baseDamage * (weapon.against?.shield ?? 1) * 0.3;
+  }
+  /** The side of a ship that this one hits from here: the one that it sees, or where its missiles come in. */
+  struckSide(from: ShipEntity, mark: ShipEntity): ShieldArcKey {
+    if (missileOf(from)) return sideAt(mark, bowOf(from.position, from.rotation.y, mark.position).hit);
+    return SpaceCombatEngine.calculateShieldArcHit(mark.position, mark.rotation.y, from.position);
   }
   shieldTo(mark: ShipEntity, from: ShipEntity): number {
     return mark.shields[SpaceCombatEngine.calculateShieldArcHit(mark.position, mark.rotation.y, from.position)].current;
@@ -1212,6 +1240,7 @@ export class WarController implements OpenMap {
     return target && target.team !== ship.team && foes.includes(target) && this.reaches(ship, weapon, target) ? target : undefined;
   }
   private reaches(ship: ShipEntity, weapon: Weapon, m: ShipEntity): boolean {
+    if (weapon.bends) return !whyNoMissile(this, ship, m);
     return !!SpaceCombatEngine.aimAt(ship, weapon, m, weapon.range - 1) && !walled(ship.position, m.position);
   }
   /** Whom a hero would pick out of these, because a gun points there already. */
@@ -1236,7 +1265,7 @@ export class WarController implements OpenMap {
     const guns = this.guns();
     const chosen = which === undefined ? guns.filter((g) => !g.held) : guns.slice(which, which + 1);
     const saved = guns.findIndex((g) => g.held && g.ready);
-    if (which === undefined && !chosen.some((g) => g.mark) && saved >= 0) return this.say(ship.position, `A shield is in the way. ${saved + 1} fires the torpedo anyway`, 'note');
+    if (which === undefined && !chosen.some((g) => g.mark) && saved >= 0) return this.say(ship.position, `A shield is in the way. ${saved + 1} fires anyway`, 'note');
     const fired = engine.trigger.press(engine, ship, chosen);
     if (fired || chosen.some((g) => g.mark)) return;
     this.aimless = 1;
@@ -1575,7 +1604,7 @@ export class WarController implements OpenMap {
     const guns = this.guns().filter((g) => !g.held);
     // Guns only fire at the target, so it has to be one that is close
     const wrong = !close ? (this.foesNear('tide', ship.position, 60).length ? (target ? 'Your target is far away, Tab picks another' : 'Tab picks a target') : null)
-      : guns.some((g) => g.mark) ? null : walled(ship.position, target.position) ? 'The belt is in the way' : whyNoGun(ship, target, guns.map((g) => g.weapon));
+      : guns.some((g) => g.mark) ? null : missileOf(ship) ? whyNoMissile(this, ship, target) : walled(ship.position, target.position) ? 'The belt is in the way' : whyNoGun(ship, target, guns.map((g) => g.weapon));
     this.aimless = wrong ? this.aimless + dt : 0;
     this.aim = wrong && this.aimless > 0.4 ? wrong : engine.trigger.unsure ? FIRE_HINT : null;
   }

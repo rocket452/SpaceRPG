@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import type { SpaceCombatEngine } from '../game/spaceCombatEngine';
+import { missileOf } from '../game/war/missiles';
 import { guideOf } from './guideTexts';
 import { ArcIcon } from './yard/Berth';
 
@@ -9,6 +10,7 @@ const Key: React.FC<{ children: React.ReactNode; color?: string }> = ({ children
 
 /** Weapons, abilities and keys of the ship that the player flies, for the pause screen. */
 export const ShipGuide: React.FC<{ engine: SpaceCombatEngine }> = ({ engine }) => {
+  const missiles = !!missileOf(engine.player);
   const { name, role, about, guns, skills, keys } = useMemo(() => guideOf(engine), [engine]); // nothing changes while the game stands still
   return (
     <section aria-label="Ship guide" className="min-h-0 overflow-y-auto rounded-2xl border border-slate-600 bg-[#071621]/95 px-5 py-4 text-[13px] leading-snug text-slate-200">
@@ -30,7 +32,7 @@ export const ShipGuide: React.FC<{ engine: SpaceCombatEngine }> = ({ engine }) =
               </li>
             ))}
           </ul>
-          {guns.length > 1 && <p className="mt-2 text-xs text-slate-300">The arcs around your ship have the same colors. A button lights up when an enemy is inside its arc.</p>}
+          {guns.length > 1 && <p className="mt-2 text-xs text-slate-300">{missiles ? 'The line shows the way of your missiles, and the shield side that they will hit lights up. Turn the ship to bend it.' : 'The arcs around your ship have the same colors. A button lights up when an enemy is inside its arc.'}</p>}
         </div>
         <div>
           <h3 className="mb-1.5 text-sm font-bold text-white">Abilities</h3>

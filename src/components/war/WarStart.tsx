@@ -30,14 +30,14 @@ const ABILITIES: Record<string, string[]> = {
   carrier_osprey: ['Interceptors orbit and attack', 'Hold to rotate the bombing run, release to attack'],
   trial_halberd: ['Covers both sides of the ship. Breaks shields, does little to a hull', 'Covers 45° ahead. Breaks hulls, a shield stops nearly all of it'],
   sunring_corona: ['Covers 45° ahead. Three rounds in a row, good against shields and hulls', 'Covers 45° behind you. Breaks hulls, a shield stops nearly all of it'],
-  twin_pivot: ['Fires in every direction. Breaks shields, does little to a hull', 'Fires in every direction. Breaks hulls, a shield stops nearly all of it'],
+  twin_pivot: ['Four small missiles that break shields and do little to a hull', 'Breaks hulls, a shield stops nearly all of it. Send it in where the swarm made a gap'],
   works_mason: ['Digs crystal. Bring it to a refinery or a busy shipyard', 'Builds a turret in front of you'],
 };
 /** What each ship is good at, from 1 to 5. */
 const TRAITS = ['Mobility', 'Damage', 'Durability', 'Help for the fleet'];
 const GOOD_AT: Record<string, number[]> = {
   vanguard_brawler: [2, 4, 4, 2], vector_dragoon: [4, 4, 2, 1], sanctuary_support: [3, 2, 3, 5], raider_magpie: [5, 3, 1, 2], siege_harrow: [1, 5, 2, 2], guard_rampart: [2, 2, 5, 4], works_mason: [3, 1, 2, 5],
-  tactical_kestrel: [3, 4, 3, 3], trial_halberd: [3, 4, 3, 1], sunring_corona: [5, 4, 2, 1], twin_pivot: [4, 2, 4, 1],
+  tactical_kestrel: [3, 4, 3, 3], trial_halberd: [3, 4, 3, 1], sunring_corona: [5, 4, 2, 1], twin_pivot: [4, 4, 1, 1],
   carrier_osprey: [3, 4, 2, 4],
 };
 const RULES: [string, string][] = [

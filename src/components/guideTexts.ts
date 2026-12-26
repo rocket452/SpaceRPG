@@ -3,6 +3,7 @@ import { gunColor, gunsOf } from '../game/gunOrder';
 import { gunName } from '../game/shipGuns';
 import type { SpaceCombatEngine } from '../game/spaceCombatEngine';
 import { HERO, tracksOf, upgradeOf } from '../game/war/heroes';
+import { missileOf } from '../game/war/missiles';
 import { WarController } from '../game/war/WarController';
 import { SHIP_PART } from '../game/war/warShips';
 import { THROUGH_SHIELD } from '../game/zone/hulls';
@@ -29,7 +30,7 @@ const gunsFor = (weapons: Weapon[], damage: (w: Weapon) => number = (w) => w.bas
   gunsOf(weapons).map(({ weapon: w }, i) => ({
     key: String(i + 1), color: gunColor(i), name: gunName(w), arc: w.arcAngleDegrees ?? 360, facing: w.localFacingAngle ?? 0, both: w.firingArc === 'broadside',
     damage: Math.round(damage(w)), every: Math.round(w.cooldown * 10) / 10, range: Math.round(w.range),
-    note: w.disables ? `Knocks out ${w.disables} through an open side. A shield lets only ${Math.round(THROUGH_SHIELD * 100)}% through` : w.against ? about(w.against) : w.pulseGap ? `${w.pulseCount} rounds in a row` : undefined,
+    note: w.disables ? `Knocks out ${w.disables} through an open side. A shield lets only ${Math.round(THROUGH_SHIELD * 100)}% through` : w.against ? about(w.against) + (w.bends ? `. Not closer than ${w.bends.least} m` : '') : w.pulseGap ? `${w.pulseCount} rounds in a row` : undefined,
   }));
 
 function inWar(war: WarController): Guide {
@@ -49,7 +50,7 @@ function inWar(war: WarController): Guide {
   skills.splice(-1, 0, { key: 'R', name: lead.name, text: lead.text(Math.max(1, ranks.rally)), later: ranks.rally ? undefined : `From level ${HERO.leads[0]}` });
   return {
     name: setup.title, role: setup.role, about: SHIP_PART[setup.classId], guns: gunsFor(ship.weapons, (w) => w.baseDamage * damage), skills,
-    keys: [...FLY, ...FIRE, ...(setup.plain ? [] : [['6 to 9', 'spend a point'] as [string, string]]), ['J', 'join the fleet'], ['K', 'fly home'], ['B', 'items'], ['M', 'map'], SHIELD],
+    keys: [...FLY, ...FIRE, ...(setup.plain ? [] : [['6 to 9', 'spend a point'] as [string, string]]), ['J', 'join the fleet'], ['K', 'fly home'], ['B', 'items'], ['M', 'map'], ...(missileOf(ship) ? [['V', 'camera follows the target or the ship'] as [string, string]] : []), SHIELD],
   };
 }
 

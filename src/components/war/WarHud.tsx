@@ -161,7 +161,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
   const face = aim && SpaceCombatEngine.calculateShieldArcHit(aim.target.position, aim.target.rotation.y, {
     x: aim.target.position.x - Math.sin(aim.heading) * 30, y: 0, z: aim.target.position.z - Math.cos(aim.heading) * 30,
   });
-  const facing = face ?? (target && SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, ship.position));
+  const facing = face ?? (target && war.struckSide(ship, target));
   const range = target && gapTo(target, ship.position);
   const grounded = !!hero.air && (!enemy || (range ?? Infinity) > hero.air.reach);
   /** Ships fly to a spot beside the rock, not into it. */

@@ -9,13 +9,14 @@ import { SpaceCombatEngine } from '../src/game/spaceCombatEngine';
 import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { HERO, TRACKS, canRaise, learn, raise, xpToNext } from '../src/game/war/heroes';
 import { ITEMS, ROOM } from '../src/game/war/items';
-import { nextTurn, rockGap, wayLength } from '../src/game/war/belts';
+import { nearRock, nextTurn, rockGap, walled, wayLength } from '../src/game/war/belts';
 import { CAMPS_OF_WAR, COLOSSUS, WILD } from '../src/game/war/campData';
 import { FANG_CAMPS, FANG_MOONS } from '../src/game/war/twinFangs';
 import { MUSTER } from '../src/game/war/Commander';
 import { CORONA } from '../src/game/war/corona';
 import { HALBERD } from '../src/game/war/halberd';
 import { PIVOT } from '../src/game/war/pivot';
+import { courseOf, whyNoMissile } from '../src/game/war/missiles';
 import { MASON } from '../src/game/war/mason';
 import { HARROW, type Harrow, LANCE } from '../src/game/war/harrow';
 import { MAGPIE, type Magpie } from '../src/game/war/magpie';
@@ -163,9 +164,10 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   for (const [name, weapons] of flown) {
     const guns = gunsOf(weapons);
     const fields = guns.reduce((sum, { weapon }) => sum + (weapon.firingArc === 'broadside' ? 2 : 1), 0); // one gun can cover both sides
+    const inner = guns.some(({ weapon }) => weapon.bends) ? 1 : 0; // where missiles are too close
     const drawn = createWeaponArcs(weapons, 5.5, true).children.filter((c) => c.userData.gun !== undefined);
     const arcs = drawn.filter((c) => !c.userData.number) as THREE.Mesh<THREE.RingGeometry>[];
-    check(`${name}: an arc for each gun, and a number if there are several`, arcs.length === fields && drawn.length - arcs.length === (guns.length > 1 ? fields : 0), [arcs.length, drawn.length]);
+    check(`${name}: an arc for each gun, and a number if there are several`, arcs.length === fields + inner && drawn.length - arcs.length === (guns.length > 1 ? fields : 0), [arcs.length, drawn.length]);
     check(`${name}: each in the colour of its button, and no two the same`, guns.every(({ index }, i) => arcs.find((a) => a.userData.gun === index)!.userData.baseColor === new THREE.Color(gunColor(i)).getHex()) && new Set(arcs.map((a) => a.userData.baseColor)).size === guns.length);
     const wrong = guns.filter(({ weapon, index }) => {
       const parts = arcs.filter((a) => a.userData.gun === index).map((a) => a.geometry.parameters);
@@ -1044,7 +1046,8 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
 
 /** A ship of the war far from everybody else, and enemies around it. */
 const alone = (classId: string) => {
-  const war = new WarController(classId, 'even');
+  // Always the same enemy hero, because the wall of a Rampart stops shots
+  const war = new WarController(classId, 'even', { rival: 'tactical_kestrel' });
   const engine = war.createEngine();
   const { player: me } = war;
   Object.assign(me.ship.position, { x: -300, z: -100 });
@@ -1276,47 +1279,98 @@ const alone = (classId: string) => {
   }
 }
 
-// The Pivot is the turret ship: both guns reach everywhere, and their shots leave from barrels that follow the target
+// The Pivot is the missile ship: no arcs, but its heading decides which side of the target its missiles hit
 {
-  const fresh = () => alone(PIVOT.classId);
-  const [beam, cannon] = PIVOT.guns!;
   const deg = Math.PI / 180;
-  const ways = [0, 45, 90, 135, 180, -135, -90, -45];
-  const reach = ways.map((way) => {
-    const { war, at } = fresh();
-    at(way * deg);
-    return war.guns().map((g) => (g.mark ? g.weapon.name[0] : '')).join('');
-  });
-  check('the Pivot: both turrets reach in every direction', reach.every((r) => r === 'BC'), reach);
-  check('but not as far as the guns of the other plain ships', [...HALBERD.guns!, ...CORONA.guns!].every((g) => g.range > Math.max(beam.range, cannon.range)));
-  check('it hits less hard than the Halberd, behind stronger shields', beam.baseDamage < 0.75 * HALBERD.guns![0].baseDamage && cannon.baseDamage < 0.75 * HALBERD.guns![1].baseDamage && [HALBERD, CORONA].every((s) => s.shield < PIVOT.shield));
+  const [swarm, heavy] = PIVOT.guns!;
+  /** A target straight ahead of where the ship looked at first, that keeps its nose to it and does not move. */
+  const scene = (turned: number, far = 45, kind: 'cruiser' | 'command' = 'cruiser') => {
+    const all = alone(PIVOT.classId);
+    const { war, me, engine } = all;
+    const foe = war.add(kind, 'cinder', { x: -300, z: -100 + far }, Math.PI);
+    foe.hull = foe.maxHull = 5000;
+    SIDES.forEach((s) => (foe.shields[s].current = foe.shields[s].max = 300));
+    me.ship.targetId = foe.id;
+    me.ship.rotation.y = turned * deg;
+    ShipFlightController.initFlightState(me.ship);
+    const [x, z] = [foe.position.x, foe.position.z];
+    const run = (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 20) {
+        engine.update(1 / 20);
+        Object.assign(foe.position, { x, z });
+        foe.rotation.y = Math.PI;
+        SIDES.forEach((s) => (me.ship.shields[s].current = me.ship.shields[s].max));
+      }
+    };
+    return { ...all, foe, run };
+  };
+  // Port is on the +X side of a ship that looks along +Z, so on the other side for one that looks back at it
+  for (const [turned, side] of [[0, 'front'], [28, 'front'], [75, 'starboard'], [-75, 'port'], [160, 'back'], [-160, 'back']] as const) {
+    const { war, engine, me, foe, run } = scene(turned);
+    check('the guide and the panel name the side before', war.struckSide(me.ship, foe) === side, [turned, war.struckSide(me.ship, foe)]);
+    war.fire(engine, 0);
+    check('a swarm leaves at once', engine.projectiles.filter((p) => p.bow).length === swarm.bends!.shots);
+    run(7);
+    const lost = SIDES.filter((s) => foe.shields[s].current < 280);
+    check(`turned by ${turned} degrees, the missiles hit the ${side}`, lost.join() === side && 300 - foe.shields[side].current > 0.85 * swarm.baseDamage && foe.hull === 5000, [lost, foe.shields]);
+  }
+  for (const [turned, side] of [[0, 'front'], [80, 'starboard'], [165, 'back']] as const) {
+    const { war, engine, foe, run, reload } = scene(turned);
+    war.fire(engine);
+    check('Space saves the heavy missile from a shield', reload().join() === 'true,false', reload());
+    foe.shields[side].current = 0;
+    war.fire(engine);
+    check('and sends it once the side that it would hit is open', reload()[1]);
+    foe.shields[side].max = 0;
+    run(7);
+    check('it goes into the hull there', 5000 - foe.hull > 0.85 * heavy.baseDamage, [turned, 5000 - foe.hull]);
+  }
+  {
+    // Somebody right in the way is not hit, because ships only fire at their target
+    const { war, engine, run } = scene(0);
+    const other = war.add('cruiser', 'cinder', { x: -300, z: -78 }, Math.PI);
+    const before = other.hull + SIDES.reduce((sum, s) => sum + other.shields[s].current, 0);
+    war.fire(engine, 0);
+    for (let i = 0; i < 30; i++) {
+      run(0.05);
+      Object.assign(other.position, { x: -300, z: -78 });
+    }
+    check('missiles only hit the ship they were meant for', other.hull + SIDES.reduce((sum, s) => sum + other.shields[s].current, 0) === before);
+  }
+  {
+    const { war, engine, me, foe, reload } = scene(0, 18);
+    war.fire(engine);
+    check('up close no missile leaves', !reload().some(Boolean) && /Too close/.test(whyNoMissile(war, me.ship, foe) ?? ''), reload());
+    const gone = scene(0, 95);
+    gone.war.fire(gone.engine);
+    check('and none from too far away', !gone.reload().some(Boolean));
+  }
+  {
+    // A base is large: the way round it is wider, and still ends at its shield
+    const { war, engine, foe, run } = scene(150, 85, 'command');
+    war.fire(engine, 0);
+    run(9);
+    check('missiles go round a station as well', foe.shields.back.current < 300 || foe.hull < 5000, [foe.shields, foe.hull]);
+  }
+  {
+    // The belts stop them, and the guide knows it before
+    const { war, me } = alone(PIVOT.classId);
+    let seen = 0;
+    let round = 0;
+    for (let i = 0; i < 400 && !(seen && round); i++) {
+      const at = { x: Math.sin(i) * 260, z: Math.cos(i * 1.7) * 260 };
+      const to = { x: at.x + Math.sin(i * 0.7) * 60, z: at.z + Math.cos(i * 0.7) * 60 };
+      if (nearRock(at.x, at.z, 8) || nearRock(to.x, to.z, 8) || !walled(at, to)) continue;
+      Object.assign(me.ship.position, at);
+      const foe = war.add('cruiser', 'cinder', to, 0);
+      const free = [0, 1.2, -1.2, 2.2, -2.2].map((turn) => courseOf(war, me.ship, foe, i * 0.7 + turn).stopped === null);
+      if (!free[0]) seen++;
+      if (!free[0] && free.some(Boolean)) round++;
+    }
+    check('a belt between them stops a straight missile, and some can be bent around it', seen > 0 && round > 0, [seen, round]);
+  }
+  check('a missile ship cannot take much', [HALBERD, CORONA].every((s) => s.shield > PIVOT.shield && s.hull > PIVOT.hull));
   check('only the player flies the Pivot', !FIGHTERS.includes(PIVOT));
-  for (const way of [0, 90, 180, -90]) {
-    const { war, engine, at, run } = fresh();
-    const foe = at(way * deg);
-    const hull = foe.hull;
-    foe.shields.back.current = foe.shields.back.max = 400;
-    war.fire(engine);
-    const from = engine.beamEffects[0]?.sourcePos;
-    const [x, z] = [from.x + 300 - Math.sin(way * deg) * beam.barrel!, from.z + 100 - beam.mountAt![2] - Math.cos(way * deg) * beam.barrel!];
-    check('the beam leaves from the end of its barrel', Math.hypot(x, z) < 0.15, [way, x, z]);
-    run(1.5);
-    check('it breaks the shield, not the hull, and Space saves the cannon', foe.hull === hull && 400 - foe.shields.back.current > 0.85 * beam.baseDamage && !(war.player.ship.weapons[1].currentCooldown > 0), foe.shields.back.current);
-  }
-  for (const way of [0, 90, 180]) {
-    const { war, engine, at, reload, run } = fresh();
-    const foe = at(way * deg);
-    foe.hull = foe.maxHull = 3000;
-    SIDES.forEach((s) => (foe.shields[s].current = foe.shields[s].max = 0));
-    war.fire(engine);
-    check('Space fires both at an open side', reload().join() === 'true,true', reload());
-    run(1.5);
-    check('the cannon breaks the hull', 3000 - foe.hull > 0.85 * cannon.baseDamage, 3000 - foe.hull);
-  }
-  const { war, engine, at } = fresh();
-  at(0);
-  war.fire(engine, 1);
-  check('its own key fires the cannon into a shield as well', war.player.ship.weapons[1].currentCooldown > 0 && !(war.player.ship.weapons[0].currentCooldown > 0));
 }
 
 // The Mason mines and builds with the crystal of its whole fleet

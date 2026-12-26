@@ -1275,13 +1275,7 @@ export class SpaceCombatEngine {
       // With a barrel on each side, the one on the side of the target fires
       const right = weapon.firingArc === 'broadside' && targetPos && (targetPos.x - shooter.position.x) * cos - (targetPos.z - shooter.position.z) * sin < 0;
       const x = right ? -out : out;
-      const at = { x: shooter.position.x + x * cos + z * sin, y: shooter.position.y + y + 0.25, z: shooter.position.z + z * cos - x * sin };
-      if (weapon.barrel) {
-        const way = targetPos ? Math.atan2(targetPos.x - at.x, targetPos.z - at.z) : shooter.rotation.y;
-        at.x += Math.sin(way) * weapon.barrel;
-        at.z += Math.cos(way) * weapon.barrel;
-      }
-      return at;
+      return { x: shooter.position.x + x * cos + z * sin, y: shooter.position.y + y + 0.25, z: shooter.position.z + z * cos - x * sin };
     }
     const shieldRadius = ShipModelBuilder.getShieldRadius(shooter.shipClass.modelType) || 4.5;
     const hullOffset = Math.max(1.8, shieldRadius * 0.45); // Emitter location on hull edge
@@ -1375,7 +1369,10 @@ export class SpaceCombatEngine {
     const sourcePos = SpaceCombatEngine.getWeaponHardpointPosition(shooter, weapon, weaponIndex, aim);
     const isPulseWeapon = !!weapon.isPulse || weapon.type === 'heavy_cannon' || (weapon.id.includes('pulse') && !weapon.id.includes('stripper'));
 
-    if (weapon.isTorpedo) {
+    if (weapon.bends && target && this.openMap?.launch) {
+      this.openMap.launch(shooter, weapon, finalDamage, target);
+      soundManager.playTorpedoLaunch(weapon.type === 'quantum_torpedo');
+    } else if (weapon.isTorpedo) {
       // Create physical traveling torpedo projectile launching straight ahead relative to ship heading
       const { guided } = weapon;
       const speed = guided?.speed ?? 45;

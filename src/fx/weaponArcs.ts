@@ -82,7 +82,7 @@ export function createWeaponArcs(weapons: Weapon[], shieldRadius = 5.5, numbers 
   const guns = gunsOf(weapons);
   let circles = 0;
   guns.forEach(({ weapon, index }, key) => {
-    const { id, firingArc: arcType, range = 88, disables } = weapon;
+    const { id, firingArc: arcType, range = 88, disables, bends } = weapon;
     const data: ArcData = { arcType, baseColor: new THREE.Color(gunColor(key)).getHex(), gun: index, id };
     const sectors = sectorsOf(weapon);
     const sideOf = (middle: number) => (sectors.length < 2 ? undefined : Math.cos(middle) > 0 ? 1 : -1);
@@ -90,6 +90,8 @@ export function createWeaponArcs(weapons: Weapon[], shieldRadius = 5.5, numbers 
       const whole = length > 6.28;
       // The first circle is as wide as its gun shoots, more of them lie just inside it
       const outer = whole ? range - 2 * circles++ : range;
+      // Missiles need some room, so nothing inside this circle can be hit
+      if (bends && circles === 1) lay(createSector(bends.least - 0.7, bends.least, start, length, data.baseColor), { ...data, whole });
       lay(createSector(whole || disables ? outer - 1.6 : inner, outer, start, length, data.baseColor), { ...data, whole, rim: !!disables, wide: length > 2.2, side: sideOf(start + length / 2) }, disables ? 0.04 : -0.02);
     });
     if (!numbers || guns.length < 2 || !sectors.length) return;

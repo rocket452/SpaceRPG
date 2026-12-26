@@ -28,6 +28,8 @@ export interface OpenMap {
   saves(ship: ShipEntity): boolean;
   /** Where a torpedo has to go to reach a side without a shield, measured from the middle of its target. */
   wayIn(ship: ShipEntity, from: Spot): Spot | undefined;
+  /** Sends off missiles that fly in a bow, see `Weapon.bends`. */
+  launch?(shooter: ShipEntity, weapon: Weapon, damage: number, target: ShipEntity): void;
   /** Moves a shot that belongs to the map, see `Projectile.own`. Returns true when it is gone. */
   fly?(shot: Projectile, dt: number, engine: SpaceCombatEngine): boolean;
   update(dt: number, engine: SpaceCombatEngine): void;
