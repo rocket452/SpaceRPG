@@ -52,11 +52,12 @@ export const WarScreen: React.FC<WarScreenProps> = ({ mission, onSelectMission }
     soundManager.playPickup();
     war.revision++;
   }, [war]);
-  const join = () => {
-    const at = war?.commanders.tide.plan.at;
-    if (at) setCourse(war.player.ship, at.x, at.z);
+  const join = () => { war?.join(); };
+  const home = () => {
+    if (!war) return;
+    war.player.joining = false;
+    setCourse(war.player.ship, HOME.tide.x, HOME.tide.z + 60);
   };
-  const home = () => war && setCourse(war.player.ship, HOME.tide.x, HOME.tide.z + 60);
   const rally = () => { war?.callRally(); };
   const map = () => setShowMap((on) => !on);
   const shop = () => setShowShop(true);
@@ -84,7 +85,7 @@ export const WarScreen: React.FC<WarScreenProps> = ({ mission, onSelectMission }
             <WarHud
               war={war} engine={game.engine} isMuted={isMuted} showMap={showMap}
               onToggleMap={map} onToggleMute={() => setIsMuted(soundManager.toggleMute())} onShop={shop} onLeave={() => setLeaving(true)}
-              onFire={fire} onSkillDown={skillDown} onSkillUp={skillUp} onSpecial={special} onRally={rally} onRaise={improve}
+              onFire={fire} onSkillDown={skillDown} onSkillUp={skillUp} onSpecial={special} onRally={rally} onJoin={join} onRaise={improve}
             />
           )}
           {showShop && <WarShop war={war} onClose={() => setShowShop(false)} />}

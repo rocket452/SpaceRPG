@@ -102,3 +102,87 @@ export function buildMason() {
   });
   return k.finish('mason');
 }
+
+/** Raider: a bird in dark plumage. Narrow body, long split wings, big engines, and a claw that holds the siphon. */
+export function buildMagpie() {
+  const k = new Kit();
+  const last = 9, sym = (i: number) => Math.min(i, last - i);
+  k.disc([0, 0.1, 0.6], halves([[0, 3.4], [0.34, 2.5], [0.82, 0.9], [0.95, -0.7], [0.62, -2.2], [0, -3.0]]),
+    [[0.62, 0.2], [0.48, 0.55], [0.06, 1], [-0.2, 0.72], [-0.34, 0.3]],
+    (l, i) => (l < 0 ? (l === -1 ? A.teal : A.night) : l === 0 ? A.night : l === 1 ? (sym(i) === 0 ? A.pearl : sym(i) < 3 ? A.night : 0x1f4a5e) : l === 2 ? A.pearl : A.shell));
+  // claw with the siphon under the nose
+  k.both(() => {
+    k.tube([[[0.3, -0.2, 2.2], 0.2], [[0.95, -0.35, 3.1], 0.19], [[1.05, -0.35, 4.1], 0.13], [[0.55, -0.3, 4.9], 0.02]], 5, (s, i) => (s === 2 ? A.gold : i % 2 ? A.pearl : A.shell));
+    // three long feathers a side, the front one longest
+    k.wing([[[0.6, 0.16, 1.5], [0.6, 0.14, -0.4], 0.17], [[2.1, 0.3, 0.7], [2.0, 0.3, -0.8], 0.13], [[3.9, 0.12, -1.2], [3.6, 0.12, -2.1], 0.08], [[5.1, -0.3, -3.3], [4.9, -0.3, -3.7], 0.03]],
+      (s, i) => [[A.pearl, A.shell], [A.night, 0x1f4a5e], [A.teal, A.deep]][s][i % 3 === 0 ? 0 : 1]);
+    k.wing([[[0.6, 0.12, -0.5], [0.55, 0.1, -1.6], 0.12], [[1.9, 0.18, -1.3], [1.8, 0.18, -2.2], 0.1], [[3.4, 0, -3.1], [3.2, 0, -3.7], 0.03]],
+      (s, i) => [[A.pearl, A.shell], [A.teal, A.deep]][s][i % 3 === 0 ? 0 : 1]);
+    k.nacelle(1.12, -0.12, -0.7, -4.2, 0.42, [0x1f4a5e, A.night, A.night], A.gold, A.glow);
+    // forked tail
+    k.wing([[[0.2, 0.3, -1.8], [0.15, 0.3, -2.9], 0.09], [[0.55, 0.85, -3.6], [0.5, 0.85, -4.7], 0.03]], (_, i) => (i % 3 ? A.night : A.teal));
+  });
+  k.ball([0, -0.3, 4.0], 0.42, (r, i) => ((r + i) % 2 ? 0xe8ffff : A.glow), k.glow);
+  k.lamps([[2.05, 0.46, 0.2], [-2.05, 0.46, 0.2]], 0.1, A.warm);
+  return k.finish('magpie');
+}
+
+/** Siege ship: two long rails with the lance between them, and legs that lock it in place. */
+export function buildHarrow() {
+  const k = new Kit();
+  const last = 9, sym = (i: number) => Math.min(i, last - i);
+  k.disc([0, 0, -2.9], halves([[0, 2.3], [1.1, 1.7], [1.65, 0.3], [1.45, -1.3], [0.8, -2.3], [0, -2.6]]),
+    [[1.05, 0.28], [0.9, 0.52], [0.52, 0.8], [0, 1], [-0.46, 0.76], [-0.66, 0.36]],
+    (l, i) => (l < 0 ? (l === -1 ? A.gold : A.night) : [A.pearl, i % 2 ? A.teal : A.deep, sym(i) === 0 ? A.gold : i % 2 ? A.pearl : A.shell, A.mist, A.night][l]));
+  k.both(() => {
+    // the rails
+    k.loft([slice(-1.6, 0.36, 0.42, -0.42, 0.6, 0.6, 0, 0.92), slice(0.8, 0.34, 0.46, -0.4, 0.6, 0.6, 0, 0.84), slice(4.0, 0.27, 0.36, -0.32, 0.6, 0.6, 0, 0.72), slice(6.3, 0.2, 0.26, -0.24, 0.6, 0.6, 0, 0.62), slice(7.1, 0.03, 0.05, -0.05, 0.6, 0.6, 0, 0.6)],
+      (s, i) => (s === 3 ? (i % 2 ? A.gold : A.amber) : i === 0 ? A.pearl : i === 1 || i === 5 ? (s === 1 ? A.teal : A.shell) : i < 0 ? A.night : A.mist));
+    // folding legs
+    const leg = (z: number, out: number, back: number) => {
+      k.bar([1.2, 0.1, z], [out, 0.55, z + back * 0.5], 0.26, 0.2, A.shell);
+      k.bar([out, 0.55, z + back * 0.5], [out + 1.0, -0.65, z + back], 0.22, 0.12, A.deep);
+      k.disc([out + 1.0, -0.72, z + back], oval(0.42, 0.42, 6), [[0.14, 0.5], [0, 1], [-0.12, 0.8]], () => A.gold);
+    };
+    leg(-1.7, 2.3, 0.9); leg(-4.1, 2.2, -0.7);
+    k.nacelle(0.95, 0.5, -3.6, -6.5, 0.4, [A.pearl, A.shell, A.night], A.gold, A.glow);
+  });
+  // coils around the rails, and the lance between them
+  [0.4, 2.1, 3.8].forEach((z, i) => k.band(10, (j) => { const a = (j / 10) * TAU, w = 1.42 - i * 0.14, h = 0.86 - i * 0.1; const at = (g: number, dz: number): V => [Math.cos(a) * w * g, Math.sin(a) * h * g, z + dz]; return [at(1, 0.16), at(1.1, 0), at(1, -0.16), at(0.9, 0)]; }, (_, s) => (s < 2 ? A.gold : A.amber)));
+  k.shard([0, 0, -0.9], [0, 0, 6.4], 0.2, [0xe8ffff, A.glow, 0xbffcff], 0.2, 0.7, 6, k.glow);
+  k.engine(0, 0, -5.3, 0.4, A.night, A.glow);
+  return k.finish('harrow', 0.86);
+}
+
+/** Guard ship: a thick hull that pushes a curved wall of armour ahead of it. */
+export function buildRampart() {
+  const k = new Kit();
+  const last = 11, sym = (i: number) => Math.min(i, last - i);
+  k.disc([0, 0, -1.2], halves([[0, 2.8], [1.3, 2.3], [2.2, 1.0], [2.35, -0.7], [1.8, -2.2], [0.9, -3.0], [0, -3.2]]),
+    [[1.2, 0.3], [1.02, 0.55], [0.62, 0.78], [0, 1], [-0.52, 0.76], [-0.74, 0.36]],
+    (l, i) => (l < 0 ? (l === -1 ? A.gold : A.night) : [A.pearl, i % 2 ? A.teal : A.deep, sym(i) === 0 ? A.gold : i % 2 ? A.pearl : A.shell, A.mist, A.night][l]));
+  // the wall: five plates on an arc, with emitters between them
+  const at = (a: number, r: number, y: number): V => [Math.sin(a) * r, y, Math.cos(a) * r - 1.9];
+  const wide = 0.34;
+  for (let p = -2; p <= 2; p++) {
+    const mid = p * 0.42, [a, b] = [mid - wide / 2, mid + wide / 2], h = 1.15 - Math.abs(p) * 0.16;
+    const cut = (g: number): V[] => [at(g, 5.35, 0), at(g, 5.1, h), at(g, 4.75, h * 0.95), at(g, 4.6, 0), at(g, 4.75, -h * 0.7), at(g, 5.1, -h * 0.75)];
+    k.loft([cut(a), cut(b)], (_, i) => (i < 0 ? A.night : i === 0 ? (p % 2 ? A.shell : A.pearl) : i === 5 ? A.mist : i === 1 ? A.gold : p % 2 ? A.deep : A.teal));
+    if (p < 2) {
+      const g = mid + 0.21, e = (d: number): V[] => [at(g + d, 5.28, 0), at(g + d, 5.05, h * 0.72), at(g + d, 4.85, 0), at(g + d, 5.05, -h * 0.5)];
+      k.loft([e(-0.045), e(0.045)], () => A.glow, k.glow);
+    }
+  }
+  k.bar([0, 0, 1.2], [0, 0, 2.9], 0.7, 0.45, A.mist, 6);
+  k.both(() => {
+    k.bar([1.5, 0, 0.6], [2.35, 0, 2.0], 0.45, 0.3, A.shell, 6);
+    k.bar([2.0, 0.05, -0.6], [3.3, 0.05, 0.9], 0.36, 0.24, A.mist, 6);
+    k.nacelle(2.75, 0.62, -0.9, -5.0, 0.48, [A.pearl, A.shell, A.night], A.gold, A.glow);
+    k.nacelle(2.75, -0.55, -0.9, -4.6, 0.42, [A.shell, A.mist, A.night], A.gold, A.glow);
+    k.bar([1.7, 0, -2.2], [2.75, 0.4, -2.4], 0.3, 0.22, A.deep);
+    k.turret(0.95, 0.95, 0.0, 1.0, A.pearl, A.deep, A.night);
+  });
+  k.lamps([[0, 1.3, -0.6], [0, 1.3, -1.2], [0, 1.3, -1.8]], 0.12, A.warm);
+  k.engine(0, 0, -4.1, 0.5, A.night, A.glow);
+  return k.finish('rampart', 0.92);
+}

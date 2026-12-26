@@ -8,6 +8,9 @@ import { bearing, gap, health, type Spot, wrap } from './craft';
 import type { Site } from './Camps';
 import { canRaise, type Hero, raise, type Track } from './heroes';
 import { type Item, itemById, priceOf } from './items';
+import { Magpie } from './magpie';
+import { fleeTricks, flyRobber, flyTricks, wayHome } from './trickPilots';
+import { LEAD } from './rally';
 import type { WarController } from './WarController';
 import { HOME, otherSide } from './warData';
 
@@ -16,16 +19,22 @@ const LISTS: Record<string, string[]> = {
   vanguard_brawler: ['bank', 'optics', 'loader', 'plating'],
   vector_dragoon: ['optics', 'core', 'plating', 'charges'],
   sanctuary_support: ['optics', 'banner', 'plating', 'core'],
+  raider_magpie: ['optics', 'core', 'plating', 'salvage'],
+  siege_harrow: ['charges', 'core', 'optics', 'bank'],
+  guard_rampart: ['bank', 'banner', 'plating', 'core'],
 };
 const ORDER: Record<string, Track[]> = {
   vanguard_brawler: ['guns', 'skill', 'rally', 'special'], vector_dragoon: ['skill', 'guns', 'rally', 'special'], sanctuary_support: ['guns', 'special', 'rally', 'skill'],
+  raider_magpie: ['guns', 'special', 'rally', 'skill'], siege_harrow: ['skill', 'guns', 'rally', 'special'], guard_rampart: ['skill', 'special', 'rally', 'guns'],
 };
 /** Until this level or time it stays with the camps and out of the attacks of its fleet. */
 const GROWN = { level: 5, minutes: 8 };
 /** This close to the enemy base it needs its fleet. */
 const DEEP = 215;
+/** From this level a Magpie goes after refineries. */
+const RAIDS = 3;
 
-type Aim = 'shop' | 'army' | 'defend' | 'hunt' | 'raid' | 'camp';
+type Aim = 'shop' | 'army' | 'defend' | 'hunt' | 'raid' | 'camp' | 'haul';
 
 export class Captain {
   private aim: Aim = 'army';
@@ -64,7 +73,8 @@ export class Captain {
       this.think();
     }
     const left = health(ship);
-    const bold = 0.24 + 0.14 * this.skill;
+    // A Magpie does not stay for a long fight
+    const bold = (hero.tricks instanceof Magpie ? 0.36 : 0.24) + 0.14 * this.skill;
     const wild = this.aim === 'camp' ? 'all' : 'roused';
     const around = war.foesNear(hero.side, ship.position, 95, wild);
     const danger = war.danger(hero.side, ship.position, 85, wild);
@@ -77,6 +87,14 @@ export class Captain {
     this.shootAt(dt, engine, around);
     if (this.fleeing) return this.flee(engine, around);
     this.bored = Math.max(0, this.bored - dt);
+    if (this.aim === 'haul') return void steerTo(ship, this.goal, { bend: this.bend });
+    const robbing = this.aim === 'hunt' && flyRobber(war, hero, this.goal, danger);
+    if (robbing) {
+      ship.waypoint = null;
+      pointNose(ship, robbing.heading);
+      ship.targetSpeed = ship.shipClass.maxSpeed * robbing.pace;
+      return;
+    }
     const foe = this.pick(around);
     // Two heroes can keep each other busy for ever, but there is a war to win
     this.duel = foe && !foe.craft ? this.duel + dt : Math.max(0, this.duel - dt * 0.5);
@@ -121,7 +139,6 @@ export class Captain {
     const { hero, war } = this;
     const { side, ship } = hero;
     const commander = war.commanders[side];
-    const foe = otherSide(side);
     const next = this.wants();
     const rich = !!next && hero.credits >= next.price * (hero.level > 5 ? 1.5 : 1.05);
     const calm = !war.foesNear(side, ship.position, 90).length;
@@ -137,9 +154,17 @@ export class Captain {
       this.goal = plan.at;
       return;
     }
+    const home = wayHome(war, hero);
+    if (home) {
+      this.aim = 'haul';
+      this.goal = home;
+      return;
+    }
     // A young hero earns experience and credits at the camps, the war can wait
-    const grown = hero.level >= GROWN.level || war.time > GROWN.minutes * 60;
+    const raider = hero.setup.classId === 'raider_magpie';
+    const grown = hero.level >= (raider ? RAIDS : GROWN.level) || war.time > GROWN.minutes * 60;
     if (!grown && this.toCamp()) return;
+    if (raider && grown && this.hunt()) return;
     if (grown && army && army.mode !== 'home') {
       this.aim = 'army';
       this.goal = army.centre();
@@ -164,18 +189,26 @@ export class Captain {
     }
     // On its own: a camp, or whatever is badly guarded, a refinery and its miners first
     if (this.toCamp()) return;
-    const might = war.mightOf(ship);
-    const prey = !grown ? undefined : war.crafts[foe].filter((s) => (s.craft!.kind === 'refinery' || s.craft!.built < 1) && gap(s.position, HOME[foe]) > DEEP)
+    if (grown && this.hunt()) return;
+    this.aim = 'army';
+    this.goal = guard.at;
+  }
+
+  /** After a refinery that is badly guarded, or a station that is not finished. */
+  private hunt(): boolean {
+    const { hero, war } = this;
+    const { ship, side } = hero;
+    const foe = otherSide(side);
+    // A Magpie that can hide dares more
+    const might = war.mightOf(ship) * (hero.tricks instanceof Magpie ? (hero.tricks.specialLeft < 12 ? 2.4 : 1.2) : 1);
+    const [prey] = war.crafts[foe].filter((s) => (s.craft!.kind === 'refinery' || s.craft!.built < 1) && gap(s.position, HOME[foe]) > DEEP)
       .map((s) => ({ s, guards: war.might(foe, s.position, 110) }))
       .filter(({ guards }) => guards < might * (0.9 + 0.5 * this.skill))
-      .sort((a, b) => a.guards - b.guards || gap(a.s.position, ship.position) - gap(b.s.position, ship.position))[0];
-    if (prey) {
-      this.aim = 'hunt';
-      this.goal = prey.s.position;
-    } else {
-      this.aim = 'army';
-      this.goal = guard.at;
-    }
+      .sort((a, b) => a.guards - b.guards || gap(a.s.position, ship.position) - gap(b.s.position, ship.position));
+    if (!prey) return false;
+    this.aim = 'hunt';
+    this.goal = prey.s.position;
+    return true;
   }
 
   private toCamp(): boolean {
@@ -234,9 +267,10 @@ export class Captain {
   private flee(engine: SpaceCombatEngine, near: ShipEntity[]) {
     const { hero, war } = this;
     const { ship, setup } = hero;
-    if (setup.classId !== 'vector_dragoon' && war.skillWait(hero) === 0) war.useSkill(engine, hero);
     const hunted = near.some((s) => war.mightOf(s) > 0);
-    if (hunted) {
+    if (hero.tricks) fleeTricks(war, hero, hunted);
+    else if (setup.classId !== 'vector_dragoon' && war.skillWait(hero) === 0) war.useSkill(engine, hero);
+    if (hunted && !hero.tricks) {
       const way = bearing(ship.position, this.home);
       const ahead = Math.abs(wrap(way - ship.rotation.y)) < 0.6;
       (ship as ShipEntity & { aiVectorDirection?: { x: number; z: number } }).aiVectorDirection = { x: 0, z: 1 };
@@ -259,7 +293,10 @@ export class Captain {
       this.turn = this.better();
     }
     const left = health(ship);
-    if (setup.classId === 'vanguard_brawler') {
+    const course = flyTricks(war, hero, { foe, far, way, danger, friends, turn: this.turn, skill });
+    if (hero.tricks) {
+      // Its abilities are dealt with
+    } else if (setup.classId === 'vanguard_brawler') {
       if (left < 0.75 && war.skillWait(hero) === 0) war.useSkill(engine, hero);
       if (near >= 2 && war.specialWait(hero) === 0) war.useSpecial(engine, hero);
     } else if (setup.classId === 'sanctuary_support') {
@@ -277,13 +314,18 @@ export class Captain {
       }
     }
     const together = war.crafts[hero.side].filter((s) => s.craft!.def.power && !s.craft!.station && gap(s.position, ship.position) < 90).length;
-    if (hero.rallyWait === 0 && (together >= 3 || danger > 260) && hero.ranks.rally) war.callRally(hero);
+    if (hero.rallyWait === 0 && (together >= LEAD.worth || (together && danger > 260)) && hero.ranks.rally) war.callRally(hero);
 
     // Off the marked ground first, as soon as it has noticed
     const out = Math.random() < 0.25 + skill ? war.camps.wayOut(ship.position) : null;
     if (out !== null) {
       pointNose(ship, out + this.bend(out, 30));
       ship.targetSpeed = top;
+      return;
+    }
+    if (course) {
+      pointNose(ship, course.heading + (course.pace > 0.3 ? this.bend(course.heading, 30) : 0));
+      ship.targetSpeed = top * course.pace;
       return;
     }
     const reach = setup.ranges * 0.72;
@@ -312,6 +354,11 @@ export class Captain {
     const { hero, war, skill } = this;
     this.fireIn -= dt;
     if (this.fireIn > 0 || !near.length) return;
+    if (hero.slip > 0.4) {
+      // Not before it is behind its target
+      const target = war.find(hero.ship.targetId);
+      if (this.aim === 'hunt' || !target || Math.abs(wrap(bearing(target.position, hero.ship.position) - target.rotation.y)) < 2.2) return;
+    }
     this.fireIn = 0.15;
     war.guns(hero).forEach(({ weapon, index, mark, ready, held }) => {
       if (!ready || held || !mark || isHeal(weapon)) return;

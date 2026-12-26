@@ -8,7 +8,7 @@ import type { Asteroid, EffectEvent, Projectile, ShieldArcKey, ShipEntity, Weapo
 import { AsteroidObject } from '../Asteroid';
 import { DirectionalShieldSystem } from '../DirectionalShieldSystem';
 import { type AimedGun, aimGuns, FIRE_HINT } from '../gunnery';
-import { around } from '../helm';
+import { around, setCourse } from '../helm';
 import { runJump } from '../jumpDrive';
 import type { OpenMap } from '../openMap';
 import { noteHit, SIDES } from '../shieldRecharge';
@@ -19,7 +19,6 @@ import { SpaceCombatEngine } from '../spaceCombatEngine';
 import type { FloatKind, FloatText } from '../zone/HuntingZoneController';
 import { type Part, PART_NAMES, PART_TUNING, PARTS } from '../zone/parts';
 import { AGAINST } from '../zone/shipyard';
-import { ZONE_SHIPS } from '../zone/zoneData';
 import { COLOSSUS } from './campData';
 import { Camps } from './Camps';
 import { Captain } from './captain';
@@ -28,9 +27,13 @@ import { bearing, buildCraft, clamp, gap, health, roll, type Spot, wrap } from '
 import type { Fleet } from './Fleet';
 import { buildHero, HERO, type Hero, learn, SKILL, tune } from './heroes';
 import { type Item, priceOf } from './items';
-import { warShipFor, WORKS, Works } from './mason';
+import { MASON, WORKS, Works } from './mason';
+import { Opening } from './opening';
+import { fleetToJoin, followers, LEAD, meetingPoint, rallyRest } from './rally';
+import { Rampart, WALL } from './rampart';
 import { HELP, lift, patientFor, repairShip, reward } from './support';
 import { makeRoom, muzzle, runCraft } from './unitAi';
+import { FIGHTERS, tricksFor, warShipFor } from './warShips';
 import {
   beltAt, BELTS, type CraftKind, FLEETS, type Gun, HOME, LEVELS, type LevelId, type MoonDef, MOONS, MATES, otherSide, RIVALS, type Side, SIDES_OF_WAR, TEAM, WAR,
 } from './warData';
@@ -87,6 +90,11 @@ export class WarController implements OpenMap {
   private serial = 0;
   private slow = 0;
   private aimless = 0;
+  private meetIn = 0;
+  /** Where every shot was a step ago, for the walls. */
+  private readonly flown = new WeakMap<Projectile, Spot>();
+  private flung: { ship: ShipEntity; x: number; z: number; left: number }[] = [];
+  private readonly exposed = new Map<string, { more: number; until: number }>();
 
   constructor(shipId: string, level: LevelId = 'even', { autopilot, rival }: { autopilot?: number; rival?: string } = {}) {
     this.level = LEVELS.find((l) => l.id === level)!;
@@ -107,16 +115,16 @@ export class WarController implements OpenMap {
     });
 
     const setup = warShipFor(shipId);
-    const others = ZONE_SHIPS.filter((s) => s !== setup);
+    const others = FIGHTERS.filter((s) => s !== setup);
     const foe = rival ? warShipFor(rival) : others[Math.floor(Math.random() * others.length)];
     this.me = buildHero('player', setup.title, setup, 'tide', true);
     const enemy = buildHero('rival', RIVALS[foe.classId], foe, 'cinder', false);
     this.heroes = [this.me, enemy];
-    this.heroes.forEach((hero) => hero.setup.classId === 'works_mason' && (hero.works = new Works(this, hero)));
+    this.heroes.forEach((hero) => hero.setup === MASON && (hero.works = new Works(this, hero)));
     this.captains = [new Captain(this, enemy, this.level.skill)];
     if (this.me.works) {
       // Somebody has to face the enemy hero
-      const fit = others.filter((s) => s !== foe && s.classId !== 'works_mason');
+      const fit = others.filter((s) => s !== foe);
       const own = fit[Math.floor(Math.random() * fit.length)];
       const mate = buildHero('mate', MATES[own.classId], own, 'tide', false);
       this.heroes.push(mate);
@@ -124,9 +132,23 @@ export class WarController implements OpenMap {
     }
     if (autopilot !== undefined) this.captains.push(new Captain(this, this.me, autopilot));
 
-    this.heroes.forEach((hero) => this.home(hero));
+    this.heroes.forEach((hero) => {
+      hero.tricks = tricksFor(this, hero);
+      this.home(hero);
+    });
     SIDES_OF_WAR.forEach((side) => this.setUp(side));
     this.camps = new Camps(this);
+    SIDES_OF_WAR.forEach((side) => {
+      const { moon } = (this.commanders[side].opening = new Opening(this, this.commanders[side]));
+      const site = this.camps.sites.find((s) => s.def.moon === moon.def.id)!;
+      this.commanders[side].opening!.begin(site);
+      // The first fight is not far away
+      this.heroes.filter((h) => h.side === side).forEach(({ ship }, i) => {
+        const { at, way } = Opening.place(side, site.def, i);
+        Object.assign(ship.position, at);
+        ship.rotation.y = way;
+      });
+    });
   }
 
   /** What both fleets have at the start. */
@@ -196,6 +218,7 @@ export class WarController implements OpenMap {
   canSee(side: Side, foe: ShipEntity): boolean {
     if (foe.isDestroyed) return false;
     const hero = this.heroOf(foe);
+    if (hero && hero.slip > 0) return false;
     return !hero?.hidden || [...this.crafts[side], ...this.heroesOf(side).map((h) => h.ship)].some((s) => !s.isDestroyed && gap(s.position, foe.position) < WAR.hidden);
   }
   /** Everybody of the other side around a spot that this side can see, and the wild ones: those that are after somebody of this side, or all. */
@@ -395,6 +418,12 @@ export class WarController implements OpenMap {
     const at = muzzle(from, foe.position);
     const near = this.near(from.position) || this.near(foe.position);
     if (gun.kind === 'beam') {
+      const wall = this.wallBetween(side, at, foe.position);
+      if (wall) {
+        this.ray(from, at, wall.spot, beam, 1, 0.5, 'phaser');
+        wall.by.take(gun.damage * power, wall.spot, from);
+        return;
+      }
       const impact = SpaceCombatEngine.getTargetImpactPoint(foe, { x: at.x, y: 0, z: at.z });
       const id = this.beam(from, foe, beam, craft.station ? 1.5 : craft.def.size === 'large' ? 1.3 : 0.9, 0.7, 'phaser');
       if (near) this.noise(from.position, 'beam', 0.16, () => soundManager.playPhaserBeam(beam));
@@ -462,11 +491,74 @@ export class WarController implements OpenMap {
     return shot.isTorpedo && this.moons.some(({ def, rim }) => gap(def, shot.position) < rim - 2);
   }
 
+  // ---------------------------------------------------------------- Walls of light, and ships that are thrown about
+
+  /** The wall of a Rampart that stops something from this side on its way. */
+  private wallBetween(side: Side | 'wild', from: Spot, to: Spot): { by: Rampart; spot: Spot } | null {
+    for (const { tricks, side: own } of this.heroes) {
+      const spot = own !== side && tricks instanceof Rampart && tricks.meets(from, to);
+      if (spot) return { by: tricks as Rampart, spot };
+    }
+    return null;
+  }
+  /** Everything that flies into a wall ends there. */
+  private stopShots() {
+    if (!this.heroes.some((h) => h.tricks instanceof Rampart && h.tricks.wall)) return;
+    this.engine.projectiles = this.engine.projectiles.filter((shot) => {
+      const before = this.flown.get(shot);
+      this.flown.set(shot, { x: shot.position.x, z: shot.position.z });
+      if (!before) return true;
+      const hero = this.heroOf(shot.ownerId);
+      const side = hero?.side ?? (shot.ownerId.startsWith('tide') ? 'tide' : shot.ownerId.startsWith('cinder') ? 'cinder' : 'wild');
+      const wall = this.wallBetween(side, before, shot.position);
+      if (!wall) return true;
+      const plasma = hero && shot.isTorpedo && shot.weaponType !== ('stall_torpedo' as string);
+      wall.by.take(shot.damage * (hero?.damage ?? 1) * (plasma ? PLASMA : 1), wall.spot, this.find(shot.ownerId));
+      return false;
+    });
+  }
+  fizzle(at: Spot, text: string | null) {
+    if (!this.near(at)) return;
+    this.engine.createImpactSparks({ x: at.x, y: 1, z: at.z }, '#8ff7e0', 7);
+    this.noise(at, 'shield', 0.13, () => soundManager.playShieldHit());
+    if (text && Math.random() < 0.5) this.say({ x: at.x, y: 3, z: at.z }, text, 'note');
+  }
+  /** Throws a ship this far. */
+  fling(ship: ShipEntity, way: number, metres: number, seconds: number) {
+    const heavy = ship.craft?.def.size === 'large' ? (ship.mob ? 0 : 0.5) : 1;
+    const speed = (metres * heavy) / seconds;
+    this.flung.push({ ship, x: Math.sin(way) * speed, z: Math.cos(way) * speed, left: seconds });
+  }
+  private flyOff(dt: number) {
+    this.flung.forEach((f) => {
+      const step = Math.min(dt, f.left);
+      f.ship.position.x += f.x * step;
+      f.ship.position.z += f.z * step;
+      f.left -= dt;
+    });
+    this.flung = this.flung.filter((f) => f.left > 0 && !f.ship.isDestroyed);
+  }
+  /** Its engines are out for a moment. Wild ones only lose their footing. */
+  stall(ship: ShipEntity, seconds: number) {
+    if (ship.craft) {
+      if (!ship.mob) ship.craft.stalled = Math.max(ship.craft.stalled, seconds);
+    } else ShipFlightController.applyEngineInhibitor(ship, seconds);
+  }
+  /** Everybody hurts it more for a while. */
+  expose(ship: ShipEntity, more: number, seconds: number) {
+    this.exposed.set(ship.id, { more, until: this.time + seconds });
+  }
+  exposedBy(ship: ShipEntity): number {
+    const { more = 0, until = 0 } = this.exposed.get(ship.id) ?? {};
+    return until > this.time ? more : 0;
+  }
+
   /** Damage from a ship or station of the fleets. */
   private strike(from: ShipEntity, target: ShipEntity, amount: number, impact: { x: number; y: number; z: number }, beamId?: string, origin: Spot = from.position) {
     if (target.isDestroyed) return;
     const hero = this.heroOf(target);
     if (hero) amount *= this.shelterOf(hero);
+    if (from.mob && this.blockedFor(from, target, amount, beamId)) return;
     const got = this.wound(target, amount * roll(0.93, 1.07), origin, impact, { beamId, duration: beamId ? 0.7 : 0.4 });
     if (target.mob) this.camps.felt(target, from, got);
     if (hero && target.hull <= 0) this.fall(hero, from);
@@ -474,9 +566,20 @@ export class WarController implements OpenMap {
     else if (target.craft && target.hull <= 0) this.lose(target);
   }
 
+  /** A wall in between takes a hit that is there at once. Whatever flies is stopped on its way. */
+  private blockedFor(from: ShipEntity, target: ShipEntity, amount: number, beamId?: string): boolean {
+    const wall = this.wallBetween(from.mob ? 'wild' : this.sideOf(from), from.position, target.position);
+    if (!wall) return false;
+    const beam = beamId && this.engine.beamEffects.find((b) => b.id === beamId);
+    if (beam) Object.assign(beam, { targetId: undefined, targetPos: { x: wall.spot.x, y: 0, z: wall.spot.z }, direct: true });
+    wall.by.take(amount, wall.spot, from);
+    return true;
+  }
+
   /** A big announced hit from one of the wild ones. It knocks a part out if it gets through the shield. */
   bash(from: ShipEntity, target: ShipEntity, damage: number, part?: Part) {
     const side = SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, from.position);
+    if (this.blockedFor(from, target, damage)) return;
     this.strike(from, target, damage, SpaceCombatEngine.getTargetImpactPoint(target, from.position));
     const hero = this.heroOf(target);
     if (hero === this.me) this.say(target.position, `-${Math.round(damage)}`, 'hurt');
@@ -493,7 +596,7 @@ export class WarController implements OpenMap {
   }
 
   private shelterOf(hero: Hero): number {
-    return (hero.rally > 0 ? 1 - HERO.rally.shelter : 1) * (this.camps.shining(hero.side) ? 1 - COLOSSUS.light.shelter : 1);
+    return (hero.tricks instanceof Rampart && hero.tricks.wall ? 1 - WALL.shelter : 1) * (hero.rally > 0 ? 1 - HERO.rally.shelter : 1) * (this.camps.shining(hero.side) ? 1 - COLOSSUS.light.shelter : 1);
   }
 
   /** Takes it off the side of the shield that was hit, and what is left over off the hull. Returns how much of each. */
@@ -503,6 +606,7 @@ export class WarController implements OpenMap {
   ): { shield: number; hull: number; side: ShieldArcKey } {
     const { craft } = target;
     const side = SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, { x: origin.x, y: 0, z: origin.z });
+    amount *= 1 + this.exposedBy(target);
     if (craft) {
       craft.lastHit = this.time;
       amount *= craft.shelter * (craft.built < 1 ? 1.5 : 1) * (target.mob ? this.camps.soft(target, side) : 1);
@@ -552,14 +656,15 @@ export class WarController implements OpenMap {
     return true;
   }
 
-  private hit(
+  /** Returns the damage that it did. */
+  hit(
     hero: Hero, target: ShipEntity, raw: number, weapon: string, at?: { x: number; y: number; z: number }, duration = 0.4, beamId?: string, origin: Spot = hero.ship.position
-  ) {
-    if (target.isDestroyed) return;
+  ): number {
+    if (target.isDestroyed) return 0;
     const { craft, mob } = target;
     if (mob?.mode === 'return') {
       if (hero === this.me && Math.random() < 0.4) this.say(target.position, 'Evades', 'note');
-      return;
+      return 0;
     }
     const foe = this.heroOf(target);
     const mine = weapon === 'torpedo_photon';
@@ -575,6 +680,11 @@ export class WarController implements OpenMap {
     if (craft?.station) amount *= ON_STATIONS;
     if (big) amount *= 1 + hero.effects.siege;
     if (foe) amount *= this.shelterOf(foe);
+    if (hero.tricks) amount *= hero.tricks.power(target);
+    if ((beamId || weapon === 'lance') && this.blockedFor(hero.ship, target, amount, beamId)) {
+      hero.lastShot = this.time;
+      return 0;
+    }
     const impact = at ?? SpaceCombatEngine.getTargetImpactPoint(target, hero.ship.position);
     const got = this.wound(target, amount, origin, impact, { beamId, duration, shield, hull });
     const dealt = got.shield + got.hull;
@@ -603,10 +713,11 @@ export class WarController implements OpenMap {
       this.foesNear(hero.side, target.position, burst).filter((s) => s !== target).forEach((s) => this.hit(hero, s, raw * PLASMA * 0.5, 'splash'));
     }
     if (hero.setup.classId === 'sanctuary_support' && weapon === 'phaser_beam') this.drain(hero, target, raw, dealt);
-    if (target.isDestroyed || target.hull > 0) return;
+    if (target.isDestroyed || target.hull > 0) return dealt;
     if (mob) this.camps.lost(target, hero.ship);
     else if (craft) this.lose(target, hero);
     else if (foe) this.fall(foe, hero.ship);
+    return dealt;
   }
 
   /** A side of a wild one is without its shield. */
@@ -656,6 +767,7 @@ export class WarController implements OpenMap {
     hero.deaths++;
     hero.rally = hero.surge = 0;
     hero.works?.lose();
+    hero.tricks?.lose();
     this.engine.emitEffect({ kind: 'explosion', position: { ...ship.position }, size: 8, shipId: ship.id });
     this.noise(ship.position, 'boom', 0, () => soundManager.playExplosion());
     const winners = this.heroesOf(otherSide(hero.side)).filter((h) => h.ship === by || gap(h.ship.position, ship.position) < WAR.xpReach);
@@ -746,6 +858,7 @@ export class WarController implements OpenMap {
     hero.rally = Math.max(0, hero.rally - dt);
     hero.surge = Math.max(0, hero.surge - dt);
     if (!this.result) hero.works?.update(dt);
+    if (!this.result) hero.tricks?.step(dt);
     PARTS.forEach((part) => {
       if (hero.hurt[part] <= 0) return;
       hero.hurt[part] = Math.max(0, hero.hurt[part] - dt);
@@ -768,6 +881,14 @@ export class WarController implements OpenMap {
     if (hero.docked || hero.calm) {
       const fill = (hero.docked ? WAR.dockRepair : WAR.calmShield) * dt;
       Object.values(ship.shields).forEach((arc) => (arc.current = Math.min(arc.max, arc.current + arc.max * fill)));
+    }
+    if (hero.joining && hero === this.me) {
+      // Somebody took the controls
+      if (!ship.waypoint && !hero.jump.running && this.meetIn < 0.35) hero.joining = false;
+      else if ((this.meetIn -= dt) <= 0) {
+        this.meetIn = 0.4;
+        this.follow(hero);
+      }
     }
     const charge = ship.plasmaCharge;
     if (charge) charge.chargeTime = Math.min(charge.chargeTime, charge.maxChargeTime);
@@ -890,6 +1011,7 @@ export class WarController implements OpenMap {
     const { ship, setup, ranks } = hero;
     if (ship.isDestroyed) return false;
     if (hero.works) return hero.works.mine();
+    if (hero.tricks) return hero.tricks.skill();
     if (setup.classId === 'vanguard_brawler') {
       if (!engine.useAbility(ship, 'distribute_shields')) return false;
       const most = SIDES.reduce((sum, s) => sum + ship.shields[s].max, 0);
@@ -926,16 +1048,17 @@ export class WarController implements OpenMap {
     if (setup.classId === 'vanguard_brawler') return ship.abilities.filter((a) => a.id === 'distribute_shields');
     return ship.weapons.filter((w) => !isGun(w));
   }
-  skillWait = (hero: Hero = this.me): number => Math.max(0, ...this.skillParts(hero).map((w) => w.currentCooldown));
-  skillTotal = (hero: Hero = this.me): number => Math.max(0, ...this.skillParts(hero).map((w) => w.cooldown));
+  skillWait = (hero: Hero = this.me): number => hero.tricks?.skillLeft ?? Math.max(0, ...this.skillParts(hero).map((w) => w.currentCooldown));
+  skillTotal = (hero: Hero = this.me): number => hero.tricks?.skillTotal ?? Math.max(0, ...this.skillParts(hero).map((w) => w.cooldown));
   private specialOf = (hero: Hero) => hero.ship.abilities.find((a) => a.id === hero.setup.special.ability)!;
-  specialWait = (hero: Hero = this.me): number => hero.works?.wait ?? this.specialOf(hero).currentCooldown;
-  specialTotal = (hero: Hero = this.me): number => hero.works ? hero.setup.special.cooldown : this.specialOf(hero).cooldown;
+  specialWait = (hero: Hero = this.me): number => hero.works?.wait ?? hero.tricks?.specialLeft ?? this.specialOf(hero).currentCooldown;
+  specialTotal = (hero: Hero = this.me): number => hero.works ? hero.setup.special.cooldown : hero.tricks?.specialTotal ?? this.specialOf(hero).cooldown;
 
   useSpecial(engine: SpaceCombatEngine, hero: Hero = this.me): boolean {
     const { ship, setup, ranks } = hero;
     if (ship.isDestroyed || this.specialWait(hero) > 0) return false;
     if (hero.works) return hero.works.build('turret');
+    if (hero.tricks) return hero.tricks.special();
     const rank = ranks.special;
     if (setup.classId === 'sanctuary_support') {
       this.specialOf(hero).currentCooldown = this.specialOf(hero).cooldown;
@@ -973,23 +1096,86 @@ export class WarController implements OpenMap {
     const rank = hero.ranks.rally;
     const { ship } = hero;
     if (!rank || hero.rallyWait > 0 || ship.isDestroyed) return false;
-    const { time, cooldown } = HERO.rally;
-    hero.rally = time[rank - 1];
-    hero.rallyWait = cooldown * (1 - hero.effects.cool);
+    const ships = followers(this, hero);
+    if (!ships.length) {
+      // It would be lost on nobody
+      if (hero === this.me) {
+        this.say(ship.position, 'No warship is close enough. J flies you to the fleet', 'note');
+        soundManager.playAlertBeep();
+      }
+      return false;
+    }
+    hero.rally = HERO.rally.time[rank - 1];
+    hero.rallied++;
+    hero.rallyWait = hero.rallyFull = rallyRest(hero, ships.length);
     this.engine.listen(ship.position);
     soundManager.playHorn();
     this.engine.emitEffect({ kind: 'healWave', position: { ...ship.position }, radius: HERO.rally.reach });
     this.lead();
-    const count = this.crafts[hero.side].filter((s) => !s.craft!.station && gap(s.position, ship.position) < HERO.rally.reach).length;
-    if (hero === this.me) this.say(ship.position, count ? `${count} ${count === 1 ? 'ship follows' : 'ships follow'} you` : 'Nobody is close enough', 'note');
+    ships.forEach((s) => {
+      this.beam(ship, s, FLEETS[hero.side].color, 0.7, 1.1, 'repair');
+      this.engine.emitEffect({ kind: 'mend', position: { ...s.position }, color: FLEETS[hero.side].color });
+    });
+    if (hero === this.me) {
+      const mark = this.find(ship.targetId);
+      const count = `${ships.length} ${ships.length === 1 ? 'warship follows' : 'warships follow'} you`;
+      if (ships.length < LEAD.worth) this.say(ship.position, count, 'note');
+      else this.show(count, mark && mark.team !== ship.team ? `All of them go for the ${mark.craft ? this.describe(mark) : 'enemy hero'}` : 'Pick a target, and all of them go for it', FLEETS.tide.color, 3);
+      this.revision++;
+    }
     return true;
   }
-  rallyTotal = (hero: Hero = this.me) => HERO.rally.cooldown * (1 - hero.effects.cool);
+  rallyTotal = (hero: Hero = this.me) => hero.rallyFull || HERO.rally.cooldown * (1 - hero.effects.cool);
+  /** Everybody has it for the first big attack, whatever their level is. */
+  giveRally(hero: Hero) {
+    if (hero.works || hero.ranks.rally) return;
+    hero.ranks.rally = 1;
+    hero.rallyWait = 0;
+    if (hero !== this.me) return;
+    this.tell(hero.side, 'You lead this attack, Captain. Come to the fleet, and press R once the ships are around you.', true);
+    this.show('You lead the attack', 'J flies you to the fleet, R is your Rally', '#ffd05c', 6);
+    soundManager.playHorn();
+    this.revision++;
+  }
+
+  /** Flies to the fleet, and stays with it until somebody takes the controls. */
+  join(hero: Hero = this.me) {
+    const { plan, opening, muster, army } = this.commanders[hero.side];
+    // An attack that is called comes before the first order
+    const guards = muster || army ? null : opening?.guards;
+    // Right in front of the pirates, not in the middle of them
+    const back = guards ? bearing(guards.def, hero.ship.position) : 0;
+    const at = guards ? { x: guards.def.x + Math.sin(back) * 30, z: guards.def.z + Math.cos(back) * 30 } : null;
+    hero.joining = !at && !!fleetToJoin(this, hero.side);
+    if (hero.joining) this.follow(hero);
+    else if (at ?? plan.at) setCourse(hero.ship, (at ?? plan.at)!.x, (at ?? plan.at)!.z);
+  }
+  /** The course to a fleet that keeps moving is set anew all the time. */
+  private follow(hero: Hero) {
+    const fleet = fleetToJoin(this, hero.side);
+    if (!fleet) return void (hero.joining = false);
+    const to = meetingPoint(this, hero, fleet);
+    if (gap(to, hero.ship.position) > 9) setCourse(hero.ship, to.x, to.z);
+    if (gap(fleet.centre(), hero.ship.position) < 60 && fleet.mode === 'fight') hero.joining = false;
+  }
+  /** Not inside of a moon. */
+  besideMoons(at: Spot): Spot {
+    const spot = { ...at };
+    this.moons.forEach(({ def, rim }) => {
+      const far = gap(def, spot);
+      if (far >= rim + 14) return;
+      const way = far > 0.1 ? bearing(def, spot) : 0;
+      spot.x = def.x + Math.sin(way) * (rim + 14);
+      spot.z = def.z + Math.cos(way) * (rim + 14);
+    });
+    return spot;
+  }
 
   /** What heroes give to the ships around them. */
   private lead() {
     SIDES_OF_WAR.forEach((side) => {
       const heroes = this.heroesOf(side).filter((h) => h.rally > 0 || h.effects.banner);
+      const walls = this.heroesOf(side).filter((h) => h.tricks instanceof Rampart && h.tricks.wall);
       this.crafts[side].forEach((ship) => {
         const craft = ship.craft!;
         craft.lead = craft.shelter = 1;
@@ -998,6 +1184,7 @@ export class WarController implements OpenMap {
           craft.lead += craft.lift;
           craft.shelter = Math.min(craft.shelter, 1 - HELP.shelter);
         }
+        if (walls.some((h) => gap(h.ship.position, ship.position) < WALL.near)) craft.shelter = Math.min(craft.shelter, 1 - WALL.shelter);
         heroes.forEach((h) => {
           if (gap(h.ship.position, ship.position) > HERO.rally.reach) return;
           craft.lead += h.effects.banner + (h.rally > 0 ? HERO.rally.damage[h.ranks.rally - 1] : 0);
@@ -1024,6 +1211,8 @@ export class WarController implements OpenMap {
       if (!ship.isDestroyed) runCraft(this, ship, dt);
     });
     this.camps.update(dt, engine);
+    this.flyOff(dt);
+    this.stopShots();
     makeRoom(this, dt);
     this.slow -= dt;
     if (this.slow <= 0) {
@@ -1094,6 +1283,10 @@ export class WarController implements OpenMap {
   private near(at: Spot): boolean {
     return gap(at, this.me.ship.position) < 300;
   }
+  /** A sound at a spot, if the player can hear it there. */
+  heard(at: Spot, play: () => void) {
+    this.noise(at, 'trick', 0.05, play);
+  }
   /** Many ships fire at once, so each kind of sound only comes every so often. */
   private noise(at: Spot, kind: string, every: number, play: () => void) {
     if ((this.quiet.get(kind) ?? -1) > this.time || gap(at, this.me.ship.position) > 170) return;
@@ -1101,13 +1294,20 @@ export class WarController implements OpenMap {
     this.engine.listen(at);
     play();
   }
-  beam(from: ShipEntity, to: ShipEntity, color: string, thickness: number, seconds: number, style: 'phaser' | 'repair'): string | undefined {
+  beam(from: ShipEntity, to: ShipEntity, color: string, thickness: number, seconds: number, style: 'phaser' | 'repair' | 'siphon'): string | undefined {
     if (!this.near(from.position) && !this.near(to.position)) return undefined;
     const id = `war_beam_${++this.serial}`;
     this.engine.beamEffects.push({
       id, shooterId: from.id, targetId: to.id, sourcePos: { ...from.position }, targetPos: { ...to.position }, color, thickness, duration: seconds, maxDuration: seconds, style, direct: true,
     });
     return id;
+  }
+  /** A beam between two spots. */
+  ray(by: ShipEntity, from: Spot, to: Spot, color: string, thickness: number, seconds: number, style: 'phaser' | 'obliteration' = 'obliteration') {
+    if (!this.near(from) && !this.near(to)) return;
+    this.engine.beamEffects.push({
+      id: `war_ray_${++this.serial}`, shooterId: style === 'phaser' ? by.id : undefined, sourcePos: { x: from.x, y: 0, z: from.z }, targetPos: { x: to.x, y: 0, z: to.z }, color, thickness, duration: seconds, maxDuration: seconds, style, direct: true,
+    });
   }
   /** A builder at work. */
   weld(builder: ShipEntity, station: ShipEntity) {
@@ -1163,7 +1363,7 @@ export class WarController implements OpenMap {
   flash(event: EffectEvent) {
     if (!('position' in event) || this.near(event.position as Spot)) this.engine.emitEffect(event);
   }
-  private show(title: string, detail: string, color: string, seconds: number) {
+  show(title: string, detail: string, color: string, seconds: number) {
     this.banner = { id: ++this.serial, title, detail, color, until: this.time + seconds };
   }
 }

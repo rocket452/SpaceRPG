@@ -59,7 +59,7 @@ export class MasonPilot {
     }
     // A refinery where the fleet wants the next one
     const commander = war.commanders.tide;
-    const moon = war.time > 80 && works.load < 20 && commander.crystal > 90 ? commander.nextMoon() : undefined;
+    const moon = works.load < 20 && commander.crystal > 90 && (war.time > 80 || !war.camps.guardsOf(commander.opening!.moon)) ? commander.nextMoon() : undefined;
     if (moon && !war.camps.guardsOf(moon) && war.danger('tide', moon.def, 120, 'all') < 60) {
       this.time.build += dt;
       const way = bearing(moon.def, HOME.tide);

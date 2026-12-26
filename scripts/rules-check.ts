@@ -8,14 +8,19 @@ import { SpaceCombatEngine } from '../src/game/spaceCombatEngine';
 import { has, loadout, mountWeapon, rollWeapon, sourcesOf, SPARE, take } from '../src/game/zone/arsenal';
 import { MAKES, PLAIN } from '../src/game/zone/makes';
 import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
-import { canRaise, learn, raise, xpToNext } from '../src/game/war/heroes';
+import { HERO, canRaise, learn, raise, xpToNext } from '../src/game/war/heroes';
 import { ITEMS, ROOM } from '../src/game/war/items';
 import { COLOSSUS, WILD } from '../src/game/war/campData';
 import { MUSTER } from '../src/game/war/Commander';
-import { MASON, WAR_SHIPS } from '../src/game/war/mason';
+import { MASON } from '../src/game/war/mason';
+import { HARROW, type Harrow, LANCE } from '../src/game/war/harrow';
+import { MAGPIE, type Magpie } from '../src/game/war/magpie';
+import { followers, rallyRest } from '../src/game/war/rally';
+import { RAMPART, type Rampart } from '../src/game/war/rampart';
+import { WAR_SHIPS } from '../src/game/war/warShips';
 import { HELP, patientFor } from '../src/game/war/support';
 import { WarController } from '../src/game/war/WarController';
-import { CRAFT, HOME, MOONS, SIDES_OF_WAR, WAR_SIZES } from '../src/game/war/warData';
+import { CRAFT, HOME, MOONS, SIDES_OF_WAR, WAR, WAR_SIZES } from '../src/game/war/warData';
 import { PART_TUNING, PARTS, POINTS, runParts } from '../src/game/zone/parts';
 import { AGAINST, ALL_WEAPONS, arcOn, type Build, fits, hullOf, HULLS, toWeapon, YARD_WEAPONS, type YardWeapon, yardWeapon } from '../src/game/zone/shipyard';
 import { buy, offers, SHOP, shopOf, whyNot } from '../src/game/zone/shop';
@@ -786,7 +791,7 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   const engine = war.createEngine();
   const fleet = war.commanders.tide;
   let [last, changed, spent] = [0, 0, 0];
-  const start = fleet.crystal;
+  const start = WAR.crystal;
   for (let t = 0; t < 240; t += 1 / 20) {
     engine.update(1 / 20);
     fleet.ledger.filter((e) => e.id > last).forEach((e) => {
@@ -795,7 +800,7 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
       spent += e.amount < 0 ? 1 : 0;
     });
   }
-  check('all crystal that a fleet spends is on the list', spent > 8 && Math.abs(start + fleet.mined + changed - fleet.crystal) < 0.01, [spent, start + fleet.mined + changed, fleet.crystal]);
+  check('all crystal that a fleet spends is on the list', spent > 8 && Math.abs(start + fleet.mined + changed - fleet.robbed - fleet.crystal) < 0.01, [spent, start + fleet.mined + changed, fleet.crystal]);
   check('every entry says what it was for', fleet.ledger.length > 0 && fleet.ledger.every((e) => e.what.length > 2));
 }
 
@@ -821,8 +826,189 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
     expand ||= fleet.intents.some((i) => i.kind === 'expand' && !i.soon);
   }
   check('an attack is called before the fleet leaves', left > MUSTER - 1 && left < MUSTER + 2 && !lost && spoken.includes(`in ${MUSTER} seconds`), [left, lost]);
-  check('a new refinery is announced and has its mark', expand && spoken.includes('We expand to'), spoken);
+  check('a new refinery is announced and has its mark', expand && /second refinery|We expand to/.test(spoken), spoken);
   check('the enemy keeps its plans to itself', !war.commanders.cinder.intents.length);
+}
+
+// How the war begins: the pirates at the second moon, then builder, refinery and miners
+for (const shipId of ['vanguard_brawler', 'works_mason']) {
+  const war = new WarController(shipId, 'even');
+  const engine = war.createEngine();
+  const fleet = war.commanders.tide;
+  const { opening } = fleet;
+  const { player: hero } = war;
+  const run = (seconds: number, until = () => false) => {
+    for (let t = 0; t < seconds && !until(); t += 1 / 20) engine.update(1 / 20);
+  };
+  run(1);
+  const site = opening!.guards!;
+  const far = Math.hypot(hero.ship.position.x - site.def.x, hero.ship.position.z - site.def.z);
+  check(`${hero.setup.title}: the first fight is close, and there is an order for it`, site.mobs.length === 3 && far < 125 && far > 80 && hero.docked && !!opening!.card()?.order.includes('Thistle'), [site.mobs.length, far]);
+  const builder = fleet.jobs.find((j) => j.moon === 'thistle')?.builder;
+  check(`${hero.setup.title}: ${hero.works ? 'the refinery is left to the player' : 'the builder waits until the pirates are gone'}`, hero.works ? !builder && fleet.nextMoon(true)?.def.id !== 'thistle' : !!builder && opening!.holds(builder), builder?.id);
+  hero.lastHit = hero.lastShot = -99;
+  hero.docked = false;
+  [...site.mobs].forEach((m) => {
+    m.hull = 1;
+    war.hit(hero, m, 900, 'phaser_beam');
+  });
+  run(1);
+  const crystal = fleet.crystal;
+  if (hero.works) {
+    const { def, rim } = war.moon('thistle');
+    Object.assign(hero.ship.position, { x: def.x + rim + 48, z: def.z - 10 });
+    ShipFlightController.initFlightState(hero.ship);
+    war.callRally();
+  }
+  const before = hero.credits;
+  run(60, () => opening!.step === 'mine');
+  const works = war.moon('thistle').refinery;
+  check(`${hero.setup.title}: then the refinery is built, and it pays a reward`, opening!.step === 'mine' && works?.craft!.side === 'tide' && hero.credits - before >= 150 && war.time < 60, [opening!.step, war.time, crystal]);
+  run(60, () => opening!.step === 'done');
+  check(`${hero.setup.title}: the miners that waited there bring the first crystal`, opening!.step === 'done' && war.crafts.tide.filter((s) => s.craft!.kind === 'miner' && s.craft!.works === works).length >= 2, war.time);
+}
+{
+  // Nobody comes: the fleet takes care of the pirates itself
+  const war = new WarController('vanguard_brawler', 'even');
+  const engine = war.createEngine();
+  for (let t = 0; t < 330 && war.commanders.tide.opening!.step === 'clear'; t += 1 / 20) engine.update(1 / 20);
+  check('without the hero the fleet clears the pirates later', war.commanders.tide.opening!.step !== 'clear' && war.time > 70, war.time);
+}
+
+// A hero leads the fleet
+{
+  const war = new WarController('vanguard_brawler', 'even');
+  const engine = war.createEngine();
+  const fleet = war.commanders.tide;
+  const { player: hero } = war;
+  const run = (seconds: number, until = () => false) => {
+    for (let t = 0; t < seconds && !until(); t += 1 / 20) engine.update(1 / 20);
+  };
+  run(420, () => !!fleet.muster);
+  check('everybody has a Rally for the first attack', hero.level < 3 && hero.ranks.rally === 1 && hero.rallyWait === 0 && war.heroes.every((h) => h.side === 'cinder' || h.ranks.rally), hero.ranks);
+  Object.assign(hero.ship.position, { x: -420, z: -200 });
+  check('a Rally without ships is not lost', !war.callRally() && hero.rallyWait === 0);
+  war.join();
+  run(40, () => !!fleet.army);
+  const middle = () => fleet.army!.centre();
+  const away = () => Math.hypot(hero.ship.position.x - middle().x, hero.ship.position.z - middle().z);
+  run(25, () => away() < 50);
+  const met = away();
+  run(8, () => fleet.army?.mode !== 'march');
+  check('Join meets the fleet where it is going, and stays with it', met < 60 && !!fleet.army && away() < HERO.rally.reach, [met, fleet.army && away()]);
+  const ships = followers(war, hero);
+  const mark = war.add('cruiser', 'cinder', { x: hero.ship.position.x + 40, z: hero.ship.position.z }, 0);
+  hero.ship.targetId = mark.id;
+  check('a Rally reaches the ships that were counted', ships.length >= 3 && war.callRally() && hero.rally > 0 && hero.rallyWait > 25, [ships.length, hero.rallyWait]);
+  run(1.2);
+  check('they go for the target of the hero', mark.isDestroyed || (fleet.army!.led?.mark === mark && ships.filter((s) => s.craft!.foe === mark).length >= ships.length / 2), ships.map((s) => s.craft!.foe?.id));
+  check('few ships need less time until the next Rally', rallyRest(hero, 1) < rallyRest(hero, 5) * 0.6 && rallyRest(hero, 9) === rallyRest(hero, 5));
+  hero.ship.waypoint = null;
+  hero.joining = true;
+  run(1);
+  check('Join ends as soon as somebody takes the controls', !hero.joining);
+}
+
+// The three ships that only this war has
+{
+  const arena = (classId: string) => {
+    const war = new WarController(classId, 'even');
+    const engine = war.createEngine();
+    engine.update(1 / 20);
+    const { player: hero } = war;
+    const put = (ship: ShipEntity, x: number, z: number, heading = 0) => {
+      Object.assign(ship.position, { x, z });
+      ship.rotation.y = heading;
+      ship.speed = ship.targetSpeed = 0;
+      ShipFlightController.initFlightState(ship);
+    };
+    put(hero.ship, -300, -100);
+    const foe = (kind: 'cruiser' | 'miner' | 'frigate' | 'turret', x: number, z: number, side: 'tide' | 'cinder' = 'cinder') => war.add(kind, side, { x: x - 300, z: z - 100 }, Math.PI);
+    const run = (seconds: number, until = () => false) => {
+      for (let t = 0; t < seconds && !until(); t += 1 / 20) engine.update(1 / 20);
+    };
+    return { war, engine, hero, put, foe, run };
+  };
+  check('the other maps know nothing of them', WAR_SHIPS.length === 7 && [MAGPIE, HARROW, RAMPART].every((s) => WAR_SHIPS.includes(s) && !ZONE_SHIPS.some((z) => z.classId === s.classId)));
+  {
+    const { war, hero, put, foe, run } = arena(MAGPIE.classId);
+    const magpie = hero.tricks as Magpie;
+    const miner = foe('miner', 0, 20);
+    miner.craft!.load = 20;
+    miner.craft!.order = { do: 'wait', at: { ...miner.position } };
+    check('the Magpie takes crystal out of a miner', war.useSkill(war['engine']) && magpie.from === miner, magpie.from?.id);
+    run(3, () => !magpie.from);
+    check('until it is empty', miner.craft!.load <= 0 && Math.abs(magpie.load - 20) < 0.01, [miner.craft!.load, magpie.load]);
+    const works = war.crafts.cinder.find((s) => s.craft!.kind === 'refinery')!;
+    put(hero.ship, works.position.x + 30, works.position.z);
+    const purse = war.commanders.cinder.crystal;
+    magpie.skillLeft = 0;
+    war.useSpecial(war['engine']);
+    war.useSkill(war['engine']);
+    run(2);
+    check('out of a refinery too, unseen', magpie.load > 25 && !war.canSee('cinder', hero.ship) && war.commanders.cinder.robbed > 5 && purse > 0, [magpie.load, war.commanders.cinder.robbed]);
+    const home = war.crafts.tide.find((s) => s.craft!.kind === 'refinery')!;
+    put(hero.ship, home.position.x + 20, home.position.z);
+    magpie.from = null;
+    const had = war.commanders.tide.mined;
+    const load = magpie.load;
+    run(1.5);
+    check('at home it belongs to the fleet', magpie.load === 0 && war.commanders.tide.mined - had >= load && war.commanders.tide.ledger.some((e) => e.what === 'Stolen by you'), [magpie.load, war.commanders.tide.mined - had, load]);
+    const cruiser = foe('cruiser', 0, 0);
+    magpie.strike = 5;
+    put(cruiser, -300, -100, 0);
+    put(hero.ship, -300, -130, 0);
+    const behind = magpie.power(cruiser);
+    put(hero.ship, -300, -70, Math.PI);
+    check('after hiding its hits are harder, most of all from behind', behind > 1.5 && magpie.power(cruiser) > 1.2 && magpie.power(cruiser) < behind, [behind, magpie.power(cruiser)]);
+  }
+  {
+    const { war, hero, foe, run } = arena(HARROW.classId);
+    const harrow = hero.tricks as Harrow;
+    const [first, second, aside] = [foe('cruiser', 0, 40), foe('cruiser', 0, 80), foe('cruiser', 30, 40)];
+    const all = (s: ShipEntity) => s.hull + Object.values(s.shields).reduce((sum, a) => sum + a.current, 0);
+    const full = all(first);
+    [first, second, aside].forEach((s) => (s.craft!.stalled = 9));
+    hero.ship.targetSpeed = 9;
+    war.useSkill(war['engine']);
+    run(LANCE.charge - 0.3);
+    check('the Harrow stands still while it charges', harrow.charging > 0 && Math.hypot(hero.ship.position.x + 300, hero.ship.position.z + 100) < 4, harrow.charging);
+    [first, second].forEach((s) => Object.assign(s.position, { x: hero.ship.position.x }));
+    const before = all(aside);
+    run(0.5);
+    check('its lance goes through everybody in line, and nobody else', !harrow.charging && all(first) < full - 150 && all(second) < full - 90 && all(second) > all(first) && all(aside) > before - 60, [all(first), all(second), all(aside), full]);
+    const near = foe('frigate', 14, 0);
+    const from = Math.hypot(near.position.x - hero.ship.position.x, near.position.z - hero.ship.position.z);
+    war.useSpecial(war['engine']);
+    run(0.9);
+    check('Shove throws ships away', Math.hypot(near.position.x - hero.ship.position.x, near.position.z - hero.ship.position.z) > from + 18, from);
+    check('the front of its shield is the strong one', hero.ship.shields.front.max > 2 * hero.ship.shields.back.max);
+  }
+  {
+    const { war, hero, foe, run, put } = arena(RAMPART.classId);
+    const rampart = hero.tricks as Rampart;
+    const mark = foe('cruiser', 0, 42);
+    war.useSkill(war['engine']);
+    const behind = foe('cruiser', 0, -8, 'tide');
+    put(behind, -300, -108, 0);
+    const whole = () => behind.hull + behind.shields.front.current;
+    const full = whole();
+    behind.craft!.stalled = 9;
+    war.discharge(mark, { kind: 'beam', damage: 60, every: 1, reach: 70, points: 'round' }, behind);
+    check('the wall of a Rampart stops a beam and throws some of it back', whole() === full && rampart.stopped >= 60 && mark.shields.front.current < mark.shields.front.max, [whole(), full, rampart.stopped]);
+    const held = rampart.stopped;
+    war.discharge(mark, { kind: 'bolt', damage: 50, every: 1, reach: 70, points: 'round' }, hero.ship);
+    run(1.6);
+    check('and everything that flies', rampart.stopped >= held + 45, rampart.stopped - held);
+    const intact = mark.hull + mark.shields.front.current;
+    war.discharge(behind, { kind: 'beam', damage: 40, every: 1, reach: 90, points: 'round' }, mark);
+    check('its own side fires out through it', mark.hull + mark.shields.front.current < intact, intact);
+    const prey = foe('frigate', 10, 62);
+    hero.ship.targetId = prey.id;
+    war.useSpecial(war['engine']);
+    run(3.2, () => !rampart.prey);
+    check('Tow drags an enemy in front of it, where it takes more damage', Math.hypot(prey.position.x - hero.ship.position.x, prey.position.z - hero.ship.position.z) < 22 && prey.craft!.stalled > 1 && war.exposedBy(prey) > 0.1, [prey.position, prey.craft!.stalled]);
+  }
 }
 
 // The Mason mines and builds with the crystal of its whole fleet
@@ -845,7 +1031,7 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   const beside = (way: number, out: number) => put(moon.def.x + Math.sin(way) * (moon.rim + out), moon.def.z + Math.cos(way) * (moon.rim + out));
   const { way } = works.seamOf(moon);
 
-  check('only the war knows the Mason', !ZONE_SHIPS.some((s) => s.classId === MASON.classId) && WAR_SHIPS.length === ZONE_SHIPS.length + 1);
+  check('only the war knows the Mason', !ZONE_SHIPS.some((s) => s.classId === MASON.classId) && WAR_SHIPS.includes(MASON));
   const strength = (s: ZoneShip) => s.hull + 4 * s.shield;
   check('the Mason is weaker than every combat ship', ZONE_SHIPS.every((s) => MASON.shield < s.shield && strength(MASON) < strength(s)));
   check('a captain fights beside it', war.mate?.side === 'tide' && !war.mate.works && !war.heroes[1].works);
@@ -992,6 +1178,8 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   });
   check('clearing it pays, and frees the moon', !camps.guardsOf(war.moon('thistle')) && camps.taken.tide === 1 && me.hunted === 3 && me.xp + me.level > had[0] && me.credits > had[1], [me.hunted, me.credits]);
   place(400);
+  war.commanders.tide.opening = null;
+  war.commanders.tide.jobs.length = 0;
   war.time = site.back + 1;
   run(0.5);
   check('it comes back while nobody mines there', site.mobs.length === 3);

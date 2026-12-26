@@ -176,7 +176,7 @@ export class Camps implements MobWorld {
   private muster() {
     const heroes = this.war.heroes.filter((h) => !h.ship.isDestroyed).map((hero) => {
       const prey = this.preyFor(hero.ship);
-      prey.safe = hero.docked;
+      prey.safe = hero.docked || hero.slip > 0;
       return prey;
     });
     const fleets = SIDES_OF_WAR.flatMap((side) => this.war.crafts[side].filter((s) => !s.craft!.station && s.craft!.def.power > 0).map((s) => this.preyFor(s)));
@@ -194,7 +194,7 @@ export class Camps implements MobWorld {
     if (site.mobs.length || this.time < site.back) return;
     if (def.moon) {
       const moon = this.war.moon(def.moon);
-      if (moon.refinery || !moon.left || SIDES_OF_WAR.some((s) => this.war.commanders[s].jobs.some((j) => j.moon === def.moon))) {
+      if (moon.refinery || !moon.left || SIDES_OF_WAR.some((s) => this.war.commanders[s].jobs.some((j) => j.moon === def.moon && !this.war.commanders[s].opening?.holds(j.builder)))) {
         site.back = this.time + WILD.back.guard;
         return;
       }
@@ -420,6 +420,6 @@ export class Camps implements MobWorld {
       return;
     }
     site.back = this.time + WILD.back[def.kind];
-    if (def.moon) this.war.tell(side, `${this.war.moon(def.moon).def.name} is free. We can build there now.`);
+    if (def.moon && this.war.moon(def.moon) !== this.war.commanders[side].opening?.moon) this.war.tell(side, `${this.war.moon(def.moon).def.name} is free. We can build there now.`);
   }
 }

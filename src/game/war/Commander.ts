@@ -2,8 +2,11 @@
 import type { ShipEntity } from '../../types';
 import { bearing, type Craft, gap, health, plate, roll, type Spot } from './craft';
 import type { Site } from './Camps';
+import { HERO } from './heroes';
 import { Fleet } from './Fleet';
 import { type Intent, intentsOf } from './intents';
+import { type Opening, OPENING } from './opening';
+import { LEAD } from './rally';
 import type { Moon, WarController } from './WarController';
 import { CRAFT, CraftKind, FLEETS, HOME, isStation, otherSide, RALLY, ShipKind, Side, SITES, StationKind, WAR, YARDS } from './warData';
 
@@ -14,6 +17,8 @@ export interface Job {
   moon: string | null;
   builder: ShipEntity;
   station: ShipEntity | null;
+  /** So many times as fast as usual. */
+  quick?: number;
 }
 interface Wish {
   what: 'craft' | 'guns' | 'armour';
@@ -64,6 +69,10 @@ export class Commander {
   /** What it buys next, or why it does not. */
   saving: Record<Purse, { what: string; cost: number } | string> = { base: 'Nothing to build', fleet: 'No shipyard yet' };
   private counted = 0;
+  /** Crystal that was stolen and is not on the list yet. */
+  robbed = 0;
+  private robbedAt = 0;
+  private robbedFrom: ShipEntity | null = null;
   /** What the hero ordered, as long as there is not enough crystal for it. */
   kept: { what: string; cost: number } | null = null;
   guns = 0;
@@ -83,6 +92,8 @@ export class Commander {
   intents: Intent[] = [];
   /** The next attack, while the fleet still gathers. */
   muster: { target: ShipEntity; at: number } | null = null;
+  /** The first order of the war. */
+  opening: Opening | null = null;
   /** The moon that it is saving for. */
   claim: { moon: Moon; at: Spot } | null = null;
   built: Partial<Record<CraftKind, number>> = {};
@@ -174,6 +185,29 @@ export class Commander {
     this.note(-cost, what, 'hero', at, where);
     return true;
   }
+  /** A Magpie pulls crystal out of a refinery. Nobody loses more than they have. */
+  rob(crystal: number, from: ShipEntity) {
+    (['fleet', 'base'] as const).forEach((purse) => {
+      const got = Math.min(crystal, Math.max(0, this.purse[purse]));
+      this.purse[purse] -= got;
+      crystal -= got;
+      this.robbed += got;
+    });
+    this.robbedAt = this.war.time;
+    this.robbedFrom = from;
+  }
+  /** Theft goes on the list once it is over. */
+  private count() {
+    if (!this.robbed || this.war.time - this.robbedAt < 1.5) return;
+    this.note(-this.robbed, 'Stolen by the enemy', 'base', this.robbedFrom!.position, this.war.placeOf(this.robbedFrom!.position));
+    this.robbed = 0;
+  }
+  /** The refinery of the opening is paid for at once, its builder already waits there. */
+  claimEarly(moon: Moon, builder: ShipEntity, quick: number) {
+    const at = this.besides(moon);
+    this.spend('base', CRAFT.refinery.cost, CRAFT.refinery.name, builder.position, moon.def.name);
+    this.jobs.push({ kind: 'refinery', at, moon: moon.def.id, builder, station: null, quick });
+  }
   /** Somebody else builds the refinery of this moon. */
   leaveTo(moon: Moon) {
     this.jobs = this.jobs.filter((job) => {
@@ -186,6 +220,7 @@ export class Commander {
   update(dt: number) {
     // The station itself brings in a little, so that nobody is ever stuck without miners
     if (this.war.command[this.side]) this.earn(WAR.trickle * dt);
+    this.count();
     this.work(dt);
     this.guard.update(dt);
     this.army?.update(dt);
@@ -197,6 +232,7 @@ export class Commander {
     this.rate += ((this.mined - this.counted) * 120 - this.rate) * 0.02;
     this.counted = this.mined;
     if (!this.war.command[this.side]) return;
+    this.opening?.update();
     this.watch();
     this.assignMiners();
     if (!this.war.heroesOf(this.side).some((h) => h.works?.order && !h.works.order.station)) this.kept = null;
@@ -245,12 +281,13 @@ export class Commander {
   /** Returns false once the job is over. */
   private construct(job: Job, dt: number): boolean {
     const { builder, at, kind } = job;
+    dt *= job.quick ?? 1;
     if (job.station?.isDestroyed) return this.leave(job);
     if (builder.isDestroyed) {
       if (!job.station) this.refund(job); // nothing was used yet
       return false; // an unfinished station waits for the next builder
     }
-    if (gap(builder.position, at) > CRAFT[kind].room + 13) return true;
+    if (this.opening?.holds(builder) || gap(builder.position, at) > CRAFT[kind].room + 13) return true;
     if (!job.station) {
       if (job.moon && this.war.moon(job.moon).refinery) {
         this.refund(job);
@@ -272,7 +309,7 @@ export class Commander {
     if (craft.built < 1) return true;
     Object.values(station.shields).forEach((arc) => (arc.current = arc.max));
     this.built[kind] = (this.built[kind] ?? 0) + 1;
-    this.war.tell(this.side, kind === 'refinery' ? `The refinery at ${this.war.moon(craft.moon!).def.name} is working.` : `A ${craft.def.name.toLowerCase()} is ready.`);
+    if (!job.quick) this.war.tell(this.side, kind === 'refinery' ? `The refinery at ${this.war.moon(craft.moon!).def.name} is working.` : `A ${craft.def.name.toLowerCase()} is ready.`);
     return this.leave(job);
   }
 
@@ -290,7 +327,7 @@ export class Commander {
     const works = this.ready('refinery').filter((r) => this.war.moon(r.craft!.moon!).left > 0);
     const count = new Map(works.map((r) => [r, 0]));
     const free: Craft[] = [];
-    this.all('miner').forEach(({ craft }) => {
+    this.all('miner').filter((s) => s.craft!.order.do === 'mine').forEach(({ craft }) => {
       if (craft!.works && count.has(craft!.works) && count.get(craft!.works)! < MINERS) count.set(craft!.works, count.get(craft!.works)! + 1);
       else free.push(craft!);
     });
@@ -310,7 +347,7 @@ export class Commander {
   /** The most important thing that the base lacks. */
   private wish(): Wish | null {
     const minutes = this.war.time / 60 + 0.5 * this.mood.greed;
-    this.clearing = null;
+    this.clearing = this.opening?.guards ?? null;
     const craft = (kind: CraftKind, at?: Spot, moon?: string): Wish => ({ what: 'craft', kind, at, moon, cost: CRAFT[kind].cost });
     const works = this.all('refinery').filter((r) => this.war.moon(r.craft!.moon!).left > 0);
     const mining = works.filter((r) => r.craft!.built > 0.6).length;
@@ -324,7 +361,7 @@ export class Commander {
     const claims = works.length + this.jobs.filter((j) => j.kind === 'refinery' && !j.station).length;
     const more = (most: number): Wish | null => {
       if (claims >= most) return null;
-      const moon = this.nextMoon();
+      const moon = this.nextMoon(true);
       const guards = moon && this.war.camps.guardsOf(moon);
       if (guards) this.clearing = guards; // first they have to go
       return moon && !guards ? craft('refinery', this.besides(moon), moon.def.id) : null;
@@ -380,12 +417,13 @@ export class Commander {
       && !this.jobs.some((j) => !(moon && j.moon === moon && !j.station) && gap(j.at, at) < CRAFT[j.kind].room + room);
   }
 
-  /** The nearest moon that nobody mines, not behind the enemy. One without guards may be a little farther away. */
-  nextMoon(): Moon | undefined {
+  /** The nearest moon that nobody mines, not behind the enemy. One without guards may be a little farther away.
+   * `own`: one that the commander may take itself. */
+  nextMoon(own = false): Moon | undefined {
     const [home, foe] = [HOME[this.side], HOME[otherSide(this.side)]];
     const late = this.war.time > 330;
     return this.war.moons
-      .filter((m) => m.left > 200 && (!m.refinery || m.refinery.isDestroyed) && !this.jobs.some((j) => j.moon === m.def.id))
+      .filter((m) => m.left > 200 && (!m.refinery || m.refinery.isDestroyed) && (!own || m !== this.opening?.reserved) && !this.jobs.some((j) => j.moon === m.def.id))
       .filter((m) => gap(m.def, home) < gap(m.def, foe) * (late ? 1.35 : 0.8))
       .filter((m) => this.war.might(otherSide(this.side), m.def, 120) < 60)
       .map((moon) => ({ moon, far: gap(moon.def, home) + (this.war.camps.guardsOf(moon) ? 230 : 0) }))
@@ -555,7 +593,7 @@ export class Commander {
         this.muster = null;
         war.tell(side, 'The attack has to wait. The base comes first.', true);
       } else if (target.isDestroyed) this.muster = null;
-      else if (time >= at) {
+      else if (time >= at && !(time < at + LEAD.patience && war.heroesOf(side).some((h) => h.joining && gap(h.ship.position, guard.centre()) > HERO.rally.reach * 0.8))) {
         this.muster = null;
         this.army = new Fleet(war, side, 'army', guard.centre());
         guard.ships.forEach((s) => this.army!.join(s));
@@ -570,6 +608,7 @@ export class Commander {
       const target = colossus && guard.might > 1.35 * war.mightOf(colossus) ? colossus : this.target(guard.might);
       if (target) {
         this.muster = { target, at: time + MUSTER };
+        war.heroesOf(side).forEach((h) => war.giveRally(h));
         war.call(side, target, MUSTER);
       }
     }
@@ -592,11 +631,11 @@ export class Commander {
   /** Sends as many ships as it takes against the guards of the moon that it wants. The hero may be there already. */
   private clearMoon() {
     const { war, side, guard, clearing } = this;
-    if (!clearing || this.clear || this.army || this.muster || this.threat) return;
+    if (!clearing?.mobs.length || this.clear || this.army || this.muster || this.threat || (clearing === this.opening?.guards && war.time < OPENING.patience)) return;
     const { def } = clearing;
     const help = war.heroesOf(side).filter((h) => gap(h.ship.position, def) < 120).reduce((sum, h) => sum + war.mightOf(h.ship), 0);
     const need = Math.max(30, 1.45 * war.camps.might(clearing) - 0.8 * help);
-    if (!this.asked.has(def.id) && war.time > 20) {
+    if (!this.asked.has(def.id) && clearing !== this.opening?.guards) {
       this.asked.add(def.id);
       war.tell(side, `We want to mine at ${war.moon(def.moon!).def.name}, but the moon is guarded. Clear it if you can.`, true);
     }
@@ -655,6 +694,7 @@ export class Commander {
       this.plan = { text, at: { ...army.at }, alarm: false };
     } else if (army) this.plan = { text: 'The fleet falls back', at: { ...army.at }, alarm: false };
     else if (this.clear && this.clear.mode !== 'home') this.plan = { text: `A few ships clear the guards at ${war.placeOf(this.clear.prize?.position ?? this.clear.goal)}`, at: { ...this.clear.at }, alarm: false };
+    else if (this.clearing && this.clearing === this.opening?.guards) this.plan = { text: `Clear the pirates at ${war.moon(this.clearing.def.moon!).def.name}`, at: { x: this.clearing.def.x, z: this.clearing.def.z }, alarm: false };
     else if (this.clearing) this.plan = { text: `The guards at ${war.moon(this.clearing.def.moon!).def.name} are in the way of our next refinery`, at: { x: this.clearing.def.x, z: this.clearing.def.z }, alarm: false };
     else if (raid?.prize && raid.mode !== 'home') this.plan = { text: `Frigates hunt miners at the ${war.describe(raid.prize)}`, at: { ...raid.at }, alarm: false };
     else {

@@ -57,7 +57,7 @@ function choose(war: WarController, ship: ShipEntity, craft: Craft): ShipEntity 
   const long = def.way === 'far';
   let best: ShipEntity | null = null;
   let most = -Infinity;
-  war.foesNear(side, ship.position, see, fleet?.prize?.mob ? 'all' : 'roused').forEach((foe) => {
+  war.foesNear(side, ship.position, see, fleet?.prize?.mob || fleet?.led?.mark?.mob ? 'all' : 'roused').forEach((foe) => {
     const far = gap(foe.position, ship.position);
     const it = foe.craft;
     let score = -far;
@@ -67,9 +67,10 @@ function choose(war: WarController, ship: ShipEntity, craft: Craft): ShipEntity 
       if (power > 0) score += size === 'station' ? 22 : 30;
       else if (size === 'station') score += long ? 10 : -20;
       if (fleet?.prize === foe) score += long ? 60 : 25;
+      if (fleet?.led?.mark === foe) score += 90; // a hero called for it
       if (fleet?.duty === 'raid' && (it.kind === 'miner' || it.kind === 'builder')) score += 70;
       score += 18 * (1 - health(foe));
-    } else score += 18; // a hero
+    } else score += fleet?.led?.mark === foe ? 80 : 18; // a hero
     if (foe === craft.foe) score += 14;
     if (score > most) [best, most] = [foe, score];
   });

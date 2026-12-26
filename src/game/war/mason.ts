@@ -1,9 +1,10 @@
 /** The Mason: a hero ship that helps its fleet with work instead of guns. It mines, carries crystal and builds, all with the one pool of its fleet. */
 import { soundManager } from '../../audio/soundManager';
-import { ZONE_SHIPS, type ZoneShip } from '../zone/zoneData';
+import type { ZoneShip } from '../zone/zoneData';
 import { bearing, gap, plate, roll, type Spot, wrap } from './craft';
 import type { Hero } from './heroes';
 import type { Moon, WarController } from './WarController';
+import { dockNear } from './tricks';
 import { CRAFT, FLEETS, HOME, otherSide } from './warData';
 import type { ShipEntity } from '../../types';
 
@@ -15,9 +16,6 @@ export const MASON: ZoneShip = {
   skill: { name: 'Mining beam', hint: 'Digs crystal out of a moon' },
   special: { ability: 'turret', name: 'Turret', hint: 'Builds a turret in front of you', cooldown: 5 },
 };
-/** Every ship that a hero can fly in the war. The other maps know nothing of the Mason. */
-export const WAR_SHIPS: ZoneShip[] = [...ZONE_SHIPS, MASON];
-export const warShipFor = (classId: string) => WAR_SHIPS.find((s) => s.classId === classId) ?? WAR_SHIPS[0];
 
 /** The first number of each list is never used, the others belong to the ranks of an upgrade. */
 export const WORKS = {
@@ -43,7 +41,7 @@ export const WORKS = {
   /** Seconds until the builders of the fleet finish what it left behind. */
   left: 20,
   /** How well the captain flies who fights in its place, from 0 to 1. */
-  mate: 0.1,
+  mate: 0.35,
   /** And how much of the usual experience and credits this captain gets. */
   green: 0.65,
   /** Share of the hull that it repairs in a second on stations close by. */
@@ -162,7 +160,7 @@ export class Works {
 
   /** The station that takes the crystal from here: a refinery, or the command station. */
   dock(): ShipEntity | undefined {
-    return this.war.crafts[this.hero.side].find((s) => (s.craft!.kind === 'refinery' || s.craft!.kind === 'command') && s.craft!.built >= 1 && gap(s.position, this.at) < s.craft!.def.room + WORKS.dock);
+    return dockNear(this.war, this.hero.side, this.at, WORKS.dock);
   }
 
   private unload(dt: number) {

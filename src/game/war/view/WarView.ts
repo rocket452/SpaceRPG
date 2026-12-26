@@ -9,6 +9,7 @@ import { MobMarks, poseMob } from '../../zone/view/mobMarks';
 import { WILD } from '../campData';
 import { type Craft, gap, wrap } from '../craft';
 import { HERO } from '../heroes';
+import { followers, LEAD } from '../rally';
 import { patientFor } from '../support';
 import { LOAD } from '../unitAi';
 import type { WarController } from '../WarController';
@@ -16,6 +17,7 @@ import { CRAFT, type CraftKind, FLEETS, HOME, type Side } from '../warData';
 import { poseColossus } from './colossusModel';
 import { buildWarModel } from './warModels';
 import { SeamMark } from './SeamMark';
+import { TrickMarks } from './TrickMarks';
 import { WarLabels } from './WarLabels';
 import { WarScenery } from './WarScenery';
 
@@ -39,6 +41,7 @@ export class WarView implements MapView {
   private readonly rallies = [0, 1, 2].map(() => createSector(HERO.rally.reach - 0.8, HERO.rally.reach, 0, Math.PI * 2, 0xffffff));
   /** Ground that the wild ones marked, and where to be. */
   private readonly marks: MobMarks;
+  private readonly tricks: TrickMarks;
   /** Only for a Mason. */
   private readonly seam: SeamMark | null;
   private readonly before: { fog: THREE.Scene['fog'] };
@@ -50,6 +53,8 @@ export class WarView implements MapView {
     ], ICE);
     this.scenery = new WarScenery(war);
     this.marks = new MobMarks(war.camps);
+    this.tricks = new TrickMarks(war);
+    this.group.add(this.tricks.group);
     this.seam = war.player.works ? new SeamMark() : null;
     if (this.seam) this.group.add(this.seam.group);
     [this.ring, this.care, ...this.rallies].forEach((mesh) => (mesh.rotation.x = -Math.PI / 2));
@@ -87,7 +92,10 @@ export class WarView implements MapView {
   /** Poses the ships and stations of the fleets. Heroes are left to the usual code. */
   pose(ship: ShipEntity, model: THREE.Group): boolean {
     const { craft } = ship;
-    if (!craft) return false;
+    if (!craft) {
+      const hero = this.war.heroOf(ship);
+      return !!hero && this.tricks.fade(hero, model);
+    }
     if (ship.mob) {
       poseMob(ship, model, this.war.camps);
       if (model.visible && craft.def.size === 'large') poseColossus(ship, model, this.war.time);
@@ -148,6 +156,7 @@ export class WarView implements MapView {
     this.sky.update(dt, camera.position, me.position);
     this.scenery.update(war);
     this.seam?.update(war, dt);
+    this.tricks.update(dt);
 
     const target = war.find(me.targetId);
     this.ring.visible = !!target;
@@ -172,10 +181,12 @@ export class WarView implements MapView {
     this.marks.update(target, target?.mob ? war.camps.gapOf(target) : null);
     this.rallies.forEach((mesh, i) => {
       const hero = war.heroes[i];
-      mesh.visible = !!hero && hero.rally > 0 && !hero.ship.isDestroyed;
+      // Faint while the player could lead the ships in it, bright while somebody does
+      const ready = hero === war.player && !!hero.ranks.rally && !hero.works && !hero.rallyWait && !hero.docked && followers(war, hero).length >= LEAD.worth;
+      mesh.visible = !!hero && (hero.rally > 0 || ready) && !hero.ship.isDestroyed;
       if (!mesh.visible) return;
       mesh.position.set(hero.ship.position.x, -0.5, hero.ship.position.z);
-      lightZone(mesh, new THREE.Color(FLEETS[hero.side].color).getHex(), 0.05, 0.5 * Math.min(1, hero.rally), false);
+      lightZone(mesh, new THREE.Color(FLEETS[hero.side].color).getHex(), hero.rally > 0 ? 0.05 : 0, hero.rally > 0 ? 0.6 * Math.min(1, hero.rally) : 0.13, false);
     });
     this.labels.update(dt, camera, war, this.hovered);
   }

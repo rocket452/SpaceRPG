@@ -1,6 +1,7 @@
 /** A group of ships that flies and fights together. */
 import type { ShipEntity } from '../../types';
 import { clamp, gap, type Spot, wrap } from './craft';
+import { chiefAt, LEAD } from './rally';
 import type { WarController } from './WarController';
 import { otherSide, Side, ShipKind, WAR } from './warData';
 
@@ -16,6 +17,10 @@ export class Fleet {
   /** The station that it is after, or one of a camp. */
   prize: ShipEntity | null = null;
   mode: 'wait' | 'march' | 'fight' | 'home' = 'wait';
+  /** Metres in a second that it moves at the moment. */
+  drift: Spot = { x: 0, z: 0 };
+  /** A hero leads it right now, against this enemy. */
+  led: { mark: ShipEntity | null } | null = null;
   private slots = new Map<string, Spot>();
   private lookIn = 0;
   private quiet = 0;
@@ -113,12 +118,22 @@ export class Fleet {
   private think() {
     const { war, side } = this;
     const foe = otherSide(side);
+    const chief = chiefAt(war, side, this.centre());
+    this.led = chief && { mark: chief.mark };
     if (this.mode === 'home') {
       // Back to its duty once it is home
       return;
     }
     if (this.prize?.isDestroyed) this.prize = null;
     const centre = this.centre();
+    const mark = this.led?.mark;
+    if (mark && gap(mark.position, centre) < LEAD.focus) {
+      // Right at whatever its leader picked
+      this.mode = 'fight';
+      this.quiet = 0;
+      this.goal = { x: mark.position.x, z: mark.position.z };
+      return;
+    }
     const wild = this.prize?.mob ? 'all' : 'roused';
     const armed = war.foesNear(side, centre, 100, wild).filter((s) => war.mightOf(s) > 0);
     const against = war.danger(side, centre, 125, wild);
@@ -130,6 +145,11 @@ export class Fleet {
       // Holds its ground, or closes in on them
       const near = armed.reduce((a, s) => ({ x: a.x + s.position.x / armed.length, z: a.z + s.position.z / armed.length }), { x: 0, z: 0 });
       this.goal = this.prize && gap(this.prize.position, centre) < 120 ? { x: this.prize.position.x, z: this.prize.position.z } : near;
+      if (this.led) {
+        // Nobody turns back while a hero leads them
+        this.age = Math.min(this.age, 2);
+        return;
+      }
       if (this.duty !== 'guard' && mine < (war.time > WAR.last * 60 ? 0.1 : war.time > WAR.weary * 60 ? 0.35 : 0.55) * against && this.age > 2) this.retreat();
       return;
     }
@@ -168,13 +188,15 @@ export class Fleet {
     const lag = this.ships.reduce((sum, s) => sum + gap(s.position, this.place(s)), 0) / this.ships.length;
     const fighting = this.mode === 'fight';
     const stop = fighting ? 42 : this.prize ? this.prize.craft!.def.room + 30 : 3;
+    this.drift = { x: 0, z: 0 };
     if (far <= stop) return;
     const way = this.war.wayPast(this.at, this.goal, 20);
     const off = wrap(way - this.heading);
     this.heading = wrap(this.heading + clamp(off, -0.5 * dt, 0.5 * dt));
     // Waits for those that fall behind
-    const pace = slowest * (this.mode === 'home' ? 1.1 : fighting ? 0.45 : 0.9) * clamp(1.6 - lag / 28, 0.05, 1);
-    this.at.x += Math.sin(way) * pace * dt;
-    this.at.z += Math.cos(way) * pace * dt;
+    const pace = slowest * (this.mode === 'home' ? 1.1 : fighting ? (this.led ? 0.85 : 0.45) : 0.9) * clamp(1.6 - lag / 28, 0.05, 1);
+    this.drift = { x: Math.sin(way) * pace, z: Math.cos(way) * pace };
+    this.at.x += this.drift.x * dt;
+    this.at.z += this.drift.z * dt;
   }
 }

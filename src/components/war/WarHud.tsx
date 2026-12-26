@@ -7,6 +7,7 @@ import { canRaise, HERO, MOST, type Track, upgradeOf, xpToNext } from '../../gam
 import { COLOSSUS, WILD } from '../../game/war/campData';
 import { GRADES, itemById, ITEMS, priceOf, ROOM } from '../../game/war/items';
 import { INTENT_COLORS } from '../../game/war/intents';
+import { followers, LEAD } from '../../game/war/rally';
 import { HELP, patientFor } from '../../game/war/support';
 import type { Moon, WarController } from '../../game/war/WarController';
 import { FLEETS, HOME, type Side, WAR } from '../../game/war/warData';
@@ -14,6 +15,7 @@ import { FlightPanel } from '../FlightPanel';
 import { Bar, FireSlot, GunKeys, PANEL, percent, Slot } from '../hudParts';
 import { ShieldArcs, shieldColor } from '../ShieldArcs';
 import { CrystalBar } from './CrystalBar';
+import { OrderCard } from './OrderCard';
 import { WarMap } from './WarMap';
 
 export const minutes = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
@@ -33,6 +35,7 @@ interface WarHudProps {
   onSkillUp: () => void;
   onSpecial: () => void;
   onRally: () => void;
+  onJoin: () => void;
   onRaise: (track: Track) => void;
 }
 
@@ -81,9 +84,12 @@ function hintOf(war: WarController): string | null {
   if (hero.works && (hero.items.length || !war.canBuy())) return workHint(war);
   if (hero.points > 0 && hero.level === 1) return 'You have an upgrade to spend: press 6, 7 or 8.';
   if (!hero.items.length && war.canBuy()) return `You have ${nf(hero.credits)} credits: press B to buy an item.`;
-  if (war.time < 90 && hero.level === 1) return 'Press J to join your fleet. Enemies lost near you give experience.';
+  const { muster, army } = war.commanders.tide;
+  if (hero.ranks.rally && !hero.rallied && (muster || army)) return hero.joining ? 'You are on the way to your fleet. Rally with R once the ships are around you.' : followers(war, hero).length >= LEAD.worth ? 'Press R as soon as the fight begins: every warship around you goes for your target.' : 'You lead this attack: press J to fly to the fleet.';
   if (hero.setup.classId === 'sanctuary_support' && !hero.mended && war.time < 420) return 'Stay close behind your fleet. E repairs the ship with the green ring, Q everybody around you. You earn experience and credits for it.';
   if (hero.points > 0) return 'You have an upgrade to spend: press 6 to 9.';
+  const tip = hero.tricks?.hint();
+  if (tip && war.time < 420) return tip;
   if (hero.level < 4 && war.time < 240 && !hero.hunted && hero.calm && war.camps.clearing) return `Violet triangles on the map are camps. The one at ${war.moon(war.camps.clearing.def.moon!).def.name} keeps your fleet from mining there.`;
   if (hero.calm && !hero.docked && hero.items.length < ROOM && ITEMS.some((i) => (priceOf(hero.items, i) ?? 1e9) <= hero.credits - 150)) return 'You can afford a new item: press K to fly home, then B.';
   return null;
@@ -106,14 +112,18 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
   const charge = ship.plasmaCharge?.isCharging ? ship.plasmaCharge.chargeTime / ship.plasmaCharge.maxChargeTime : 0;
   const { plan, intents } = war.commanders.tide;
   const atTop = level >= HERO.maxLevel;
-  const hint = hintOf(war);
+  const order = war.commanders.tide.opening?.card();
+  const pirates = !!order && !order.steps[0].done && !war.commanders.tide.muster && !war.commanders.tide.army;
+  const hint = order ? null : hintOf(war);
+  const crew = ranks.rally && !hero.works && !ship.isDestroyed ? followers(war, hero).length : 0;
+  const { tricks } = hero;
   const messages = war.messages.filter((m) => war.time - m.at < 14).slice(-4);
   const status = ship.isDestroyed ? 'Lost' : jump.running ? 'Jumping' : hero.docked ? (war.time - hero.lastHit > 1.5 ? 'At your base, repairing' : 'At your base') : !hero.calm ? 'In combat' : hero.hidden ? 'Hidden in the belt' : 'All quiet';
   const icon = 'rounded-lg bg-[#071621]/80 p-2 text-slate-200 hover:bg-[#12384a]';
   const map = window.innerHeight < 660 ? 150 : 184;
   const isWisp = setup.classId === 'vector_dragoon';
   const { works } = hero;
-  const doing = works?.status();
+  const doing = works?.status() ?? hero.tricks?.status();
   const isSolace = setup.classId === 'sanctuary_support';
   const patient = isSolace && !ship.isDestroyed ? patientFor(war, hero) : null;
   const patientName = !patient ? 'E' : patient === ship ? 'E, yourself' : `E, ${patient.craft?.def.name.toLowerCase() ?? 'captain'}`;
@@ -191,6 +201,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
             </div>
           </div>
         )}
+        {order && !war.banner && <OrderCard war={war} />}
         {hint && !war.banner && (
           <div className={`${PANEL} flex w-max max-w-[27rem] items-center gap-2.5 px-3 py-1.5 text-sm`}>
             <Crosshair size={17} className="shrink-0 text-amber-300" />{hint}
@@ -223,7 +234,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
             </button>
           ))}
           <div className="pointer-events-auto mt-1.5 grid grid-cols-2 gap-1.5 text-xs font-semibold">
-            <button disabled={!plan.at} onClick={() => plan.at && setCourse(ship, plan.at.x, plan.at.z)} className="flex items-center justify-center gap-1 rounded-md bg-[#12384a] py-1.5 text-white hover:bg-[#1b4f66] disabled:opacity-50"><Navigation size={12} /> Join (J)</button>
+            <button disabled={!plan.at} onClick={props.onJoin} title={pirates ? 'Flies you to the pirates' : 'Flies you to your fleet, wherever it goes, and stays with it until you take the controls'} className={`flex items-center justify-center gap-1 rounded-md py-1.5 disabled:opacity-50 ${hero.joining ? 'bg-cyan-300 text-slate-950' : 'bg-[#12384a] text-white hover:bg-[#1b4f66]'}`}><Navigation size={12} /> {hero.joining ? 'Joining (J)' : pirates ? 'Fly there (J)' : 'Join (J)'}</button>
             <button onClick={() => setCourse(ship, HOME.tide.x, HOME.tide.z + 60)} className="rounded-md bg-[#12384a] py-1.5 text-white hover:bg-[#1b4f66]">Home (K)</button>
           </div>
         </div>
@@ -245,19 +256,23 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
           </div>
         </div>
         <div className="flex flex-col items-center gap-2">
-          {doing && !alert ? <div className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm font-semibold ${works!.order && !works!.order.station ? 'bg-[#2a1f05]/85 text-amber-200' : 'bg-[#062b28]/85 text-[#8ff7e0]'}`}>{doing}</div>
-            : hero.rally > 0 ? <div className="rounded-md bg-[#062b28]/85 px-2.5 py-1 text-sm font-semibold text-[#8ff7e0]">Your fleet follows you for {Math.ceil(hero.rally)} s</div>
+          {doing && !alert ? <div className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm font-semibold ${works?.order && !works.order.station ? 'bg-[#2a1f05]/85 text-amber-200' : 'bg-[#062b28]/85 text-[#8ff7e0]'}`}>{doing}</div>
+            : hero.rally > 0 ? <div className="rounded-md bg-[#062b28]/85 px-2.5 py-1 text-sm font-semibold text-[#8ff7e0]">{crew} {crew === 1 ? 'warship follows' : 'warships follow'} you for {Math.ceil(hero.rally)} s{enemy && target ? `, all on the ${foe ? 'enemy hero' : craft!.def.name.toLowerCase()}` : ': pick a target'}</div>
             : alert ? <div className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm font-semibold ${alert.good ? 'bg-[#062318]/85 text-emerald-300' : 'bg-[#2a1405]/85 text-orange-300'}`}>{alert.text}</div>
             : war.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{war.aim}</div>}
           <GunKeys guns={guns} keys onFire={props.onFire} />
           <div className="pointer-events-auto flex gap-2">
             {ability('guns', '6', <FireSlot guns={guns} onFire={props.onFire} />)}
             {ability('skill', '7', works ? <Slot hotkey={`E, ${Math.floor(works.load)} of ${works.hold}`} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={0} total={1} charge={works.load / works.hold} fill="bg-[#1f6a72]" active={!!works.digging} dim={!works.digging && (works.full || !works.moonNear())} onDown={props.onSkillDown} />
+              : tricks ? (() => {
+                const { key, active, dim, charge: part, fill } = tricks.button();
+                return <Slot hotkey={key} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={active ? 0 : war.skillWait()} total={war.skillTotal()} charge={part} fill={fill} active={active} dim={dim} onDown={props.onSkillDown} />;
+              })()
               : <Slot hotkey={isWisp ? 'Hold E' : isSolace ? patientName : 'E'} dim={isSolace && !patient} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={war.skillWait()} total={war.skillTotal()} charge={charge} active={charge > 0} onDown={props.onSkillDown} onUp={props.onSkillUp} />)}
             {ability('special', '8', works ? <Slot hotkey={`Q, ${works.priceOf('turret')} crystal`} name={`Turret ${works.turrets}/${works.mostTurrets}`} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} active={works.order?.kind === 'turret'} dim={typeof works.siteFor('turret') === 'string'} onDown={props.onSpecial} />
               : <Slot hotkey="Q" name={setup.special.name} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} onDown={props.onSpecial} />)}
             {ability('rally', '9', works ? <Slot hotkey={`R, ${works.priceOf('refinery')} crystal`} name="Refinery" hint={upgradeOf(setup, 'rally').text(ranks.rally)} wait={war.specialWait()} total={war.specialTotal()} active={works.order?.kind === 'refinery'} dim={typeof works.siteFor('refinery') === 'string'} onDown={props.onRally} />
-              : <Slot hotkey={ranks.rally ? 'R' : 'From level 3'} name="Rally" hint={upgradeOf(setup, 'rally').text(Math.max(1, ranks.rally))} wait={hero.rallyWait} total={war.rallyTotal()} dim={!ranks.rally} active={hero.rally > 0} onDown={props.onRally} />)}
+              : <Slot hotkey={ranks.rally ? `R, ${crew} ${crew === 1 ? 'ship' : 'ships'}` : 'From level 3'} now={crew >= LEAD.worth && !hero.rallyWait && !hero.calm} name="Rally" hint={upgradeOf(setup, 'rally').text(Math.max(1, ranks.rally))} wait={hero.rallyWait} total={war.rallyTotal()} dim={!ranks.rally || (!crew && !hero.rallyWait)} active={hero.rally > 0} onDown={props.onRally} />)}
           </div>
           <div className="w-full">
             <Bar part={atTop ? 1 : hero.xp} whole={atTop ? 1 : xpToNext(level)} color="#8d6bd6" high="h-3.5" label={atTop ? `Level ${level}, the highest` : `${hero.xp} / ${xpToNext(level)} XP to level ${level + 1}`} />

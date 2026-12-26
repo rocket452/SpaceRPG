@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { WAR_SHIPS } from '../../game/war/mason';
+import { WAR_SHIPS } from '../../game/war/warShips';
 import { FLEETS, LEVELS, type LevelId } from '../../game/war/warData';
 import { classOf } from '../../game/zone/zoneShips';
 import { FullscreenButton } from '../FullscreenButton';
@@ -21,18 +21,24 @@ const PART: Record<string, string> = {
   vanguard_brawler: 'Leads from the front. Its broadsides wear down stations and battleships, and it can take a beating.',
   vector_dragoon: 'Hunts miners and lone ships, and breaks stations with a charged plasma shot. Do not stay in a crowd.',
   sanctuary_support: 'Keeps your fleet alive and makes it hit harder. You earn experience and credits for every ship you repair.',
+  raider_magpie: 'Steals crystal from the enemy and brings it home. Strikes from behind and gets away again.',
+  siege_harrow: 'Breaks stations and whole groups with its lance from far away. Keep your fleet in front, its sides are soft.',
+  guard_rampart: 'Stays in front of the fleet. Its wall stops enemy shots, and your ships fire out through it.',
   works_mason: 'Works instead of fighting. What you mine goes to your whole fleet and pays for what you build. A captain fights in your place.',
 };
 const ABILITIES: Record<string, [string, string]> = {
   vanguard_brawler: ['Evens out your shields and restores some', 'Drops a mine that hurts everything near it'],
   vector_dragoon: ['Hold to charge, release to fire', 'Pushes you over, and you hit harder for a while'],
   sanctuary_support: ['Repairs a friendly ship, and it hits harder', 'The same for all friendly ships near you'],
+  raider_magpie: ['Pulls crystal out of an enemy miner or refinery', 'Hides you, then you hit much harder from behind'],
+  siege_harrow: ['Stands still, charges, and fires through a whole line', 'Throws every enemy ship near you away'],
+  guard_rampart: ['A wall of light in front that stops enemy shots', 'Drags an enemy ship in front of your guns'],
   works_mason: ['Digs crystal. Bring it to a refinery', 'Builds a turret in front of you'],
 };
 /** What each ship is good at, from 1 to 5. */
 const TRAITS = ['Mobility', 'Damage', 'Durability', 'Help for the fleet'];
 const GOOD_AT: Record<string, number[]> = {
-  vanguard_brawler: [1, 4, 5, 2], vector_dragoon: [5, 5, 2, 1], sanctuary_support: [3, 2, 3, 5], works_mason: [2, 1, 2, 5],
+  vanguard_brawler: [2, 4, 4, 2], vector_dragoon: [4, 4, 2, 1], sanctuary_support: [3, 2, 3, 5], raider_magpie: [5, 3, 1, 2], siege_harrow: [1, 5, 2, 2], guard_rampart: [2, 2, 5, 4], works_mason: [3, 1, 2, 5],
 };
 const RULES: [string, string][] = [
   ['Two computer commanders', 'mine crystal, build stations and send out fleets. You do not give orders.'],
@@ -44,7 +50,7 @@ const RULES: [string, string][] = [
 ];
 const KEYS: [string, string][] = [
   ['W A S D', 'fly'], ['Tab', 'pick a target'], ['Space', 'fire'], ['1 to 3', 'one weapon'], ['E Q R', 'abilities'], ['6 to 9', 'upgrade'], ['Arrow keys', 'recharge a shield side'],
-  ['J', 'fly to the fleet'], ['K', 'fly home'], ['B', 'shop'], ['M', 'map'], ['P', 'pause'],
+  ['J', 'join the fleet'], ['K', 'fly home'], ['B', 'shop'], ['M', 'map'], ['P', 'pause'],
 ];
 
 export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave: () => void }> = ({ onStart, onLeave }) => {
@@ -70,7 +76,7 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
         <div className="flex items-end justify-between gap-3">
           <div>
             <h1 className="text-3xl font-bold text-white">Glass Moons</h1>
-            <p className="mt-1 text-slate-300">The {FLEETS.tide.name} and the {FLEETS.cinder.name} fight a whole war over seven moons of crystal. You are the hero of one side.</p>
+            <p className="mt-1 text-slate-300">The {FLEETS.tide.name} and the {FLEETS.cinder.name} fight a war over seven moons. You are the hero of one side.</p>
           </div>
           <div className="flex shrink-0 gap-2 text-sm">
             <button onClick={onLeave} className="rounded-lg border border-slate-600 px-4 py-2 text-slate-200 hover:bg-slate-800">Other missions</button>
@@ -78,16 +84,16 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
           </div>
         </div>
 
-        <div className="grid auto-cols-fr grid-flow-col gap-3" role="radiogroup" aria-label="Ship">
+        <div className="grid auto-cols-fr grid-flow-col gap-2.5" role="radiogroup" aria-label="Ship">
           {WAR_SHIPS.map((ship, i) => {
             const on = ship.classId === choice.classId;
             return (
               <button key={ship.classId} role="radio" aria-checked={on} onClick={() => pick({ classId: ship.classId })} onDoubleClick={() => start(ship.classId)}
                 className={`rounded-2xl border text-left transition-colors ${on ? 'border-cyan-300 bg-[#0e2836]' : 'border-slate-700 bg-[#0a1b27] hover:border-slate-500'}`}>
-                <div ref={(el) => { stages.current[i] = el; }} className="h-44 w-full overflow-hidden rounded-t-2xl bg-[radial-gradient(ellipse_at_center,#15394a_0%,transparent_70%)] [@media(max-height:700px)]:h-28" />
-                <div className="flex items-baseline justify-between px-3 pb-2.5 pt-1">
-                  <span className="text-lg font-bold text-white">{ship.title}</span>
-                  <span className="text-sm text-cyan-200">{ship.role}</span>
+                <div ref={(el) => { stages.current[i] = el; }} className="h-40 w-full overflow-hidden rounded-t-2xl bg-[radial-gradient(ellipse_at_center,#15394a_0%,transparent_70%)] [@media(max-height:700px)]:h-28" />
+                <div className="px-3 pb-2 pt-0.5">
+                  <div className="text-base font-bold leading-tight text-white">{ship.title}</div>
+                  <div className="text-sm leading-tight text-cyan-200">{ship.role}</div>
                 </div>
               </button>
             );
@@ -107,7 +113,7 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
             </div>
             {ABILITIES[choice.classId].map((text, i) => <p key={text}><b className="text-white">{['E', 'Q'][i]} {i ? chosen.special.name : chosen.skill.name}.</b> {text}.</p>)}
             {choice.classId === 'works_mason' ? <p><b className="text-white">R Refinery.</b> Builds a refinery beside a moon.</p>
-              : <p><b className="text-white">R Rally.</b> Makes the ships near you stronger, from level 3.</p>}
+              : <p><b className="text-white">R Rally.</b> The warships near you go for your target and hit harder.</p>}
           </div>
           <div className="grid grid-cols-2 content-start gap-x-5 gap-y-2 text-[13px]">
             {RULES.map(([what, more]) => <p key={what} className="border-l-2 border-cyan-300/50 pl-2.5 leading-snug"><b className="text-white">{what}</b> {more}</p>)}

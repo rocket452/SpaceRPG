@@ -70,6 +70,9 @@ export class ShipCollisionHandler {
       case 'shield_breaker': return 7.5;
       case 'support':
       case 'mason': return 6.5;
+      case 'magpie': return 5.0;
+      case 'harrow':
+      case 'rampart': return 7.2;
       case 'escort': return 6.0;
       case 'interceptor': return 4.5;
       case 'micro_recon':

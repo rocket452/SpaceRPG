@@ -4,11 +4,14 @@ import { type Jump, noJump } from '../jumpDrive';
 import { isGun } from '../shipGuns';
 import { SIDES } from '../shieldRecharge';
 import type { Part } from '../zone/parts';
-import type { ZoneShip } from '../zone/zoneData';
 import { buildPilotShip } from '../zone/zoneShips';
 import { type Effects, effectsOf, NOTHING, type Owned, tube } from './items';
+import { HARROW, HARROW_TEXTS } from './harrow';
+import { MAGPIE, MAGPIE_TEXTS } from './magpie';
 import { type Works, WORKS } from './mason';
+import { RAMPART, RAMPART_TEXTS } from './rampart';
 import { HELP } from './support';
+import { RANK_WAIT, type Tricks, type WarShip } from './tricks';
 import { Side, TEAM, WAR } from './warData';
 
 export const HERO = {
@@ -23,8 +26,9 @@ export const HERO = {
  * shoots back: whoever stands in it needs more, and whoever strikes from its edge less.
  */
 export const FIT: Record<string, { hull: number; shield: number; damage: number }> = {
-  vanguard_brawler: { hull: 1.15, shield: 1.15, damage: 1.15 },
+  vanguard_brawler: { hull: 1.08, shield: 1.08, damage: 1.07 },
   vector_dragoon: { hull: 1, shield: 1, damage: 0.85 },
+  sanctuary_support: { hull: 1.06, shield: 1.06, damage: 1.05 },
 };
 const AS_IS = { hull: 1, shield: 1, damage: 1 };
 export const xpToNext = (level: number) => 80 + 42 * (level - 1);
@@ -35,7 +39,7 @@ export const MOST: Record<Track, number> = { guns: 4, skill: 4, special: 4, rall
 
 export interface Hero {
   ship: ShipEntity;
-  setup: ZoneShip;
+  setup: WarShip;
   side: Side;
   level: number;
   xp: number;
@@ -60,6 +64,12 @@ export interface Hero {
   /** Seconds that the rally lasts, and until the next one. */
   rally: number;
   rallyWait: number;
+  /** How long the wait was at first. */
+  rallyFull: number;
+  /** On the way to its fleet, wherever that goes. */
+  joining: boolean;
+  /** How often it led ships with a Rally. */
+  rallied: number;
   /** Seconds that the guns of a Wisp hit harder after its burst. */
   surge: number;
   kills: number;
@@ -69,6 +79,10 @@ export interface Hero {
   hurt: Record<Part, number>;
   /** Hold, mining beam and building sites, only on a Mason. */
   works: Works | null;
+  /** E and Q of the ships that only this war has. */
+  tricks: Tricks | null;
+  /** Seconds that a Magpie is hidden from everybody. */
+  slip: number;
   deaths: number;
   dealt: number;
   /** Hull that came back, collected to show one number for all of it. */
@@ -84,21 +98,21 @@ export const SKILL = {
   heal: [0, 0.3, 0.4, 0.5, 0.62],        // Rebalance: share of all shields
   plasma: [0, 1, 1.25, 1.5, 1.8],
   mend: [0, 1, 1.35, 1.7, 2.1],
-  wait: [0, 1, 0.88, 0.77, 0.67],
+  wait: RANK_WAIT,
   mine: [0, 105, 150, 205, 270],
   mineReach: [0, 26, 28, 31, 34],
   surge: [0, 0.15, 0.3, 0.45, 0.6],
   wave: [0, 1, 1.35, 1.75, 2.2],
 };
 const pc = (n: number) => `${Math.round(n * 100)}%`;
-export function upgradeOf(setup: ZoneShip, track: Track): Upgrade {
+export function upgradeOf(setup: WarShip, track: Track): Upgrade {
   if (track === 'guns') return { name: 'Guns', text: (r) => `All your damage up by ${10 * r}%` };
   if (track === 'rally' && setup.classId === 'works_mason') {
     return { name: 'Refinery', text: (r) => `Builds a refinery beside a moon, paid by your fleet${r > 1 ? `, ${pc(1 - WORKS.price[r])} cheaper and faster. ${WORKS.miners[r] > 1 ? `${WORKS.miners[r]} miners come` : 'A miner comes'} with it` : ''}` };
   }
   if (track === 'rally') {
     const { damage, time, shelter } = HERO.rally;
-    return { name: 'Rally', text: (r) => `Friendly ships within ${HERO.rally.reach} m do ${pc(damage[r - 1])} more damage and take ${pc(shelter)} less for ${time[r - 1]} s` };
+    return { name: 'Rally', text: (r) => `The warships within ${HERO.rally.reach} m go for your target. They do ${pc(damage[r - 1])} more damage and take ${pc(shelter)} less for ${time[r - 1]} s` };
   }
   if (setup.classId === 'works_mason') {
     if (track === 'skill') return { name: setup.skill.name, text: (r) => `Digs crystal near a moon, ${r > 1 ? `${pc(WORKS.dig[r] / WORKS.dig[1] - 1)} faster, ` : ''}${WORKS.seam} times as much at the bright seam. The hold takes ${WORKS.hold[r]}` };
@@ -110,17 +124,18 @@ export function upgradeOf(setup: ZoneShip, track: Track): Upgrade {
     vanguard_brawler: [(r) => `Evens out your shields and restores ${pc(SKILL.heal[r])} of them${wait(r)}`, (r) => `A mine that does ${SKILL.mine[r]} damage to everything within ${SKILL.mineReach[r]} m${wait(r)}`],
     vector_dragoon: [(r) => `${r > 1 ? `Plasma does ${pc(SKILL.plasma[r] - 1)} more damage` : 'Hold to charge a plasma shot'}${wait(r)}`, (r) => `Pushes you over, and your damage is up by ${pc(SKILL.surge[r])} for 5 s${wait(r)}`],
     sanctuary_support: [(r) => `Repairs the ship that needs it most, or the friendly ship you picked${r > 1 ? `, ${pc(SKILL.mend[r] - 1)} more` : ''}. A ship of your fleet also does ${pc(HELP.lift[r])} more damage for ${HELP.mendTime} s${wait(r)}`, (r) => `Repairs every friendly ship within 70 m${r > 1 ? `, ${pc(SKILL.wave[r] - 1)} more` : ''}. They also do ${pc(HELP.lift[r])} more damage for ${HELP.waveTime} s${wait(r)}`],
+    [MAGPIE.classId]: MAGPIE_TEXTS, [HARROW.classId]: HARROW_TEXTS, [RAMPART.classId]: RAMPART_TEXTS,
   };
   return { name: own.name, text: texts[setup.classId][track === 'skill' ? 0 : 1] };
 }
 
-export function buildHero(id: string, name: string, setup: ZoneShip, side: Side, isPlayer: boolean): Hero {
+export function buildHero(id: string, name: string, setup: WarShip, side: Side, isPlayer: boolean): Hero {
   const ship = buildPilotShip(id, name, setup, isPlayer);
   ship.team = TEAM[side];
   if (side === 'cinder') ship.faction = 'cinder';
   const hero: Hero = {
     ship, setup, side, level: 1, xp: 0, credits: WAR.credits, points: 1, ranks: { guns: 0, skill: 1, special: 1, rally: 0 }, items: [], effects: { ...NOTHING }, damage: 1,
-    jump: noJump(), lastHit: -99, lastShot: -99, calm: true, docked: true, hidden: false, gone: 0, rally: 0, rallyWait: 0, surge: 0, kills: 0, hunted: 0, hurt: { engines: 0, weapons: 0, shields: 0 }, deaths: 0, dealt: 0, back: 0, mended: 0, owed: 0, works: null,
+    jump: noJump(), lastHit: -99, lastShot: -99, calm: true, docked: true, hidden: false, gone: 0, rally: 0, rallyWait: 0, rallyFull: 0, joining: false, rallied: 0, surge: 0, kills: 0, hunted: 0, hurt: { engines: 0, weapons: 0, shields: 0 }, deaths: 0, dealt: 0, back: 0, mended: 0, owed: 0, works: null, tricks: null, slip: 0,
   };
   if (setup.classId === 'works_mason') hero.ranks.rally = 1; // its refinery
   tune(hero, true);
@@ -141,8 +156,9 @@ export function tune(hero: Hero, whole = false) {
   const shield = Math.round(setup.shield * fit.shield * (1 + HERO.shield * up) * (1 + e.shield));
   SIDES.forEach((side) => {
     const arc = ship.shields[side];
-    arc.current = whole ? shield : (arc.current / (arc.max || 1)) * shield;
-    arc.max = shield;
+    const most = Math.round(shield * (setup.sides?.[side] ?? 1));
+    arc.current = whole ? most : (arc.current / (arc.max || 1)) * most;
+    arc.max = most;
   });
   const { to = null, quiet = { front: 99, port: 99, back: 99, starboard: 99 } } = ship.recharge ?? {};
   ship.recharge = { to, quiet, stream: 0.032 * (1 + e.recharge) };

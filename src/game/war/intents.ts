@@ -34,7 +34,8 @@ export function intentsOf(war: WarController, c: Commander): Intent[] {
   if (threat) add('defend', 'defend', `Defend the ${war.describe(threat.at)}`, 'Defend', c.guard.ships.length ? c.guard.centre() : null, threat.at.position);
   if (muster) {
     const left = Math.max(1, Math.ceil(muster.at - war.time));
-    add('attack', 'attack', `Attack in ${left} s, on the ${war.goalName(muster.target)}`, `Attack in ${left} s`, c.guard.centre(), muster.target.position, true);
+    const waits = war.time >= muster.at;
+    add('attack', 'attack', waits ? 'The fleet waits for you to lead the attack' : `Attack in ${left} s, on the ${war.goalName(muster.target)}`, waits ? 'Waits for you' : `Attack in ${left} s`, c.guard.centre(), muster.target.position, true);
   }
   if (army?.ships.length) {
     if (army.prize && army.mode !== 'home') add('attack', 'attack', `${army.mode === 'fight' ? 'Fighting at' : 'On the way to'} the ${war.goalName(army.prize)}`, 'Attack', army.centre(), army.prize.position);
@@ -44,13 +45,13 @@ export function intentsOf(war: WarController, c: Commander): Intent[] {
     const to = clear.prize?.position ?? clear.goal;
     add('clear', 'clear', `Clearing the guards at ${war.placeOf(to)}`, 'Clear guards', clear.centre(), to);
   } else if (clearing) {
-    add('clear', 'clear', `${war.moon(clearing.def.moon!).def.name} is next, its guards have to go`, 'Guards in the way', null, clearing.def, true);
+    add('clear', 'clear', clearing === c.opening?.guards ? `Your order: clear the pirates at ${war.moon(clearing.def.moon!).def.name}` : `${war.moon(clearing.def.moon!).def.name} is next, its guards have to go`, clearing === c.opening?.guards ? 'Your order' : 'Guards in the way', null, clearing.def, true);
   }
   if (raid?.ships.length && raid.prize && raid.mode !== 'home') add('raid', 'raid', `Frigates hunt miners at the ${war.describe(raid.prize)}`, 'Hunt miners', raid.centre(), raid.prize.position);
 
   jobs.forEach(({ kind, at, moon, builder, station }, i) => {
     const near = station ? null : builder.position;
-    const part = station ? `${Math.round(station.craft!.built * 100)}%` : 'builder on its way';
+    const part = station ? `${Math.round(station.craft!.built * 100)}%` : c.opening?.holds(builder) ? 'once the pirates are gone' : 'builder on its way';
     const { name } = CRAFT[kind];
     if (moon) add(`job${i}`, 'expand', `New refinery at ${war.moon(moon).def.name}, ${part}`, 'New refinery', near, at);
     else if (gap(at, HOME[c.side]) > 180) add(`job${i}`, 'build', `New ${name.toLowerCase()} at ${war.placeOf(at)}, ${part}`, `New ${name.toLowerCase()}`, near, at);

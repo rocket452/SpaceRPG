@@ -15,6 +15,7 @@ export const WarResult: React.FC<{ war: WarController; onAgain: () => void; onSe
       ['Crystal brought by the hero', (s) => (s === 'tide' ? n(works.brought) : '0')],
       ['Built by the hero', (s) => (s === 'tide' ? n(works.built) : '0')],
     ] as [string, (side: Side) => string][] : []),
+    ...war.heroes.filter((h) => h.tricks).map((h) => [h.tricks!.tally()[0], (s) => (heroOf(s) === h ? n(h.tricks!.tally()[1]) : heroOf(s).tricks?.tally()[0] === h.tricks!.tally()[0] ? n(heroOf(s).tricks!.tally()[1]) : '')] as [string, (side: Side) => string]).filter(([name], i, all) => all.findIndex((r) => r[0] === name) === i),
     ...(war.heroes.some((h) => h.mended > 0) ? [['Repaired by the hero', (s) => n(heroOf(s).mended)] as [string, (side: Side) => string]] : []),
     ['Destroyed by the hero', (s) => n(heroOf(s).kills)],
     ['Damage by the hero', (s) => n(heroOf(s).dealt)],

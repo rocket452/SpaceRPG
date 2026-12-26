@@ -6,6 +6,7 @@ import type { FloatKind } from '../../zone/HuntingZoneController';
 import { MobLabels } from '../../zone/view/MobLabels';
 import { WILD } from '../campData';
 import { gap } from '../craft';
+import { HERO } from '../heroes';
 import type { WarController } from '../WarController';
 import { FLEETS } from '../warData';
 
@@ -22,6 +23,9 @@ const HEIGHT = { small: 4.5, medium: 6, large: 8.5, station: 13 };
 
 /** Names and health bars of the war. In a crowd only what matters gets one: the target, heroes, and ships that are hurt. */
 export class WarLabels extends MobLabels<FloatKind> {
+  /** Whether a ship follows the Rally of the player. */
+  private leads: (ship: ShipEntity) => boolean = () => false;
+
   constructor() {
     super(LOOKS);
   }
@@ -29,6 +33,7 @@ export class WarLabels extends MobLabels<FloatKind> {
   update(dt: number, camera: THREE.PerspectiveCamera, war: WarController, hovered: string | null) {
     if (!this.begin()) return;
     const me = war.player.ship;
+    this.leads = (ship) => war.player.rally > 0 && ship.team === me.team && gap(ship.position, me.position) < HERO.rally.reach;
     war.moons.forEach(({ def, left }) => {
       const away = gap(def, me.position);
       if (away > 190 || me.isDestroyed) return;
@@ -117,9 +122,10 @@ export class WarLabels extends MobLabels<FloatKind> {
       this.text('Engines down', at.x, y, 12, '#ffdf9a', 700);
       y -= 14;
     }
-    if (craft && craft.liftFor > 0) {
-      // Two chevrons: a Solace made it stronger
-      pen.strokeStyle = '#ffe08a';
+    const led = !!craft && !craft.station && !ship.mob && !!craft.def.power && this.leads(ship);
+    if (craft && (craft.liftFor > 0 || led)) {
+      // Two chevrons: a Solace made it stronger, or it follows the player
+      pen.strokeStyle = led ? '#8ff7e0' : '#ffe08a';
       pen.lineWidth = 2;
       pen.beginPath();
       [0, 4.5].forEach((up) => {
