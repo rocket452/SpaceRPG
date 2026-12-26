@@ -3,17 +3,29 @@ import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { Faction, FiringArc, ModelType, Weapon } from '../types';
 import { getWeaponColorTheme } from '../utils/weaponUtils';
+import { buildLeviathan, buildGenerator } from './leviathanModel';
 import { buildMeridian, buildSolace, buildWisp } from './auroraFleet';
 import { createLane, createSector } from '../fx/zones';
 import { SUN_MODELS } from './hollowSun/view/sunModels';
 import { CREW_MODELS } from './raid/view/crewModels';
 import { STORM_MODELS } from './singingStorm/view/stormModels';
-import { buildHauler, buildJelly, buildMender, buildRay, buildSkiff, buildLeader } from './zone/view/mobModels';
+import { buildHauler, buildJelly, buildMender, buildRay, buildSkiff, buildLeader, rockGeometry } from './zone/view/mobModels';
 
+const AURORA = { dreadnought: buildMeridian, interceptor: buildWisp, support: buildSolace };
 const MOB_MODELS = { mob_ray: buildRay, mob_skiff: buildSkiff, mob_leader: buildLeader, mob_hauler: buildHauler, mob_mender: buildMender, mob_jelly: buildJelly };
 
 export class ShipModelBuilder {
   private static loadedModelCache = new Map<string, THREE.Object3D>();
+
+  /** Instances share geometry, but a target flash belongs to just one ship. */
+  private static instance(model: THREE.Object3D) {
+    const copy = model.clone(true);
+    copy.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      child.material = Array.isArray(child.material) ? child.material.map((m) => m.clone()) : child.material.clone();
+    });
+    return copy;
+  }
 
   /**
    * Asynchronously load 3D OBJ + MTL models (e.g. Interstellar Runner)
@@ -28,7 +40,7 @@ export class ShipModelBuilder {
     basePath = basePath?.replace(/^\//, '');
     const key = objUrl;
     if (this.loadedModelCache.has(key)) {
-      return Promise.resolve(this.loadedModelCache.get(key)!.clone(true));
+      return Promise.resolve(this.instance(this.loadedModelCache.get(key)!));
     }
 
     return new Promise((resolve, reject) => {
@@ -208,7 +220,7 @@ export class ShipModelBuilder {
         });
 
         this.loadedModelCache.set(key, wrapper);
-        resolve(wrapper.clone(true));
+        resolve(this.instance(wrapper));
       };
 
       if (mtlUrl) {
@@ -248,9 +260,6 @@ export class ShipModelBuilder {
     const group = new THREE.Group();
     group.name = `ship_${modelType}_${faction}`;
 
-    // Voxel Palette Materials based on Max Parata Voxel Art styling
-    const materials = this.createVoxelPalette(faction, modelType);
-
     switch (modelType) {
       case 'mob_ray':
       case 'mob_skiff':
@@ -275,12 +284,22 @@ export class ShipModelBuilder {
         group.add(model);
         return group;
       }
+      case 'boss_leviathan':
+        group.add(buildLeviathan());
+        return group;
+      case 'shield_generator':
+        group.add(buildGenerator());
+        return group;
       case 'dreadnought':
-        group.add(buildMeridian());
-        break;
       case 'interceptor':
-        group.add(buildWisp());
-        break;
+      case 'support':
+        group.add(AURORA[modelType]());
+        this.addVoxelNavLights(group, modelType);
+        return group;
+    }
+
+    const materials = this.createVoxelPalette(faction, modelType);
+    switch (modelType) {
       case 'shield_breaker':
         // Max Parata Asset: assets/spaceships/RedFighter/Package/RedFighter.obj
         this.buildVoxelShieldBreaker(group, materials);
@@ -335,15 +354,6 @@ export class ShipModelBuilder {
       case 'station':
         this.buildVoxelStarbase(group, materials);
         break;
-      case 'support':
-        group.add(buildSolace());
-        break;
-      case 'boss_leviathan':
-        this.buildVoxelBossLeviathan(group, materials);
-        break;
-      case 'shield_generator':
-        this.buildShieldGenerator(group);
-        return group;
       default:
         this.buildVoxelCruiser(group, materials);
     }
@@ -1212,109 +1222,6 @@ export class ShipModelBuilder {
       });
   }
 
-  // Omega Leviathan Dreadnought - Huge Stationary Raid Boss Citadel
-  private static buildVoxelBossLeviathan(group: THREE.Group, palette: any) {
-    const { darkMat } = palette;
-
-    const armorMat = new THREE.MeshStandardMaterial({
-      color: 0x1e1b2e,
-      roughness: 0.45,
-      metalness: 0.78,
-      flatShading: true,
-    });
-
-    const obsidianRibMat = new THREE.MeshStandardMaterial({
-      color: 0x0f172a,
-      roughness: 0.55,
-      metalness: 0.85,
-      flatShading: true,
-    });
-
-    const crimsonCoreMat = new THREE.MeshStandardMaterial({
-      color: 0xef4444,
-      emissive: 0xdc2626,
-      emissiveIntensity: 1.2,
-      roughness: 0.15,
-      metalness: 0.2,
-    });
-
-    const matrixEmeraldMat = new THREE.MeshStandardMaterial({
-      color: 0x22c55e,
-      emissive: 0x16a34a,
-      emissiveIntensity: 0.8,
-      roughness: 0.2,
-      metalness: 0.3,
-    });
-
-    // Massive central dreadnought spine & multi-tiered armored hull
-    this.addVoxel(group, 0, 0.5, 0, 11.0, 4.4, 24.0, armorMat);
-    this.addVoxel(group, 0, 3.2, -2.0, 7.6, 2.4, 15.0, obsidianRibMat);
-    this.addVoxel(group, 0, -2.2, 0.0, 8.2, 2.0, 18.0, obsidianRibMat);
-
-    // Forward siege jaw prow & Obliteration Beam cannon aperture
-    this.addVoxel(group, 4.6, 0.4, 11.5, 3.2, 3.4, 7.0, darkMat, true);
-    this.addVoxel(group, 0, 0.4, 12.2, 3.6, 2.2, 4.0, obsidianRibMat);
-
-    const beamMuzzle = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.8, 2.4, 16), crimsonCoreMat);
-    beamMuzzle.rotation.x = Math.PI / 2;
-    beamMuzzle.position.set(0, 0.4, 13.8);
-    group.add(beamMuzzle);
-
-    // Flanking heavy siege bastions
-    this.addVoxel(group, 9.2, 0.6, 1.5, 5.2, 4.8, 16.5, darkMat, true);
-    this.addVoxel(group, 12.6, 0.4, 0.5, 2.2, 3.2, 12.0, obsidianRibMat, true);
-
-    // Matrix cybernetic conduits along flanks
-    this.addVoxel(group, 8.8, 3.1, 1.5, 1.1, 0.6, 13.0, matrixEmeraldMat, true);
-    this.addVoxel(group, 4.8, 2.8, 6.0, 0.9, 0.6, 6.5, crimsonCoreMat, true);
-
-    // Dorsal reactor core housing & command citadel spire
-    this.addVoxel(group, 0, 5.4, -3.5, 4.8, 3.2, 7.2, darkMat);
-    const dorsalCore = new THREE.Mesh(new THREE.OctahedronGeometry(2.2, 1), crimsonCoreMat);
-    dorsalCore.position.set(0, 4.6, 4.2);
-    group.add(dorsalCore);
-
-    // Structural ring around the forward reactor core
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.38, 10, 24), matrixEmeraldMat);
-    ring.position.set(0, 4.6, 4.2);
-    group.add(ring);
-
-    // Aft reactor vents
-    this.addVoxel(group, 5.5, 0.5, -12.6, 3.0, 2.6, 1.2, matrixEmeraldMat, true);
-    this.addVoxel(group, 0, 0.8, -12.8, 4.2, 2.4, 1.2, crimsonCoreMat);
-  }
-
-  // Boss shield generator: a glowing crystal held by three armoured claws. +Z faces away from the boss.
-  private static buildShieldGenerator(group: THREE.Group) {
-    const armorMat = new THREE.MeshStandardMaterial({ color: 0x3b3654, roughness: 0.5, metalness: 0.5, flatShading: true });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.4, metalness: 0.4, flatShading: true });
-    const crystalMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
-    const haloMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.35, depthWrite: false });
-
-    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(1.5), crystalMat);
-    crystal.scale.set(1, 1.7, 1);
-    group.add(crystal);
-    const halo = new THREE.Mesh(new THREE.OctahedronGeometry(2.1), haloMat);
-    halo.scale.set(1, 1.6, 1);
-    group.add(halo);
-
-    for (let i = 0; i < 3; i++) {
-      const claw = new THREE.Group();
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 4.6), armorMat);
-      arm.position.set(0, 2.9, -0.6);
-      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.9, 4), trimMat);
-      tip.rotation.x = Math.PI / 2;
-      tip.position.set(0, 2.9, 2.6);
-      claw.add(arm, tip);
-      claw.rotation.z = Math.PI + (i * Math.PI * 2) / 3;
-      group.add(claw);
-    }
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 2.4, 1.8, 6), armorMat);
-    base.rotation.x = Math.PI / 2;
-    base.position.z = -3.2;
-    group.add(base);
-  }
-
   // Navigation lights, green to starboard and red to port
   private static addVoxelNavLights(group: THREE.Group, modelType: ModelType) {
     const redMat = new THREE.MeshBasicMaterial({ color: 0xff0044 });
@@ -1332,42 +1239,14 @@ export class ShipModelBuilder {
     this.addVoxel(group, x, y, z, 0.12, 0.12, 0.12, redMat);
   }
 
-  // Asteroid Mesh Generator (Voxel Jagged Style)
-  public static createAsteroidMesh(size: number = 2): THREE.Group {
-    const group = new THREE.Group();
-    group.name = 'voxel_asteroid';
-
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0x64748b,
-      roughness: 0.8,
-      metalness: 0.2,
-      flatShading: true,
-    });
-
-    const darkMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      roughness: 0.9,
-      metalness: 0.1,
-      flatShading: true,
-    });
-
-    // Composite cluster of offset voxels
-    const count = 7 + Math.floor(Math.random() * 5);
-    for (let i = 0; i < count; i++) {
-      const sx = (0.5 + Math.random() * 0.8) * size;
-      const sy = (0.5 + Math.random() * 0.8) * size;
-      const sz = (0.5 + Math.random() * 0.8) * size;
-
-      const px = (Math.random() - 0.5) * size * 0.8;
-      const py = (Math.random() - 0.5) * size * 0.8;
-      const pz = (Math.random() - 0.5) * size * 0.8;
-
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), i % 2 === 0 ? mat : darkMat);
-      mesh.position.set(px, py, pz);
-      group.add(mesh);
-    }
-
-    return group as any;
+  /** Irregular, faceted stone. One mesh at the collision radius instead of a pile of boxes. */
+  public static createAsteroidMesh(size = 2, seed = 1): THREE.Mesh {
+    const rock = new THREE.Mesh(rockGeometry(seed), new THREE.MeshLambertMaterial({
+      color: 0x73839a, flatShading: true, vertexColors: true,
+    }));
+    rock.scale.setScalar(size);
+    rock.rotation.set(seed * 0.17, seed, seed * 0.35);
+    return rock;
   }
 
   /**

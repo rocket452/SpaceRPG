@@ -7,6 +7,7 @@ import { FiringArc } from '../types';
 import { FullscreenButton } from './FullscreenButton';
 import { CombatEffects } from '../fx/CombatEffects';
 import { PostFx } from '../fx/PostFx';
+import { SpaceSky } from '../fx/SpaceSky';
 import { createEmbers, createLane, createSector, lightZone } from '../fx/zones';
 import { type BurningLane, GROUND_TUNING } from '../game/burningGround';
 import { bears } from '../game/shipGuns';
@@ -22,7 +23,7 @@ import { isCarrier } from './fleet/controls';
 import { ZoneView } from '../game/zone/view/ZoneView';
 import { FpsReadout } from './FpsReadout';
 import { Pause } from './Pause';
-import { hold } from '../game/hold';
+import type { FlightState } from '../game/ShipFlightController';
 
 interface ThreeCanvasProps {
   engine: SpaceCombatEngine;
@@ -78,7 +79,6 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
   const ordnanceMeshesRef = useRef<Map<string, THREE.Group>>(new Map());
   const asteroidGroupRef = useRef<THREE.Group | null>(null);
   const asteroidMeshesRef = useRef<Map<string, THREE.Object3D>>(new Map());
-  const starfieldRef = useRef<THREE.Points | null>(null);
   const mapViewRef = useRef<MapView | null>(null);
 
   // Keep refs for props used in animation loop to prevent stale closures
@@ -250,7 +250,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     scene.add(dirLight2);
 
     // 5. Deep Space Background (Starfield & Dust)
-    createStarfield(scene);
+    const sky = new SpaceSky();
+    scene.add(sky.group);
     createAsteroidBelt(scene);
 
     // One light for whichever ship is targeted and one for the newest mine. The number of lights must stay the same:
@@ -266,6 +267,13 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     const postFx = new PostFx(renderer, scene, camera);
 
     // 6. Resize Observer
+    let needsRedraw = true;
+    let drawnEngine: SpaceCombatEngine | null = null;
+    const restored = () => {
+      sky.reset();
+      drawnEngine = null;
+    };
+    renderer.domElement.addEventListener('webglcontextrestored', restored);
     const resizeObserver = new ResizeObserver(() => {
       if (!container || !renderer || !camera) return;
       const width = container.clientWidth;
@@ -275,6 +283,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         camera.updateProjectionMatrix();
         renderer.setSize(width, height);
         postFx.setSize(width, height);
+        needsRedraw = true;
       }
     });
     resizeObserver.observe(container);
@@ -573,6 +582,15 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     domElem.addEventListener('click', handleClick);
 
     // 8. Animation Loop
+    const view = new THREE.Frustum();
+    const projection = new THREE.Matrix4();
+    const cull = () => {
+      camera.updateMatrixWorld();
+      view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      mapViewRef.current?.cull?.(view);
+      effects.shields.draw(view, shipMeshesRef.current);
+    };
+
     let animationFrameId: number;
     let lastTime = performance.now();
 
@@ -583,9 +601,13 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
       const activeEngine = engineRef.current;
 
-      // Paused: the same picture again, which also fits it to a window that changes its size
-      if (hold.on) {
-        postFx.render(0);
+      // Keep the clock current while paused. The canvas retains the last frame until resized.
+      if (activeEngine.still && drawnEngine === activeEngine) {
+        if (needsRedraw) {
+          cull();
+          postFx.render(0);
+        }
+        needsRedraw = false;
         animationFrameId = requestAnimationFrame(animate);
         return;
       }
@@ -599,7 +621,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       if (raid instanceof HollowSunRaid && !mapViewRef.current) mapViewRef.current = new SunView(scene, container, raid);
       if (raid instanceof SingingStormRaid && !mapViewRef.current) mapViewRef.current = new StormView(scene, container, raid);
       const mapView = mapViewRef.current;
-      if (starfieldRef.current) starfieldRef.current.visible = !mapView;
+      sky.group.visible = !raid;
+      if (sky.group.visible) sky.update(renderer, !!huntingZone);
 
       updateSceneFromEngine(
         scene,
@@ -614,9 +637,12 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
       effects.update(delta, activeEngine, shipMeshesRef.current);
       effects.shakeCamera(camera);
+      cull();
       postFx.prepare(activeEngine);
       postFx.render(delta);
       effects.steady(camera);
+      drawnEngine = activeEngine;
+      needsRedraw = false;
       animationFrameId = requestAnimationFrame(animate);
     };
 
@@ -625,6 +651,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     return () => {
       cancelAnimationFrame(animationFrameId);
       resizeObserver.disconnect();
+      renderer.domElement.removeEventListener('webglcontextrestored', restored);
       domElem.removeEventListener('contextmenu', handleContextMenu);
       domElem.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('mousemove', handleMouseMove);
@@ -646,6 +673,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       mapViewRef.current = null;
       effects.dispose();
       effectsRef.current = null;
+      sky.dispose();
       postFx.dispose();
       sceneRef.current = null;
       if (renderer.domElement.parentNode) {
@@ -681,7 +709,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       // Add missing 3D meshes for active asteroids
       combatEngine.asteroids.forEach((ast) => {
         if (!asteroidMeshesRef.current.has(ast.id)) {
-          const mesh = ShipModelBuilder.createAsteroidMesh(ast.radius);
+          const mesh = ShipModelBuilder.createAsteroidMesh(ast.radius, ast.position.x + ast.position.z * 3);
           mesh.position.set(ast.position.x, ast.position.y, ast.position.z);
           asteroidGroupRef.current?.add(mesh);
           asteroidMeshesRef.current.set(ast.id, mesh);
@@ -698,6 +726,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         if (mesh.parent) mesh.parent.remove(mesh);
         disposeObject3D(mesh);
         shipMeshesRef.current.delete(id);
+        weaponArcMeshesRef.current.delete(id);
       }
     });
 
@@ -711,6 +740,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
     // 1. Sync Ship Meshes
     if (targetLightRef.current) targetLightRef.current.intensity = 0;
+    const flashFactor = (Math.sin(performance.now() * 0.007) + 1) / 2;
     allShips.forEach((ship) => {
       let shipGroup = shipMeshesRef.current.get(ship.id);
       const currentDesign = ship.carrierDesign || ship.shipClass.carrierDesign || 'solaris';
@@ -720,7 +750,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         if (shipGroup && shipGroup.parent) {
           shipGroup.parent.remove(shipGroup);
         }
-        if (refitted) disposeObject3D(shipGroup!);
+        if (shipGroup) disposeObject3D(shipGroup);
         // Create 3D low-poly / model mesh
         shipGroup = ShipModelBuilder.createShipMesh(
           ship.shipClass.modelType,
@@ -764,7 +794,11 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
         scene.add(shipGroup);
         shipMeshesRef.current.set(ship.id, shipGroup);
-        if (ship.mob || combatEngine.raid) return; // needs no click area or weapon arcs
+        if (ship.mob || combatEngine.raid) {
+          // Pose immediately, including the first frame after a reset.
+          mapView?.pose(ship, shipGroup);
+          return;
+        }
 
         const shieldRadius = ShipModelBuilder.getShieldRadius(ship.shipClass.modelType);
         const sX = shipGroup.scale.x || 1.0;
@@ -888,6 +922,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       }
 
       if (ship.isDestroyed) {
+        shipGroup.rotation.z = 0;
         shipGroup.visible = !!effectsRef.current?.isBreakingUp(ship.id);
         return;
       }
@@ -898,9 +933,11 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       shipGroup.position.set(ship.position.x, ship.position.y, ship.position.z);
       shipGroup.rotation.y = ship.rotation.y;
 
-      // Slight banking roll when turning
-      const targetRoll = -Math.sin(ship.rotation.y) * 0.1;
-      shipGroup.rotation.z = THREE.MathUtils.lerp(shipGroup.rotation.z, targetRoll, 0.1);
+      // Only the hull banks. A stationary ship settles level at any compass heading.
+      const flight = (ship as { flightState?: FlightState }).flightState;
+      const rate = flight?.angularVelocity ?? 0;
+      const bank = THREE.MathUtils.clamp(-0.3 * rate, -0.28, 0.28);
+      shipGroup.rotation.z = THREE.MathUtils.damp(shipGroup.rotation.z, bank, 7, delta);
 
       const isTargeted = !!(targetId && ship.id === targetId && !ship.isDestroyed);
       const isStation = ship.shipClass.modelType === 'station';
@@ -909,42 +946,28 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       const isAllyShip = (ship.team || (ship.isPlayer ? 'alpha' : 'beta')) === playerTeam;
 
       // 1. Target Highlight Light (PointLight that illuminates the ship brighter when targeted; disabled on Boss)
-      // Calculate pulsing flash factor for targeted ship (oscillates between brighter and darker)
-      const flashTime = performance.now() * 0.007;
-      const flashFactor = (Math.sin(flashTime) + 1) / 2; // 0 to 1 oscillation
-
       const targetLight = targetLightRef.current;
       if (targetLight && isTargeted && !isBoss) {
         targetLight.color.setHex(isAllyShip ? 0x38bdf8 : 0xef4444);
         targetLight.distance = isStation ? 350 : 120;
         targetLight.intensity = (isStation ? 16.0 : 7.0) * (0.2 + 0.8 * flashFactor);
-        shipGroup.updateMatrixWorld();
         shipGroup.localToWorld(targetLight.position.set(0, isStation ? 25 : 6, 0));
       }
 
       // 2. Modulate ship hull materials emissive glow when targeted (never flash the Boss hull)
-      if (!isBoss) {
+      if (!isBoss && (isTargeted || shipGroup.userData.targeted !== false)) {
+        // The first pass resets the builder's default. After that only the target pulses.
+        shipGroup.userData.targeted = isTargeted;
+        const tint = isAllyShip ? 0x38bdf8 : 0xf59e0b;
+        const highlight = (material: THREE.Material) => {
+          if (!(material instanceof THREE.MeshStandardMaterial)) return;
+          material.emissive.setHex(isTargeted ? tint : 0);
+          material.emissiveIntensity = isTargeted ? 0.1 + 0.8 * flashFactor : 0;
+        };
         shipGroup.traverse((child) => {
-          if (
-            child instanceof THREE.Mesh &&
-            child.name !== 'border'
-          ) {
-            if (child.material) {
-              const materials = Array.isArray(child.material) ? child.material : [child.material];
-              materials.forEach((mat) => {
-                if (mat instanceof THREE.MeshStandardMaterial) {
-                  if (isTargeted) {
-                    const emissiveColor = isAllyShip ? 0x38bdf8 : 0xf59e0b;
-                    mat.emissive.setHex(emissiveColor);
-                    mat.emissiveIntensity = 0.1 + 0.8 * flashFactor; // Flashes between dim (0.1) and bright (0.9)
-                  } else {
-                    mat.emissive.setHex(0x000000);
-                    mat.emissiveIntensity = 0;
-                  }
-                }
-              });
-            }
-          }
+          if (!(child instanceof THREE.Mesh) || child.name === 'border') return;
+          if (Array.isArray(child.material)) child.material.forEach(highlight);
+          else highlight(child.material);
         });
       }
 
@@ -957,6 +980,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         const cannons = combatEngine.duel?.foe.ship === ship && !ship.isDestroyed ? ship.weapons.find((w) => w.isPulse) : undefined;
 
         weaponArcVisualizer.visible = showArcs || !!cannons;
+        if (weaponArcVisualizer.visible) weaponArcVisualizer.rotation.z = -shipGroup.rotation.z;
         if (cannons) {
           const inside = bears(ship, combatEngine.player, cannons);
           weaponArcVisualizer.children.forEach((child) => {
@@ -1550,44 +1574,6 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     });
   };
 
-  // Create Deep Space Background Starfield
-  const createStarfield = (scene: THREE.Scene) => {
-    const count = 1200;
-    const geometry = new THREE.BufferGeometry();
-    const positions = new Float32Array(count * 3);
-    const colors = new Float32Array(count * 3);
-
-    for (let i = 0; i < count; i++) {
-      const radius = 300 + Math.random() * 400;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(Math.random() * 2 - 1);
-
-      positions[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
-      positions[i * 3 + 1] = radius * Math.sin(phi) * Math.sin(theta);
-      positions[i * 3 + 2] = radius * Math.cos(phi);
-
-      // Star color variation (White, Ice Blue, Soft Yellow)
-      const starColor = Math.random() > 0.3 ? new THREE.Color(0xffffff) : new THREE.Color(0x38bdf8);
-      colors[i * 3] = starColor.r;
-      colors[i * 3 + 1] = starColor.g;
-      colors[i * 3 + 2] = starColor.b;
-    }
-
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
-    const material = new THREE.PointsMaterial({
-      size: 1.8,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.85,
-    });
-
-    const starfield = new THREE.Points(geometry, material);
-    starfieldRef.current = starfield;
-    scene.add(starfield);
-  };
-
   // Create Asteroids Field matching combat engine obstacles
   const createAsteroidBelt = (scene: THREE.Scene) => {
     const asteroidGroup = new THREE.Group();
@@ -1599,7 +1585,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     }
 
     if (!engine.huntingZone) engine.asteroids.forEach((ast) => {
-      const mesh = ShipModelBuilder.createAsteroidMesh(ast.radius);
+      const mesh = ShipModelBuilder.createAsteroidMesh(ast.radius, ast.position.x + ast.position.z * 3);
       mesh.position.set(ast.position.x, ast.position.y, ast.position.z);
       asteroidGroup.add(mesh);
       asteroidMeshesRef.current.set(ast.id, mesh);
@@ -1621,7 +1607,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       className="relative w-full h-full cursor-crosshair overflow-hidden bg-black select-none touch-none"
     >
       <div className={`absolute ${cornerClass} z-20 flex items-center gap-1.5`}>
-        <FpsReadout />
+        <FpsReadout engine={engine} />
         <button
           onClick={resetCamera}
           className="flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#071621]/80 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-[#12384a] cursor-pointer"

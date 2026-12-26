@@ -58,10 +58,10 @@ export const RaidScreen: React.FC<RaidScreenProps> = ({ kit, mission, onSelectMi
   };
 
   useEffect(() => {
-    if (!raid) return;
+    if (!attempt || !raid) return;
     let noted = false;
     const timer = setInterval(() => {
-      redraw((n) => n + 1);
+      if (!attempt.engine.still) redraw((n) => n + 1);
       if (noted || raid.stage !== 'won') return;
       noted = true;
       const saved = loadRecord(kit.id);
@@ -71,7 +71,7 @@ export const RaidScreen: React.FC<RaidScreenProps> = ({ kit, mission, onSelectMi
       change({ wins: saved.wins + 1, best: { ...saved.best, [raid.difficulty]: isBest ? raid.elapsed : before } });
     }, 33);
     return () => clearInterval(timer);
-  }, [raid, kit, change]);
+  }, [attempt, raid, kit, change]);
 
   useEffect(() => {
     if (raid?.view) raid.view.alwaysSteer = record.alwaysSteer;

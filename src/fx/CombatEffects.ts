@@ -74,7 +74,7 @@ export class CombatEffects {
   private readonly ribbons = new Ribbons(this.time);
   private readonly glows = new Glows(this.time);
   private readonly particles = new Particles(this.time);
-  private readonly shields = new Shields(this.time);
+  readonly shields = new Shields(this.time);
   private readonly trails = new Trails();
   private readonly lights: { light: THREE.PointLight; fade: number }[];
   private readonly objects: THREE.Object3D[];
@@ -807,7 +807,7 @@ export class CombatEffects {
       const model = models.get(ship.id);
       const type = ship.shipClass.modelType;
       if (ship.isDestroyed || !model?.visible || NO_ENGINES.includes(type)) return;
-      model.updateMatrixWorld();
+      model.updateWorldMatrix(false, false);
 
       const wanted = Math.abs(ship.speed) < STOPPED ? 0 : Math.min(1.25, Math.abs(ship.speed) / (ship.shipClass.maxSpeed || 1));
       const before = this.throttle.get(ship.id) ?? wanted;

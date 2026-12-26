@@ -7,6 +7,7 @@ export interface MapView {
   hovered: string | null;
   /** Poses a ship's model. Returns false for ships that the usual code takes care of. */
   pose(ship: ShipEntity, model: THREE.Group): boolean;
+  cull?(view: THREE.Frustum): void;
   update(dt: number, camera: THREE.PerspectiveCamera): void;
   /** `orbit` is what the player turned the view by. */
   moveCamera(dt: number, camera: THREE.PerspectiveCamera, orbit: { theta: number; phi: number }, zoom: number): void;

@@ -159,6 +159,10 @@ export class ZoneView implements MapView {
     lightZone(this.behind, there ? 0x5ff0a8 : 0x4fc3d9, there ? 0.07 : stuck ? 0.32 : 0.14, there ? 0.22 : stuck ? 0.42 : 0.18, false);
   }
 
+  cull(view: THREE.Frustum) {
+    this.scenery.cull(view);
+  }
+
   update(dt: number, camera: THREE.PerspectiveCamera) {
     const { zone } = this;
     const me = zone.player.ship;

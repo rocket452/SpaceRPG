@@ -257,12 +257,19 @@ export function rockGeometry(seed: number): THREE.BufferGeometry {
   const geometry = new THREE.IcosahedronGeometry(1, 1); // has no shared vertices: one normal per face
   const position = geometry.attributes.position;
   const at = new THREE.Vector3();
+  const tones = new Float32Array(position.count * 3);
   for (let i = 0; i < position.count; i++) {
     at.fromBufferAttribute(position, i);
     const lump = Math.sin(at.x * 4.7 + seed * 7) * Math.cos(at.y * 4.1 + seed * 3) + Math.sin(at.z * 5.3 + at.x * 2 + seed * 5) * 0.8;
+    // Cool recesses and pale mineral ridges, painted once on the existing vertices.
+    const ridge = THREE.MathUtils.smoothstep(lump, -0.95, 1.2);
+    tones[i * 3] = 0.48 + 0.94 * ridge;
+    tones[i * 3 + 1] = 0.53 + 0.86 * ridge;
+    tones[i * 3 + 2] = 0.65 + 0.66 * ridge;
     at.multiplyScalar(0.94 + lump * 0.26);
     position.setXYZ(i, at.x * (1 + 0.12 * Math.sin(seed)), at.y * 0.82, at.z);
   }
+  geometry.setAttribute('color', new THREE.BufferAttribute(tones, 3));
   geometry.computeVertexNormals();
   return geometry;
 }

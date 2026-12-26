@@ -80,13 +80,14 @@ export class InstancePool {
     attributes.forEach((name, i) =>
       this.geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4))
     );
-    this.geometry.instanceCount = capacity;
+    this.geometry.instanceCount = 0;
     this.mesh = new THREE.Mesh(this.geometry, material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = renderOrder;
   }
 
   begin() {
+    this.geometry.instanceCount = 0;
     this.cursor = 0;
   }
 
@@ -109,6 +110,8 @@ export class InstancePool {
 
   commit() {
     if (this.pending === 0) return;
+    // Up to the first wrap, only submit slots that have actually been filled.
+    this.geometry.instanceCount = Math.max(this.geometry.instanceCount, Math.min(this.cursor, this.capacity));
     if (this.pending >= this.capacity) {
       this.upload(0, this.capacity);
     } else {
@@ -127,11 +130,9 @@ export class InstancePool {
 
   /** Forgets every copy. */
   clear() {
-    this.data.fill(0);
-    this.cursor = 0;
+    this.begin();
     this.pending = 0;
     this.buffer.clearUpdateRanges();
-    this.buffer.needsUpdate = true;
   }
 
   dispose() {

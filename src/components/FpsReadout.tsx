@@ -1,7 +1,8 @@
 import React, { useEffect, useRef } from 'react';
+import type { SpaceCombatEngine } from '../game/spaceCombatEngine';
 
 /** Frames drawn per second, and how long the slowest of them took. Updates twice a second without redrawing the display. */
-export const FpsReadout: React.FC<{ className?: string }> = ({ className = '' }) => {
+export const FpsReadout: React.FC<{ engine: SpaceCombatEngine; className?: string }> = ({ engine, className = '' }) => {
   const rate = useRef<HTMLSpanElement>(null);
   const slowest = useRef<HTMLSpanElement>(null);
 
@@ -17,6 +18,7 @@ export const FpsReadout: React.FC<{ className?: string }> = ({ className = '' })
     };
     const tick = () => {
       request = requestAnimationFrame(tick);
+      if (engine.still) return restart();
       const now = performance.now();
       longest = Math.max(longest, now - last);
       last = now;
@@ -37,7 +39,7 @@ export const FpsReadout: React.FC<{ className?: string }> = ({ className = '' })
       cancelAnimationFrame(request);
       document.removeEventListener('visibilitychange', restart);
     };
-  }, []);
+  }, [engine]);
 
   return (
     <div

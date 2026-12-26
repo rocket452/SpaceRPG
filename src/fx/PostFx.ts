@@ -43,7 +43,7 @@ const finish = () => new THREE.ShaderMaterial({
  */
 export class PostFx {
   private readonly target: THREE.WebGLRenderTarget;
-  private readonly glow = new Glow(0.34, 0.45);
+  private readonly glow = new Glow();
   private readonly finish = finish();
   private readonly quad = new FullScreenQuad(this.finish);
   private glowing = true;
@@ -58,7 +58,16 @@ export class PostFx {
 
   constructor(private readonly renderer: THREE.WebGLRenderer, private readonly scene: THREE.Scene, private readonly camera: THREE.Camera) {
     this.fullRatio = renderer.getPixelRatio();
-    this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, resolveDepthBuffer: false });
+    // The composite reads RGB only. Halve the bandwidth of the multisampled HDR
+    // buffer on devices that can render this format with the same edge quality.
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    const packed = renderer.extensions.has('EXT_color_buffer_float') &&
+      gl.getInternalformatParameter(gl.RENDERBUFFER, gl.R11F_G11F_B10F, gl.SAMPLES)?.includes(4);
+    this.target = new THREE.WebGLRenderTarget(1, 1, {
+      type: packed ? THREE.UnsignedInt101111Type : THREE.HalfFloatType,
+      format: packed ? THREE.RGBFormat : THREE.RGBAFormat,
+      resolveDepthBuffer: false,
+    });
     this.finish.uniforms.uScene.value = this.target.texture;
     this.finish.uniforms.uGlow.value = this.glow.texture;
     const size = renderer.getSize(new THREE.Vector2());
@@ -73,7 +82,7 @@ export class PostFx {
       this.target.dispose(); // three makes it again with the new setting
     }
     this.target.setSize(Math.max(1, Math.floor(width * ratio)), Math.max(1, Math.floor(height * ratio)));
-    this.glow.setSize(width * 0.75, height * 0.75); // a blur needs no more, whatever the screen's density
+    this.glow.setSize(width * 0.75, height * 0.75); // The halo stays the same size in CSS pixels.
   }
 
   /** Compiles the shaders of everything in the scene, also of what is not showing yet. Otherwise the first shot would stall the game. */

@@ -55,7 +55,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
     let revision = zone.revision;
     let sinceSave = 0;
     const timer = setInterval(() => {
-      redraw((n) => n + 1);
+      if (!hunt.engine.still) redraw((n) => n + 1);
       sinceSave += 33;
       if (zone.revision !== revision && sinceSave > 1500) {
         revision = zone.revision;

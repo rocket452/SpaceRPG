@@ -111,6 +111,9 @@ void main() {
     c += vec3(0.16, 0.42, 0.48) * uCurrent * line * smoothstep(0.35, 0.9, run) * (1.0 - smoothstep(0.96, 1.0, run)) * inside * 0.22;
   }
 
+  // Calculate derivatives before fragments diverge at the wave edges. Some drivers
+  // return zero for fwidth(d) after a per-pixel continue, collapsing the smoothstep.
+  vec2 dx = dFdx(vAt), dy = dFdy(vAt);
   // Waves: a solid front for gold, a broken one for violet
   for (int i = 0; i < ${WAVES}; i++) {
     vec4 w = uWaves[i];
@@ -121,8 +124,10 @@ void main() {
     if (d > 1.6 || d < -16.0) continue;
     bool gold = w.w > 0.0;
     float dash = gold ? 1.0 : smoothstep(0.30, 0.36, abs(fract(atan(off.x, off.y) * max(6.0, floor(w.z * 0.9)) / 6.2831853) - 0.5) * 2.0);
-    float front = 1.0 - smoothstep(0.75, 0.75 + fwidth(d) * 1.5, abs(d));
-    float second = gold ? 0.0 : 1.0 - smoothstep(0.22, 0.22 + fwidth(d) * 1.5, abs(d + 2.6));
+    vec2 normal = off / max(far, 0.001);
+    float aa = max(0.001, 1.5 * (abs(dot(normal, dx)) + abs(dot(normal, dy))));
+    float front = 1.0 - smoothstep(0.75, 0.75 + aa, abs(d));
+    float second = gold ? 0.0 : 1.0 - smoothstep(0.22, 0.22 + aa, abs(d + 2.6));
     float tail = step(d, 0.0) * exp(d * 0.30);
     c += (gold ? uGold : uViolet) * strength * inside * (front * dash * 1.15 + second * 0.7 + tail * 0.20);
   }

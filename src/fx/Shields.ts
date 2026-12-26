@@ -75,8 +75,8 @@ void main() {
   vec4 cell = b.x >= b.y && b.x >= b.z ? vC0 : b.y >= b.z ? vC1 : vC2;
   float top = max(b.x, max(b.y, b.z)), low = min(b.x, min(b.y, b.z));
   float edge = top - (1.0 - top - low);               // 0 on the border between two cells
-  float soft = fwidth(edge);
-  float line = 1.0 - smoothstep(0.05, 0.05 + soft * 1.6, edge);
+  float soft = max(fwidth(edge), 0.0001);
+  float line = 1.0 - smoothstep(0.035, 0.035 + soft * 1.2, edge);
   line *= 1.0 - smoothstep(0.25, 0.8, soft);          // far away the lines would only flicker
   float level = pick(vLevel, side), struck = pick(vStruck, side), up = pick(vUp, side);
 
@@ -101,10 +101,12 @@ void main() {
   float shimmer = 0.8 + 0.2 * sin(uTime * 1.7 + cell.w * 40.0 + vKind.y * 9.0);
   float width = fwidth(inside);
   float frame = 1.0 - smoothstep(0.035, 0.035 + width * 1.5, inside);
-  float glow = exp(-inside * 9.0);
+  float glow = exp(-inside * 12.0);
+  // A narrow lit lip defines the four edges even when the glass is nearly clear.
+  float lip = (1.0 - smoothstep(0.0, 0.018 + width, inside)) * (0.26 + 0.38 * rim);
 
-  float idle = (0.02 + 0.07 * belt + 0.16 * rim + 0.1 * glow + line * (0.05 + 0.16 * belt + 0.12 * rim)) * full * shimmer;
-  idle = (idle + frame * 0.42) * unsteady * (gl_FrontFacing ? 1.0 : 0.6);
+  float idle = (0.009 + 0.04 * belt + 0.2 * rim + 0.13 * glow + line * (0.032 + 0.115 * belt + 0.24 * rim)) * full * shimmer;
+  idle = (idle + frame * 0.32 + lip) * unsteady * (gl_FrontFacing ? 1.0 : 0.6);
   vec2 e = hit(vH0, cell.xyz, at, side) + hit(vH1, cell.xyz, at, side) + hit(vH2, cell.xyz, at, side) + hit(vH3, cell.xyz, at, side);
   // Ondrith itself should be seen, so its plates hardly show until they are hit
   if (vKind.x > 2.5) idle *= 0.3;
@@ -155,6 +157,7 @@ interface Hit {
 }
 
 interface Bubble {
+  ship: ShipEntity;
   shares: number[];
   struck: number[];
   standing: number[];
@@ -165,6 +168,7 @@ interface Bubble {
 /** The four shield plates around every ship, all in one draw call. */
 export class Shields {
   readonly pool: InstancePool;
+  private readonly bounds = new THREE.Sphere();
   private readonly bubbles = new Map<string, Bubble>();
 
   constructor(time: THREE.IUniform<number>) {
@@ -186,16 +190,16 @@ export class Shields {
     onReturn: (ship: ShipEntity, side: number) => void
   ) {
     const seen = new Set<string>();
-    this.pool.begin();
     ships.forEach((ship) => {
       if (ship.isDestroyed || !ARCS.some((key) => ship.shields[key].max > 0)) return;
       seen.add(ship.id);
       const shares = ARCS.map((key) => (ship.shields[key].max > 0 ? ship.shields[key].current / ship.shields[key].max : 0));
       let bubble = this.bubbles.get(ship.id);
       if (!bubble) {
-        bubble = { shares, struck: [0, 0, 0, 0], standing: shares.map((s) => +(s > GONE)), hits: [], seed: Math.random() };
+        bubble = { ship, shares, struck: [0, 0, 0, 0], standing: shares.map((s) => +(s > GONE)), hits: [], seed: Math.random() };
         this.bubbles.set(ship.id, bubble);
       }
+      bubble.ship = ship;
       const own = impacts.filter((impact) => impact.shipId === ship.id);
 
       shares.forEach((share, side) => {
@@ -211,12 +215,23 @@ export class Shields {
       });
 
       this.trackHits(bubble, ship, own, dt);
-      this.write(ship, bubble);
     });
-    this.pool.end();
     this.bubbles.forEach((_, id) => {
       if (!seen.has(id)) this.bubbles.delete(id);
     });
+  }
+
+  /** Keep timing, impacts and collapse events live even when a shield is off screen. */
+  draw(view: THREE.Frustum, models: ReadonlyMap<string, THREE.Group>) {
+    this.pool.begin();
+    for (const bubble of this.bubbles.values()) {
+      const { ship } = bubble;
+      if (!models.get(ship.id)?.visible) continue;
+      this.bounds.center.copy(ship.position);
+      this.bounds.radius = ShipModelBuilder.getShieldRadius(ship.shipClass.modelType);
+      if (view.intersectsSphere(this.bounds)) this.write(ship, bubble);
+    }
+    this.pool.end();
   }
 
   clear() {

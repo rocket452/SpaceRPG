@@ -65,9 +65,11 @@ export const CombatTest: React.FC<CombatTestProps> = ({ mission, onSelectMission
   const controls = useZoneControls(hunt, showMissions, { keys: { KeyR: reset }, buttons: { [PAD.start]: reset } });
 
   useEffect(() => {
-    const timer = setInterval(() => redraw((n) => n + 1), 33);
+    const timer = setInterval(() => {
+      if (!engine.still) redraw((n) => n + 1);
+    }, 33);
     return () => clearInterval(timer);
-  }, []);
+  }, [engine]);
 
   // A click anywhere else gives the keys back to the ship
   useEffect(() => {

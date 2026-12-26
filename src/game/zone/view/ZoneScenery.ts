@@ -36,6 +36,7 @@ export class ZoneScenery {
   readonly group = new THREE.Group();
   private readonly ring: THREE.Mesh;
   private readonly outpost: THREE.Group;
+  private readonly fields: Field[] = [];
 
   /** `arena` leaves out what belongs to Haven Reach, and draws the border and distances of the combat test. */
   constructor(solid: Asteroid[], private readonly arena = false) {
@@ -92,10 +93,10 @@ export class ZoneScenery {
       rocks.push(rock);
     }
     // Matt, so the simple lighting looks the same here and costs far less on something that fills the screen
-    const white = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
+    const white = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     [1, 2, 3].forEach((shape) => {
       const own = rocks.filter((_, i) => i % 3 === shape - 1);
-      this.group.add(copies(rockGeometry(shape), white, own, (p) => pick(p.area ? ROCK[p.area] : PLAIN), random, 1));
+      this.fields.push(copies(rockGeometry(shape), white, own, (p) => pick(p.area ? ROCK[p.area] : PLAIN), random, 1));
     });
 
     const crystals: Placed[] = [];
@@ -115,8 +116,9 @@ export class ZoneScenery {
       }
     }));
     const shine = new THREE.MeshBasicMaterial({ vertexColors: true });
-    this.group.add(copies(crystalGeometry(), shine, crystals, (p) => pick(CRYSTAL[p.area!]!), random, 0.25));
+    this.fields.push(copies(crystalGeometry(), shine, crystals, (p) => pick(CRYSTAL[p.area!]!), random, 0.25));
 
+    this.fields.forEach((field) => this.group.add(field.mesh));
     if (arena) return;
 
     // Landmarks
@@ -154,15 +156,68 @@ export class ZoneScenery {
     this.group.add(buoys);
   }
 
+  cull(view: THREE.Frustum) {
+    for (const field of this.fields) field.cull(view);
+  }
+
   update(time: number, inside: boolean) {
     this.outpost.rotation.y = time * 0.02;
     lightZone(this.ring, 0x5fe3ff, 0.1, inside || this.arena ? 0.7 : 0.4, false);
   }
 }
 
+/** Three culls an InstancedMesh as a whole. These fields cover the entire map, so keep
+ * just the visible copies at the front of each buffer, without splitting the draw call. */
+class Field {
+  private readonly bounds: THREE.Sphere[];
+  private readonly matrices: THREE.Matrix4[];
+  private readonly colours: THREE.Color[];
+  private readonly slots: Int32Array;
+
+  constructor(readonly mesh: THREE.InstancedMesh) {
+    mesh.geometry.computeBoundingSphere();
+    this.matrices = Array.from({ length: mesh.count }, (_, i) => {
+      const matrix = new THREE.Matrix4();
+      mesh.getMatrixAt(i, matrix);
+      return matrix;
+    });
+    this.bounds = this.matrices.map((matrix) => mesh.geometry.boundingSphere!.clone().applyMatrix4(matrix));
+    this.colours = this.matrices.map((_, i) => {
+      const tint = new THREE.Color();
+      mesh.getColorAt(i, tint);
+      return tint;
+    });
+    this.slots = Int32Array.from(this.matrices, (_, i) => i);
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+  }
+
+  cull(view: THREE.Frustum) {
+    let count = 0;
+    let dirty = false;
+    for (let i = 0; i < this.bounds.length; i++) {
+      if (!view.intersectsSphere(this.bounds[i])) continue;
+      if (this.slots[count] !== i) {
+        this.mesh.setMatrixAt(count, this.matrices[i]);
+        this.mesh.setColorAt(count, this.colours[i]);
+        this.slots[count] = i;
+        dirty = true;
+      }
+      count++;
+    }
+    this.mesh.count = count;
+    this.mesh.visible = count > 0;
+    if (dirty) {
+      this.mesh.instanceMatrix.needsUpdate = true;
+      this.mesh.instanceColor!.needsUpdate = true;
+    }
+  }
+}
+
 function copies(
   geometry: THREE.BufferGeometry, material: THREE.Material, list: Placed[], colour: (p: Placed) => string, random: () => number, tumble: number
-): THREE.InstancedMesh {
+): Field {
   const mesh = new THREE.InstancedMesh(geometry, material, list.length);
   const matrix = new THREE.Matrix4();
   const turn = new THREE.Quaternion();
@@ -174,6 +229,5 @@ function copies(
     mesh.setMatrixAt(i, matrix);
     mesh.setColorAt(i, tint.set(colour(p)).multiplyScalar(0.85 + random() * 0.3));
   });
-  mesh.computeBoundingSphere();
-  return mesh;
+  return new Field(mesh);
 }

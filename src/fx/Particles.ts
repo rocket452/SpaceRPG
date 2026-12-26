@@ -316,6 +316,7 @@ export class Particles {
     this.pools.forEach((pool) => {
       pool.commit();
       pool.mesh.visible = (this.liveUntil.get(pool) ?? 0) > this.time.value;
+      if (!pool.mesh.visible) pool.begin(); // reuse the first slots once all pieces have faded
     });
   }
 

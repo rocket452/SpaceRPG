@@ -345,10 +345,10 @@ export default function App() {
   // Redraws the display
   useEffect(() => {
     const interval = setInterval(() => {
-      setTick((t) => t + 1);
-
+      // Other maps run their own HUD timer. Don't redraw their entire tree a second time.
       const engine = engineRef.current;
-      if (!engine) return;
+      if (!engine || engine.still) return;
+      setTick((t) => t + 1);
 
       // Raid: when your ship goes down you carry on in a surviving one
       const survivor = engine.player.isDestroyed ? engine.bossRaidController?.getSurvivors()[0] : undefined;
