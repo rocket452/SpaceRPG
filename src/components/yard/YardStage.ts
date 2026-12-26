@@ -1,15 +1,15 @@
-/** The ship in the dock: the hull with its weapons, and where they can shoot. It only turns when somebody drags it. */
+/** The ship in the dock: the hull with its guns, and where they can shoot. It only turns when somebody drags it. */
 import * as THREE from 'three';
 import { createSector } from '../../fx/zones';
 import { A } from '../../game/auroraFleet';
 import { Kit, type V } from '../../game/lowPolyKit';
 import { ShipModelBuilder } from '../../game/shipModelBuilder';
 import { mountWeapons } from '../../game/weaponModels';
-import { arcOn, type Fitted, hullOf, toWeapon } from '../../game/zone/shipyard';
+import { gunOf, HULLS } from '../../game/zone/hulls';
 import { zoneShipFor } from '../../game/zone/zoneData';
 import { classOf } from '../../game/zone/zoneShips';
 
-/** Length of an arc here. In flight they are longer still, but then the ship would be too small to work on. */
+/** Length of an arc here. In flight they are longer still, but then the ship would be too small to look at. */
 const REACH = 12;
 /** From how far away it is seen: all arcs are on the screen. */
 const FAR = 48;
@@ -33,7 +33,7 @@ function buildDock(): THREE.Group {
   return k.finish('dock');
 }
 
-/** Smaller hulls are seen from closer, with shorter arcs, so that there is room for their hardpoints. */
+/** Smaller hulls are seen from closer, with shorter arcs, so that there is room for their guns. */
 const sizeOf = (classId: string) => (classId === 'vector_dragoon' ? 0.72 : 1);
 
 export class YardStage {
@@ -43,15 +43,13 @@ export class YardStage {
   private ship: THREE.Object3D | null = null;
   private readonly dock = buildDock();
   private readonly arcs = new THREE.Group();
-  /** The hull, and what stands on it. */
   private classId = '';
-  private built = '';
   private frame = 0;
   private readonly view = { yaw: Math.PI, pitch: 1.08, far: 1 };
   private readonly watch: ResizeObserver;
   private readonly clear: (() => void)[] = [];
 
-  /** `place` is told where each hardpoint is on the screen, in pixels, whenever that changes, and on which side of the ship. */
+  /** `place` is told where each gun is on the screen, in pixels, whenever that changes, and on which side of the ship. */
   constructor(private readonly host: HTMLElement, private readonly place: (id: string, x: number, y: number, left: boolean) => void) {
     const { renderer, scene } = this;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -97,34 +95,34 @@ export class YardStage {
     });
   }
 
-  show(classId: string, weapons: Fitted[], chosen: string) {
-    this.classId = classId;
-    const built = [classId, ...weapons.map(({ mount, weapon }) => `${mount.id}:${weapon.id}`)].join();
-    if (this.built !== built) {
+  show(classId: string, chosen: string | null) {
+    const setup = zoneShipFor(classId);
+    const guns = HULLS[classId].map((mount) => gunOf(mount, setup.ranges));
+    if (this.classId !== classId) {
       if (this.ship) {
         this.scene.remove(this.ship);
         dispose(this.ship);
       }
-      const setup = zoneShipFor(classId);
       const { modelType, faction } = classOf(setup);
       this.ship = ShipModelBuilder.createShipMesh(modelType, faction);
-      mountWeapons(this.ship, weapons.map(({ mount, weapon }) => toWeapon(mount, weapon, setup.ranges)));
+      mountWeapons(this.ship, guns);
       this.ship.traverse((part) => { if (part.userData.thrust) part.userData.thrust.value = 0; }); // it is parked
       this.scene.add(this.ship);
-      this.built = built;
+      this.classId = classId;
     }
     const size = sizeOf(classId);
     this.dock.scale.set(size, 1, size);
     dispose(this.arcs);
     this.arcs.clear();
-    weapons.forEach(({ mount, weapon }) => {
-      const on = mount.id === chosen;
-      const length = (arcOn(mount, weapon) * Math.PI) / 180;
-      const round = length > 6.28; // a circle around everything else stays faint
-      const arc = createSector(4.6 * size, (on ? REACH : REACH - 0.5) * size * (weapon.reach ?? 1), 1.5 * Math.PI + mount.facing - length / 2, length, new THREE.Color(weapon.color).getHex());
+    HULLS[classId].forEach(({ id, facing, turret }, i) => {
+      const { color, arcAngleDegrees, range } = guns[i];
+      const on = id === chosen;
+      const length = (arcAngleDegrees! * Math.PI) / 180;
+      const arc = createSector(4.6 * size, (on ? REACH : REACH - 0.5) * size * (range / setup.ranges), 1.5 * Math.PI + facing - length / 2, length, new THREE.Color(color).getHex());
       const { uFill, uEdge } = (arc.material as THREE.ShaderMaterial).uniforms;
-      uFill.value = on ? 0.5 : round ? 0 : 0.2;
-      uEdge.value = on ? 0.9 : round ? 0.14 : 0.4;
+      // A circle around everything else stays faint
+      uFill.value = on ? 0.5 : turret ? 0 : chosen ? 0.1 : 0.24;
+      uEdge.value = on ? 0.9 : turret ? 0.14 : chosen ? 0.25 : 0.5;
       arc.rotation.x = -Math.PI / 2;
       arc.position.y = on ? -1.5 : -1.6;
       this.arcs.add(arc);
@@ -152,7 +150,7 @@ export class YardStage {
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     renderer.render(this.scene, camera);
-    hullOf(classId).mounts.forEach(({ id, at }) => {
+    HULLS[classId].forEach(({ id, at }) => {
       const spot = new THREE.Vector3(at[0], at[1] + 0.4, at[2]).project(camera);
       this.place(id, ((spot.x + 1) / 2) * width, ((1 - spot.y) / 2) * height, spot.x < -0.02);
     });

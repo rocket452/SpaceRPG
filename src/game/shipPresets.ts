@@ -350,7 +350,7 @@ export const MISSIONS: Mission[] = [
   {
     id: 'mission_hunting_zone',
     title: 'Open Zone: Haven Reach',
-    description: 'A separate open map to hunt at your own pace. Pick a ship, fly out from the outpost and fight common mobs in their camps. You gain levels, weapons, parts for your ship and contracts, and your progress is kept. The other captains out there are flown by the computer.',
+    description: 'A separate open map to hunt at your own pace. Pick a ship, fly out from the outpost and fight common mobs in their camps. You gain levels, find parts for your ship and finish contracts, and your progress is kept. The other captains out there are flown by the computer.',
     difficulty: 'Cadet',
     objectives: [
       'Fight your way from level 1 to 10 through four areas',
@@ -390,12 +390,12 @@ export const MISSIONS: Mission[] = [
   {
     id: 'mission_shipyard',
     title: 'Shipyard',
-    description: 'Build your own ships. Choose a hull, put guns and torpedoes on its hardpoints, and take the ship on a test flight. Each hardpoint has its own arc, so where a weapon sits matters as much as what it is.',
+    description: 'Look at the ships of Haven Reach up close: every gun, where it sits and how far round it shoots. Try all engines, shields, coils and weaves on them, and take a ship on a test flight.',
     difficulty: 'Cadet',
     objectives: [
-      'Guns break the shield of a side',
-      'A torpedo through the open side hits hard and knocks out engines, weapons or shields',
-      'Your ships are kept, and you can fly them in the Combat Test as well'
+      'Each ship has guns of its own, and turning the right one to the enemy is half the fight',
+      'Guns break the shield of a side, a torpedo through it knocks out engines, weapons or shields',
+      'Every part gives something and costs something'
     ],
     enemies: [],
     isShipyard: true,

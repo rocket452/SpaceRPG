@@ -43,7 +43,6 @@ export type WeaponType =
   | 'heavy_cannon'
   | 'shield_transfer_beam'
   | 'hull_repair_beam'
-  | 'breaker_beam'
   | 'stall_torpedo'
   | 'jam_torpedo'
   | 'drain_torpedo';
@@ -70,7 +69,7 @@ export type FiringArc =
   | 'aft_250'
   | 'broadside'
   | 'broadside_360'
-  /** The arc of one hardpoint of a ship from the shipyard, given by its angles alone. */
+  /** The arc of one gun of a ship in Haven Reach, given by its angles alone. */
   | `mount_${string}`;
 
 export interface Weapon {
@@ -97,11 +96,9 @@ export interface Weapon {
   guided?: { speed: number; turn: number; life: number };
   /** A torpedo that is aimed and fired like a gun, and knocks out this part when it hits the hull. */
   disables?: 'engines' | 'weapons' | 'shields';
-  /** Hardpoint of a ship from the shipyard: where it sits on the hull, and what is drawn there (weaponModels.ts). */
+  /** Where a gun sits on the hull, and what is drawn there (weaponModels.ts). Other ships have theirs in the model already. */
   mountAt?: [number, number, number];
   model?: string;
-  /** Its make, for what cannot be put into the numbers here (zone/makes.ts). */
-  make?: string;
 }
 
 /** Models of the war, each in the colours of either side. */
@@ -376,8 +373,6 @@ export interface Projectile {
   homing?: number;
   /** Leans towards a side of its target that has no shield. */
   seeksGap?: boolean;
-  /** Make of the weapon that fired it. */
-  make?: string;
   /** The map moves it and says whom it hits. */
   own?: boolean;
 }

@@ -1,4 +1,4 @@
-/** What is mounted on a hardpoint, in the shape language of the ships: a small base, and a muzzle along +Z in the colour of its shots. */
+/** The guns of the ships in Haven Reach, in the shape language of the ships: a small base, and a muzzle along +Z in the colour of its shots. */
 import * as THREE from 'three';
 import type { Weapon } from '../types';
 import { A } from './auroraFleet';
@@ -24,12 +24,6 @@ const SHAPES: Record<string, (k: Kit, color: number) => void> = {
       muzzle(k, x, 0.3, 1, 0.1, color);
     }
   },
-  breaker(k, color) {
-    base(k);
-    block(k, -0.5, 0.3, 0.34, 0.14, 0.46, A.teal);
-    k.both(() => k.wing([[[0.16, 0.3, 0.4], [0.16, 0.3, -0.05], 0.1], [[0.38, 0.32, 0.85], [0.34, 0.32, 0.35], 0.07], [[0.24, 0.32, 1.25], [0.26, 0.32, 0.9], 0.03]], (_, i) => (i % 3 ? A.deep : A.shell)));
-    k.crystal([0, 0.32, 0.72], 0.15, 0.17, 0.24, color, 0xffffff);
-  },
   battery(k, color) {
     base(k, 0.62);
     block(k, -0.65, 0.45, 0.72, 0.14, 0.58);
@@ -37,13 +31,6 @@ const SHAPES: Record<string, (k: Kit, color: number) => void> = {
       k.bar([x, 0.36, 0.4], [x, 0.36, 1.3], 0.14, 0.11, x ? A.mist : A.gold, 6);
       muzzle(k, x, 0.36, 1.32, 0.11, color);
     }
-  },
-  lance(k, color) {
-    base(k, 0.55);
-    block(k, -0.95, 0.35, 0.42, 0.14, 0.66, A.pearl);
-    k.bar([0, 0.42, 0.3], [0, 0.42, 2.1], 0.2, 0.13, A.night, 6);
-    for (const z of [0.7, 1.2, 1.7]) k.loft([ngon(z + 0.07, 0.24, 6, 0, 0.42), ngon(z - 0.07, 0.26, 6, 0, 0.42)], () => A.gold);
-    muzzle(k, 0, 0.42, 2.14, 0.15, color);
   },
   torpedo(k, color) {
     base(k, 0.55);
@@ -60,7 +47,7 @@ function weaponModel(id: string, color: string, torpedo: boolean): THREE.Group {
   return kit.finish(`weapon_${id}`, 1.15);
 }
 
-/** Puts the weapons of a ship from the shipyard on its hull. Other ships have theirs in the model already. */
+/** Puts the guns of a ship from Haven Reach on its hull. Other ships have theirs in the model already. */
 export function mountWeapons(ship: THREE.Object3D, weapons: Weapon[]) {
   weapons.forEach(({ mountAt, model, color, localFacingAngle, isTorpedo }) => {
     if (!mountAt || !model) return;

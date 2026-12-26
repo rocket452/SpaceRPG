@@ -3,9 +3,7 @@ import type { ShipEntity } from '../src/types';
 import type { AimedGun } from '../src/game/gunnery';
 import type { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { inside } from '../src/game/zone/mobAi';
-import { loadout, mountWeapon, take } from '../src/game/zone/arsenal';
-import { makeOf } from '../src/game/zone/makes';
-import { yardWeapon } from '../src/game/zone/shipyard';
+import { type GunKind, gunOf, HULLS } from '../src/game/zone/hulls';
 import { fitModule, moduleOf } from '../src/game/zone/modules';
 import { chooseSide } from '../src/game/shieldRecharge';
 import type { Part } from '../src/game/zone/parts';
@@ -25,27 +23,17 @@ export function countKnocks(zone: HuntingZoneController) {
 
 /**
  * ENGINE=gyro SHIELD=prow COIL=breach WEAVE=plated before the command puts these into the slots, see MODULES. Call `useSlots` in every step to make use of them.
- * GUNS=heavy TUBES=swift turns all guns and torpedoes on board into that make, see MAKES.
  */
 export function chooseSlots(zone: HuntingZoneController) {
-  const { ENGINE, SHIELD, COIL, WEAVE, GUNS, TUBES } = process.env;
+  const { ENGINE, SHIELD, COIL, WEAVE } = process.env;
   const parts = [ENGINE, SHIELD, COIL, WEAVE].filter(Boolean);
-  loadout(zone.progress).forEach(({ mount, weapon }) => {
-    const make = weapon.disables ? TUBES : GUNS;
-    if (!make || make === 'plain') return;
-    const other = yardWeapon(`${weapon.kind}.${make}`);
-    if (!makeOf(make) || !other) throw new Error(`There is no ${make} ${weapon.kind}`);
-    take(zone.progress, other);
-    mountWeapon(zone.progress, other.id, mount.id);
-  });
-  if (GUNS || TUBES) zone.refit();
   parts.forEach((id) => {
     const module = moduleOf(id);
     if (!module) throw new Error(`There is no part called ${id}`);
     zone.progress.modules.push(module.id);
     fitModule(zone.progress, module);
   });
-  if (parts.length) zone.refitModules();
+  if (parts.length) zone.refit();
 }
 
 /**
@@ -72,14 +60,16 @@ export function useSlots(zone: HuntingZoneController, engine: SpaceCombatEngine)
 }
 const SpaceSide = (ship: ShipEntity, at: { x: number; z: number }) => Engine.calculateShieldArcHit(ship.position, ship.rotation.y, { ...at, y: 0 });
 
-/** The torpedoes on board: PART=weapons before the command makes them all knock out that part, "none" takes them away. */
+/** The torpedo on board: PART=weapons before the command makes it knock out that part, "none" puts a gun in its place. */
 export function choosePart(zone: HuntingZoneController) {
   const { PART } = process.env;
-  const kind = { engines: 'stall', weapons: 'jam', shields: 'drain' }[PART ?? ''];
   if (!PART) return;
-  const { progress } = zone;
-  loadout(progress).filter(({ weapon }) => weapon.disables).forEach(({ mount }) => mountWeapon(progress, kind ?? 'pulse', mount.id));
-  zone.refit();
+  const gun: GunKind = ({ engines: 'stall', weapons: 'jam', shields: 'drain' } as const)[PART as Part] ?? 'pulse';
+  const { ship, setup } = zone.player;
+  HULLS[ship.shipClass.id].forEach((mount) => {
+    const at = ship.weapons.findIndex((w) => w.disables && w.id.startsWith(`${mount.id}_`));
+    if (at >= 0) ship.weapons[at] = gunOf({ ...mount, gun }, setup.ranges);
+  });
 }
 
 /**

@@ -189,6 +189,8 @@ export function rollModule(progress: ZoneProgress, kind: MobKind): Module | unde
   return fresh[Math.floor(Math.random() * fresh.length)];
 }
 
+/** Credits for one that the pilot has already. */
+export const SPARE = 40;
 /** Credits for a piece of gear from before there were slots. */
 const TRADED = PRICE;
 

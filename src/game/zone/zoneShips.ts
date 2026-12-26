@@ -84,13 +84,13 @@ export const classOf = (setup: ZoneShip): ShipClass => PLAYABLE_SHIP_ARCHETYPES[
 
 export function buildPilotShip(id: string, name: string, setup: ZoneShip, isPlayer: boolean): ShipEntity {
   const base = classOf(setup);
-  const slots = base.weaponSlots.filter((w) => !setup.fitted || !isGun(w)).map((w) => ({ ...w, range: setup.ranges, ...setup.weapons[w.id] }));
+  const slots = base.weaponSlots.filter((w) => !setup.guns || !isGun(w)).map((w) => ({ ...w, range: setup.ranges, ...setup.weapons[w.id] }));
   const shipClass: ShipClass = {
     ...base,
     name: setup.title,
     maxHull: setup.hull,
     maxShieldPerArc: setup.shield,
-    weaponSlots: [...slots, ...(setup.fitted ?? [])],
+    weaponSlots: [...slots, ...(setup.guns ?? [])],
   };
   const abilities = getShipAbilities(base);
   const own = [setup.special.ability, setup.classId === 'vanguard_brawler' ? 'distribute_shields' : '']

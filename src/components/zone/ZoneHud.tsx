@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Crosshair, Gauge, Map as MapIcon, Package, Rocket, Shield, Volume2, VolumeX, X } from 'lucide-react';
+import { Crosshair, Gauge, Map as MapIcon, Rocket, Shield, Volume2, VolumeX, Wrench, X } from 'lucide-react';
 import { setCourse } from '../../game/helm';
 import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import type { ShipEntity } from '../../types';
@@ -11,7 +11,6 @@ import { Part, PART_NAMES, PART_TUNING, PARTS } from '../../game/zone/parts';
 import { Bar, FireSlot, GunKeys, JumpBar, NEWS_SPOT, PANEL, percent, RIGHT_SIDE, Slot, TARGET_SPOT } from '../hudParts';
 import { ShieldArcs, shieldColor } from '../ShieldArcs';
 import { FlightPanel } from '../FlightPanel';
-import type { Page } from './Inventory';
 import { SLOT_NAMES } from './Modules';
 import { ZoneMap } from './ZoneMap';
 
@@ -25,8 +24,8 @@ interface ZoneHudProps {
   onToggleMap?: () => void;
   onToggleMute: () => void;
   onShips?: () => void;
-  /** Opens the inventory or the shop. */
-  onHold?: (page: Page) => void;
+  /** Opens the page for the guns and parts of the ship. */
+  onParts?: () => void;
   /** One gun, or every gun that points at an enemy. */
   onFire: (gun?: number) => void;
   onSkillDown: () => void;
@@ -93,13 +92,13 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
         </div>
         <div className="flex items-center justify-between text-xs text-slate-300">
           {safe ? 'Safe, repairing' : jump.running ? 'Jumping' : calm ? 'All quiet' : 'In combat'}
-          {safe && <button onClick={() => props.onHold?.('shop')} className="pointer-events-auto rounded-md bg-[#12384a] px-2 py-0.5 font-semibold text-white hover:bg-[#1b4f66]">Shop (B)</button>}
+          {safe && <button onClick={props.onParts} className="pointer-events-auto rounded-md bg-[#12384a] px-2 py-0.5 font-semibold text-white hover:bg-[#1b4f66]">Parts (B)</button>}
         </div>
         {p.taughtSlots && <div className="mt-2 grid grid-cols-2 gap-1">
           {SLOTS.map((slot) => {
             const module = zone.modules.fit[slot];
             return (
-              <button key={slot} onClick={() => props.onHold?.('parts')} title={`${module.name}: ${module.gives}. Change it (U)`}
+              <button key={slot} onClick={props.onParts} title={`${module.name}: ${module.gives}. Change it (B)`}
                 className="pointer-events-auto flex justify-between gap-1 overflow-hidden whitespace-nowrap rounded bg-black/40 px-1.5 py-0.5 text-[11px] text-slate-300 hover:bg-[#12384a]">
                 {SLOT_NAMES[slot]}<span className={`font-semibold ${module === STANDARD[slot] ? '' : 'text-cyan-200'}`}>{shortName(module)}</span>
               </button>
@@ -145,10 +144,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
           <div className="flex w-max min-w-60 items-center justify-between gap-2">
             <span className="rounded-lg bg-[#071621]/80 px-2.5 py-1.5 text-sm font-semibold text-white">{place}</span>
             <div className="pointer-events-auto flex gap-1">
-              <button onClick={() => props.onHold?.('hold')} title="Inventory (I)" aria-label="Inventory" className={`${icon} relative`}>
-                <Package size={16} />
-                {p.fresh.length > 0 && <i className="absolute right-1 top-1 h-2 w-2 rounded-full bg-amber-300" />}
-              </button>
+              <button onClick={props.onParts} title="Guns and parts of your ship (B)" aria-label="Guns and parts of your ship" className={icon}><Wrench size={16} /></button>
               <button onClick={props.onShips} title="Change ship" aria-label="Change ship" className={icon}><Rocket size={16} /></button>
               <button onClick={props.onToggleMap} title="Map (M)" aria-label="Map" className={icon}><MapIcon size={16} /></button>
               <button onClick={props.onToggleMute} title={isMuted ? 'Sound on' : 'Sound off'} aria-label={isMuted ? 'Sound on' : 'Sound off'} className={icon}>
@@ -192,7 +188,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
                 ))}
               </div>
             )}
-            <button onClick={() => setChatOpen(!chatOpen)} className="pointer-events-auto mt-1 text-xs text-slate-300 hover:text-white">
+            <button onClick={() => setChatOpen(!chatOpen)} className={`pointer-events-auto mt-1 text-xs text-slate-300 hover:text-white ${zone.hint ? '[@media(max-height:660px)]:hidden' : ''}`}>
               {chatOpen ? 'Hide messages' : 'Show messages'}
             </button>
           </div>}

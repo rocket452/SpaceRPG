@@ -1,8 +1,6 @@
 /** What a player keeps between visits to the hunting zone. */
-import { tidyArsenal } from './arsenal';
-import { type FitIds, tidyModules } from './modules';
-import { type Shop, tidyShop } from './shop';
-import { AreaId, CONTRACTS, ContractDef, MobKind, xpToNext, ZONE_TUNING } from './zoneData';
+import { type FitIds, SPARE, tidyModules } from './modules';
+import { AreaId, CONTRACTS, ContractDef, MobKind, xpToNext, ZONE_TUNING, zoneShipFor } from './zoneData';
 
 export interface ZoneProgress {
   classId: string;
@@ -10,25 +8,13 @@ export interface ZoneProgress {
   xp: number;
   credits: number;
   materials: Partial<Record<MobKind, number>>;
-  /** Ids of the weapons that the pilot has besides the plain ones, those not looked at yet, and what each hull has on which hardpoint, see arsenal.ts. */
-  weapons: string[];
-  fresh: string[];
-  loadouts: Record<string, Record<string, string>>;
   /** Engines, shields, coils and weaves that the pilot has besides the standard ones, and which hull has which of them in its slots, see modules.ts. */
   modules: string[];
   fits: Record<string, FitIds>;
-  /** Credits that came for old pieces of gear, until the pilot was told. */
+  /** Credits that came for weapons and gear from before ships had fixed guns, until the pilot was told. */
   traded?: number;
-  /** Had weapons with rarities, and was not told yet what became of them. */
-  remade?: boolean;
   /** Knows about the slots for them. */
   taughtSlots?: boolean;
-  /** What the outpost sells, see shop.ts. Missing until the first look. */
-  shop?: Shop;
-  /** Knows that there is a shop. */
-  taughtShop?: boolean;
-  /** Weapons left behind by enemies so far. */
-  finds: number;
   contracts: { id: string; have: number }[];
   /** Contracts finished, the most recent last. */
   finished: string[];
@@ -37,8 +23,6 @@ export interface ZoneProgress {
   met: MobKind[];
   /** Knows what a broken side is good for, see parts.ts. */
   taughtParts?: boolean;
-  /** Knows where to find new weapons. */
-  taughtHold?: boolean;
   visited: AreaId[];
 }
 
@@ -47,7 +31,7 @@ const ACTIVE_CONTRACTS = 2;
 
 export function newProgress(classId: string): ZoneProgress {
   const progress: ZoneProgress = {
-    classId, level: 1, xp: 0, credits: 0, materials: {}, weapons: [], fresh: [], loadouts: {}, modules: [], fits: {}, finds: 0, contracts: [], finished: [], kills: 0, met: [], visited: [],
+    classId, level: 1, xp: 0, credits: 0, materials: {}, modules: [], fits: {}, contracts: [], finished: [], kills: 0, met: [], visited: [],
   };
   refillContracts(progress);
   return progress;
@@ -71,18 +55,28 @@ export function refillContracts(progress: ZoneProgress): ContractDef[] {
   return added;
 }
 
+/** Pilots used to collect weapons for the hardpoints of their ships. Whoever still has some gets credits for them. */
+function sellWeapons(progress: ZoneProgress) {
+  const old = progress as { weapons?: unknown; fresh?: unknown; loadouts?: unknown; shop?: unknown; finds?: unknown; remade?: unknown; taughtShop?: unknown; taughtHold?: unknown };
+  const worth = Array.isArray(old.weapons) ? SPARE * old.weapons.length : 0;
+  (['weapons', 'fresh', 'loadouts', 'shop', 'finds', 'remade', 'taughtShop', 'taughtHold'] as const).forEach((key) => delete old[key]);
+  if (!worth) return;
+  progress.credits += worth;
+  progress.traded = (progress.traded ?? 0) + worth;
+}
+
 export function loadProgress(): ZoneProgress | null {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null');
     if (!saved || typeof saved.level !== 'number') return null;
-    const progress: ZoneProgress = { ...newProgress(saved.classId), ...saved };
+    const { classId } = zoneShipFor(saved.classId);
+    const progress: ZoneProgress = { ...newProgress(classId), ...saved, classId };
     progress.level = Math.min(ZONE_TUNING.maxLevel, Math.max(1, Math.round(progress.level)));
     progress.xp = Math.min(Math.max(0, progress.xp), xpToNext(progress.level));
     progress.contracts = progress.contracts.filter((c) => contractDef(c.id));
     refillContracts(progress);
     tidyModules(progress);
-    tidyArsenal(progress);
-    tidyShop(progress);
+    sellWeapons(progress);
     return progress;
   } catch {
     return null; // no storage, or something else wrote there

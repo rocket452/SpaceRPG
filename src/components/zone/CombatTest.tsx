@@ -2,11 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { soundManager } from '../../audio/soundManager';
 import { HuntingZoneController } from '../../game/zone/HuntingZoneController';
-import { type Build, loadBuilds } from '../../game/zone/shipyard';
 import { MODULES, shortName, SLOTS } from '../../game/zone/modules';
 import { LINEUPS, Trial, TRIAL } from '../../game/zone/trial';
-import { ZONE_SHIPS, zoneShipFor } from '../../game/zone/zoneData';
-import { loadProgress, newProgress } from '../../game/zone/zoneProgress';
+import { ZONE_SHIPS } from '../../game/zone/zoneData';
+import { newProgress } from '../../game/zone/zoneProgress';
 import type { Mission } from '../../types';
 import { PANEL } from '../hudParts';
 import { MissionSelectModal } from '../MissionSelectModal';
@@ -19,16 +18,15 @@ import { ZoneHud } from './ZoneHud';
 interface CombatTestProps {
   mission: Mission;
   onSelectMission: (mission: Mission) => void;
-  /** A test flight from the shipyard: the ships there, the one to start with, and the way back. */
-  builds?: Build[];
-  start?: Build;
+  /** A test flight from the shipyard: the ship and its parts, and the way back. */
+  start?: Pick<Trial, 'classId' | 'fit'>;
   onBack?: () => void;
 }
 
 /** Keys that work a list while it is chosen. All others go to the ship. */
 const LIST_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' ', 'Tab', 'Escape', 'Home', 'End'];
 
-const Choice: React.FC<{ label: string; value: string; options?: [string, string][]; groups?: [string, [string, string][]][]; onChange: (value: string) => void }> = ({ label, value, options = [], groups = [], onChange }) => (
+const Choice: React.FC<{ label: string; value: string; options: [string, string][]; onChange: (value: string) => void }> = ({ label, value, options, onChange }) => (
   <label className="block text-xs text-slate-300">
     {label}
     <select
@@ -39,24 +37,20 @@ const Choice: React.FC<{ label: string; value: string; options?: [string, string
       className="mt-0.5 block w-full rounded-lg border border-slate-600 bg-[#0a1d2a] px-2 py-1.5 text-sm font-semibold text-white hover:border-slate-400"
     >
       {options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-      {groups.map(([title, list]) => <optgroup key={title} label={title}>{list.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</optgroup>)}
     </select>
   </label>
 );
 
 /** An arena for trying out fights: any ship against any number of enemies, started again with one key. */
-export const CombatTest: React.FC<CombatTestProps> = ({ mission, onSelectMission, builds: given, start, onBack }) => {
-  const [builds] = useState(() => given ?? loadBuilds());
-  const [trial, setTrial] = useState<Trial>({ classId: start?.classId ?? ZONE_SHIPS[0].classId, build: start, fit: {}, lineup: start ? 'hauler' : 'skiff', count: 1 });
+export const CombatTest: React.FC<CombatTestProps> = ({ mission, onSelectMission, start, onBack }) => {
+  const [trial, setTrial] = useState<Trial>({ classId: start?.classId ?? ZONE_SHIPS[0].classId, fit: start?.fit ?? {}, lineup: start ? 'hauler' : 'skiff', count: 1 });
   const [round, setRound] = useState(0);
   const [showMissions, setShowMissions] = useState(false);
   const [isMuted, setIsMuted] = useState(soundManager.getMuted());
   const [, redraw] = useState(0);
   // Every choice and every reset is a new fight
   const hunt = useMemo(() => {
-    // At level 1, but with the weapons that the player mounted in Haven Reach
-    const { weapons = [], loadouts = {} } = loadProgress() ?? {};
-    const zone = new HuntingZoneController({ ...newProgress(trial.classId), weapons, loadouts }, trial);
+    const zone = new HuntingZoneController(newProgress(trial.classId), trial);
     return { zone, engine: zone.createEngine() };
   }, [trial, round]);
   const { zone, engine } = hunt;
@@ -82,11 +76,6 @@ export const CombatTest: React.FC<CombatTestProps> = ({ mission, onSelectMission
   }, []);
 
   const change = (part: Partial<Trial>) => setTrial({ ...trial, ...part });
-  /** The value is the class of a usual ship or the id of a built one. */
-  const board = (value: string) => {
-    const build = builds.find((b) => b.id === value);
-    change({ classId: build?.classId ?? value, build });
-  };
   const small = 'rounded-lg bg-[#12384a] px-2.5 py-1.5 text-sm text-white hover:bg-[#1b4f66]';
   const { result } = zone;
 
@@ -98,10 +87,7 @@ export const CombatTest: React.FC<CombatTestProps> = ({ mission, onSelectMission
           {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
         </button>
       </div>
-      <Choice label="Your ship" value={trial.build?.id ?? trial.classId} onChange={board} groups={[
-        ['From Haven Reach', ZONE_SHIPS.map((s) => [s.classId, `${s.title} (${s.role})`])],
-        ['From your shipyard', builds.map((b) => [b.id, `${b.name} (${zoneShipFor(b.classId).title})`])],
-      ]} />
+      <Choice label="Your ship" value={trial.classId} onChange={(classId) => change({ classId })} options={ZONE_SHIPS.map((s) => [s.classId, `${s.title} (${s.role})`])} />
       <div className="grid grid-cols-2 gap-2">
         {SLOTS.map((slot) => (
           <Choice key={slot} label={SLOT_NAMES[slot]} value={trial.fit?.[slot] ?? slot} onChange={(id) => change({ fit: { ...trial.fit, [slot]: id } })}

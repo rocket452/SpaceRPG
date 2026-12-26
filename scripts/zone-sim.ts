@@ -11,9 +11,6 @@ import { dropCourse, setCourse } from '../src/game/helm';
 import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { inside } from '../src/game/zone/mobAi';
 import { CAMPS, ZONE_SHIPS, zoneShipFor } from '../src/game/zone/zoneData';
-import { loadout, mountWeapon } from '../src/game/zone/arsenal';
-import { fits, yardWeapon } from '../src/game/zone/shipyard';
-import { buy, offers } from '../src/game/zone/shop';
 import { acquire, fitModule, fitOf, MODULES, owns, shortName, SLOTS } from '../src/game/zone/modules';
 import { newProgress } from '../src/game/zone/zoneProgress';
 import { ShipEntity } from '../src/types';
@@ -25,25 +22,6 @@ const STEP = 1 / 30;
 const gap = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** Tries everything new on the first hardpoint in turn that suits it, as somebody would who is curious. No make is better than the others, so this says nothing about skill. */
-function useFinds(zone: HuntingZoneController, turn: { at: number }) {
-  const { progress } = zone;
-  let changed = false;
-  progress.fresh.forEach((id) => {
-    const weapon = yardWeapon(id)!;
-    const spots = loadout(progress).filter((on) => fits(on.mount, weapon) && !!on.weapon.disables === !!weapon.disables && !(on.mount.turret && weapon.make.arc! > 1));
-    if (spots.length) changed = mountWeapon(progress, id, spots[turn.at++ % spots.length].mount.id) || changed;
-  });
-  progress.fresh = [];
-  if (changed) zone.refit();
-}
-
-/** Buys a weapon that suits the ship as soon as it can pay for it. It does not fly home for that, so it buys more than people do. */
-function shopping({ progress }: HuntingZoneController): number {
-  const best = offers(progress).find((w) => loadout(progress).some((on) => fits(on.mount, w)));
-  return best && buy(progress, best.id) ? 1 : 0;
-}
-
 /** Gets every part as soon as it can, and changes them now and then as somebody would who tries them out. */
 function slots(zone: HuntingZoneController, got: string[], minutes: number) {
   const { progress } = zone;
@@ -53,7 +31,7 @@ function slots(zone: HuntingZoneController, got: string[], minutes: number) {
   SLOTS.forEach((slot) => {
     const mine = MODULES.filter((m) => m.slot === slot && owns(progress, m));
     const next = mine[Math.floor(minutes / 2) % mine.length];
-    if (fitOf(progress)[slot] !== next && fitModule(progress, next)) zone.refitModules();
+    if (fitOf(progress)[slot] !== next && fitModule(progress, next)) zone.refit();
   });
 }
 
@@ -70,8 +48,6 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
   let homeward = false;
   let trips = 0;
   let onWay = 0; // seconds for the trips home
-  let bought = 0;
-  const turn = { at: 0 };
   const got: string[] = [];
   let wasLost = false;
   let fighting = 0;
@@ -126,12 +102,7 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
       lowest = 1;
     }
     wasFighting = hunters.length > 0;
-    if (!hunters.length && zone.canRefit) {
-      // Weapons and parts compete for the same credits, so the pilot takes turns
-      if (Math.floor(time / 60) % 2 && !chosen) slots(zone, got, time / 60);
-      else bought += shopping(zone);
-      useFinds(zone, turn);
-    }
+    if (!hunters.length && zone.canRefit && !chosen) slots(zone, got, time / 60);
 
     // Goes home when hurt, as people do: only the outpost repairs a hull
     const share = (ship.hull + Object.values(ship.shields).reduce((s, a) => s + a.current, 0)) / (ship.maxHull + Object.values(ship.shields).reduce((s, a) => s + a.max, 0));
@@ -203,7 +174,6 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
   return {
     level: p.level, kills: p.kills, deaths, perKill: fighting / Math.max(1, p.kills), fightShare: fighting / (minutes * 60),
     low: lows / Math.max(1, packs), packTime: fighting / Math.max(1, packs), credits: p.credits, levelAt, contracts: p.finished.length,
-    finds: `${p.finds} found, ${bought} bought, on board: ${loadout(p).map(({ weapon }) => weapon.id).join(', ')}, has ${p.weapons.length}`,
     slots: `minute of each part: ${got.join(', ') || 'none'}; left over: ${Object.entries(p.materials).map(([kind, count]) => `${count} ${kind}`).join(', ')}`,
     captains: zone.pilots.filter((c) => c.captain).map((c) => (c.ship.isDestroyed ? 'lost' : 'alive')).join(' '),
   };
@@ -219,7 +189,7 @@ for (const ship of ZONE_SHIPS.filter((s) => !only || s.title.toLowerCase() === o
       console.log(
         `${ship.title.padEnd(9)}${style.padEnd(6)} level ${String(r.level).padStart(2)}  kills ${String(r.kills).padStart(3)}  lost ${r.deaths}` +
         `  ${r.perKill.toFixed(1)}s per kill  ${r.packTime.toFixed(0)}s per fight  health low ${Math.round(r.low * 100)}%  fighting ${Math.round(r.fightShare * 100)}%` +
-        `  contracts ${r.contracts}  credits ${r.credits}  levels at ${r.levelAt.slice(1).map((t) => t.toFixed(1)).join(' ')}  [${r.finds}] [${r.slots}] ${r.captains}`
+        `  contracts ${r.contracts}  credits ${r.credits}  levels at ${r.levelAt.slice(1).map((t) => t.toFixed(1)).join(' ')}  [${r.slots}] ${r.captains}`
       );
     }
   }

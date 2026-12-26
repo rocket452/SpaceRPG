@@ -1,143 +1,81 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
-import {
-  type Build, fits, fitted, hullOf, HULLS, loadBuilds, MOST_BUILDS, moved, newBuild, saveBuilds, type YardWeapon, yardWeapon,
-} from '../../game/zone/shipyard';
-import { zoneShipFor } from '../../game/zone/zoneData';
+import React, { useEffect, useState } from 'react';
+import { type FitIds, fitFrom } from '../../game/zone/modules';
+import { ZONE_SHIPS, zoneShipFor } from '../../game/zone/zoneData';
 import type { Mission } from '../../types';
 import { FullscreenButton } from '../FullscreenButton';
 import { MissionSelectModal } from '../MissionSelectModal';
 import { CombatTest } from '../zone/CombatTest';
-import { Dock, Firepower, Ghost, LIST, useCarry } from './WeaponDock';
-import { WeaponList } from './WeaponList';
+import { ShipScreen } from './ShipScreen';
 
 const quiet = 'rounded-lg border border-slate-600 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800';
+
+/** The ship that was looked at last, and the parts of each. */
+interface Saved {
+  classId: string;
+  fits: Record<string, FitIds>;
+}
+const KEY = 'spacerpg.shipyard.v2';
+function load(): Saved {
+  try {
+    const { classId, fits } = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    return { classId: zoneShipFor(classId).classId, fits: fits && typeof fits === 'object' ? fits : {} };
+  } catch {
+    return { classId: ZONE_SHIPS[0].classId, fits: {} }; // no storage, or something else wrote there
+  }
+}
 
 interface ShipyardProps {
   mission: Mission;
   onSelectMission: (mission: Mission) => void;
 }
 
-/** The map where ships are built: choose a hull, put weapons on its hardpoints, and fly the ship in the test arena. */
+/** Shows every ship with its guns and arcs. All parts can be tried here, also on a test flight. */
 export const Shipyard: React.FC<ShipyardProps> = ({ mission, onSelectMission }) => {
-  const [builds, setBuilds] = useState(loadBuilds);
-  const [chosen, setChosen] = useState(builds[0].id);
-  const [spot, setSpot] = useState('bow');
-  const [adding, setAdding] = useState(false);
-  const [sure, setSure] = useState(false);
+  const [{ classId, fits }, setSaved] = useState(load);
   const [flying, setFlying] = useState(false);
   const [showMissions, setShowMissions] = useState(false);
-  const build = builds.find((b) => b.id === chosen) ?? builds[0];
-  const hull = hullOf(build.classId);
-  const mount = hull.mounts.find((m) => m.id === spot) ?? hull.mounts[0];
-  const mounted = yardWeapon(build.mounts[mount.id]);
-  const setup = zoneShipFor(build.classId);
-  useEffect(() => saveBuilds(builds), [builds]);
+  const setup = zoneShipFor(classId);
+  const fit = fitFrom(fits[classId]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ classId, fits }));
+    } catch {
+      // Private windows have no storage: the choice then lasts until the page is closed
+    }
+  }, [classId, fits]);
 
-  const change = (part: Partial<Build>) => setBuilds(builds.map((b) => (b.id === build.id ? { ...b, ...part } : b)));
-  const put = (weapon?: YardWeapon) => {
-    const { [mount.id]: _, ...rest } = build.mounts;
-    change({ mounts: weapon ? { ...rest, [mount.id]: weapon.id } : rest });
-  };
-  const can = (id: string, mountId: string) => fits(hull.mounts.find((m) => m.id === mountId)!, yardWeapon(id)!);
-  /** What the ship has after a drop. A weapon from another hardpoint changes places with the one there. */
-  const dropped = (id: string, over: string, from?: string) => moved(build.classId, build.mounts, id, over === LIST ? null : over, from);
-  const { carry, grab, ghost } = useCarry(can, (id, over, from) => {
-    change({ mounts: dropped(id, over, from) });
-    if (over !== LIST) setSpot(over);
-  });
-  const weapons = useMemo(() => fitted(build), [build]);
-  const shown = useMemo(() => (carry?.over && carry.over !== carry.from ? fitted({ ...build, mounts: dropped(carry.id, carry.over, carry.from) }) : weapons), [build, carry]);
-  const add = (classId: string) => {
-    const next = newBuild(classId, builds);
-    setBuilds([...builds, next]);
-    setChosen(next.id);
-    setAdding(false);
-  };
-  const scrap = () => {
-    const left = builds.filter((b) => b.id !== build.id);
-    setBuilds(left);
-    setChosen(left[0].id);
-    setSure(false);
-  };
-
-  if (flying) return <CombatTest mission={mission} onSelectMission={onSelectMission} builds={builds} start={build} onBack={() => setFlying(false)} />;
-
-  const armed = Object.keys(build.mounts).length > 0;
+  if (flying) return <CombatTest mission={mission} onSelectMission={onSelectMission} start={{ classId, fit: fits[classId] }} onBack={() => setFlying(false)} />;
 
   return (
-    <div className="grid h-screen w-screen grid-cols-[13.5rem_1fr_20.5rem] select-none overflow-hidden bg-[#06131d] font-sans text-slate-100">
-      <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4 pr-2">
-        <h1 className="text-2xl font-bold text-white">Shipyard</h1>
-        <div className="space-y-1.5" role="radiogroup" aria-label="Your ships">
-          {builds.map((b) => (
-            <button key={b.id} role="radio" aria-checked={b.id === build.id} onClick={() => { setChosen(b.id); setSure(false); }}
-              className={`block w-full rounded-lg border px-3 py-1.5 text-left ${b.id === build.id ? 'border-cyan-300 bg-[#0e2836]' : 'border-slate-700 bg-[#0a1b27] hover:border-slate-500'}`}>
-              <span className="block truncate text-sm font-bold text-white">{b.name}</span>
-              <span className="block text-xs text-slate-300">{zoneShipFor(b.classId).title} hull</span>
-            </button>
-          ))}
-        </div>
-        {adding ? (
-          <div className="space-y-1.5">
-            <div className="text-xs text-slate-300">On which hull?</div>
-            {HULLS.map(({ classId, mounts }) => (
-              <button key={classId} onClick={() => add(classId)} className="flex w-full items-baseline justify-between rounded-lg bg-[#12384a] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1b4f66]">
-                {zoneShipFor(classId).title}<span className="text-xs font-normal text-slate-200">{mounts.length} hardpoints</span>
-              </button>
-            ))}
-            <button onClick={() => setAdding(false)} className="w-full text-xs text-slate-300 hover:text-white">Cancel</button>
-          </div>
-        ) : builds.length < MOST_BUILDS && (
-          <button onClick={() => setAdding(true)} className={`${quiet} flex items-center justify-center gap-1.5`}><Plus size={15} /> New ship</button>
+    <>
+      <ShipScreen
+        key={classId} className="h-screen w-screen" classId={classId} level={1} fit={fit}
+        onFit={(module) => setSaved({ classId, fits: { ...fits, [classId]: { ...fits[classId], [module.slot]: module.id } } })}
+        title={<h1 className="text-2xl font-bold text-white">Shipyard</h1>}
+        foot={(
+          <>
+            <button onClick={() => setShowMissions(true)} className={quiet}>Other missions</button>
+            <button onClick={() => setFlying(true)} className="rounded-xl bg-cyan-300 px-4 py-2.5 text-lg font-bold text-slate-950 hover:bg-cyan-200">Test flight</button>
+          </>
         )}
-        <div className="mt-auto flex flex-col gap-2">
-          <button onClick={() => setShowMissions(true)} className={quiet}>Other missions</button>
-          <button onClick={() => setFlying(true)} disabled={!armed} title={armed ? undefined : 'Mount a weapon first'} className="rounded-xl bg-cyan-300 px-4 py-2.5 text-lg font-bold text-slate-950 enabled:hover:bg-cyan-200 disabled:opacity-40">Test flight</button>
-        </div>
-      </aside>
-
-      <main className="relative min-h-0 min-w-0">
-        <Dock classId={build.classId} weapons={shown} chosen={mount.id} onChoose={setSpot} carry={carry} can={can}
-          onGrab={(e, from) => grab(e, build.mounts[from], from)} />
-
-        <div className="pointer-events-none absolute inset-x-3 top-4 flex items-start justify-between gap-3">
-          <div className="pointer-events-auto max-w-sm">
-            <input value={build.name} maxLength={18} aria-label="Name of the ship" spellCheck={false}
-              onChange={(e) => change({ name: e.target.value })}
-              onBlur={() => !build.name.trim() && change({ name: 'No name' })}
-              className="w-60 rounded-lg border border-transparent bg-transparent px-2 py-0.5 text-xl font-bold text-white hover:border-slate-600 focus:border-cyan-300 focus:bg-[#071621] focus:outline-none" />
-            <p className="px-2 text-sm leading-snug text-slate-300">{hull.about} {setup.hull} hull, {setup.shield} shield on each side.</p>
-          </div>
-          <div className="pointer-events-auto flex gap-2">
-            {builds.length > 1 && (
-              <button onClick={() => (sure ? scrap() : setSure(true))} onBlur={() => setSure(false)} title="Scrap this ship" aria-label="Scrap this ship"
-                className={`rounded-lg px-3 py-2 text-sm ${sure ? 'bg-red-900/80 text-red-100' : 'border border-slate-600 text-slate-200 hover:bg-slate-800'}`}>
-                {sure ? 'Scrap it?' : <Trash2 size={16} />}
-              </button>
-            )}
-            <FullscreenButton note="below" className={quiet} />
-          </div>
-        </div>
-
-        <div className="pointer-events-none absolute inset-x-3 bottom-4 flex">
-          <Firepower now={weapons} then={shown} />
-        </div>
-      </main>
-
-      <aside data-list className="flex min-h-0 flex-col gap-1.5 p-4 pl-2">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-lg font-bold text-white">{mount.name}</h2>
-          <span className="text-sm text-cyan-200">{mount.size === 'heavy' ? 'Heavy hardpoint' : 'Light hardpoint'}</span>
-        </div>
-        {mount.turret && <p className="pb-0.5 text-xs text-slate-300">Shoots all the way round, with a fifth less damage.</p>}
-        <div className="-mr-2 min-h-0 flex-1 overflow-y-auto pr-2">
-          <WeaponList classId={build.classId} mount={mount} mounted={mounted} onPick={put} onSpot={setSpot} onGrab={(e, w) => grab(e, w.id)} />
-        </div>
-        {mounted && <button onClick={() => put()} className="w-full pt-1 text-xs text-slate-300 hover:text-white">Leave this hardpoint empty</button>}
-      </aside>
-      <Ghost at={ghost} weapon={yardWeapon(carry?.id)} />
+        head={(
+          <>
+            <div className="flex justify-between gap-2">
+              <div className="pointer-events-auto flex gap-1 rounded-lg bg-black/30 p-1" role="radiogroup" aria-label="Ship">
+                {ZONE_SHIPS.map((ship) => (
+                  <button key={ship.classId} role="radio" aria-checked={ship.classId === classId} onClick={() => setSaved({ classId: ship.classId, fits })}
+                    className={`rounded-md px-3 py-1 text-sm font-semibold ${ship.classId === classId ? 'bg-cyan-300 text-slate-950' : 'text-slate-200 hover:text-white'}`}>
+                    {ship.title}
+                  </button>
+                ))}
+              </div>
+              <FullscreenButton note="below" className={`pointer-events-auto ${quiet}`} />
+            </div>
+            <p className="mt-1.5 max-w-md text-sm leading-snug text-slate-300">{setup.pitch}</p>
+          </>
+        )}
+      />
       {showMissions && <MissionSelectModal currentMission={mission} onStart={onSelectMission} onClose={() => setShowMissions(false)} />}
-    </div>
+    </>
   );
 };

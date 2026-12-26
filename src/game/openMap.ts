@@ -22,7 +22,7 @@ export interface OpenMap {
   /** Every hit passes through here. Returns true when it is dealt with, otherwise the usual rules apply. */
   interceptDamage(
     engine: SpaceCombatEngine, shooter: ShipEntity, target: ShipEntity, raw: number, weapon: string,
-    at: { x: number; y: number; z: number } | undefined, duration: number, beamId?: string, make?: string
+    at: { x: number; y: number; z: number } | undefined, duration: number, beamId?: string
   ): boolean;
   /** Keeps a ship from being destroyed. */
   saves(ship: ShipEntity): boolean;

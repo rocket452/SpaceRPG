@@ -1,5 +1,5 @@
 /**
- * Ships from the shipyard against common enemies, without graphics: whether every way to build one works, and none beats all others.
+ * The ships of Haven Reach with their own guns against common enemies, without graphics.
  *
  *   npx tsx scripts/yard-sim.ts [fights] [hauler|pack|skiff|jelly|mixed ...] [how many] [Meridian|Wisp|Solace|all]
  *
@@ -9,8 +9,8 @@
 import { pointNose, steerTo } from '../src/game/helm';
 import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { inside } from '../src/game/zone/mobAi';
-import { Build, DISABLES, fitted, HULLS } from '../src/game/zone/shipyard';
-import { zoneShipFor } from '../src/game/zone/zoneData';
+import { DISABLES, GUNS, HULLS } from '../src/game/zone/hulls';
+import { ZONE_SHIPS } from '../src/game/zone/zoneData';
 import { newProgress } from '../src/game/zone/zoneProgress';
 import type { ShipEntity } from '../src/types';
 import { countKnocks, knocks, trigger } from './trigger';
@@ -25,37 +25,9 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const bearing = (a: Spot, b: Spot) => Math.atan2(b.x - a.x, b.z - a.z);
 const share = (ship: ShipEntity) => (ship.hull + Object.values(ship.shields).reduce((s, a) => s + a.current, 0)) / (ship.maxHull + Object.values(ship.shields).reduce((s, a) => s + a.max, 0));
 
-/** [name, what is on each hardpoint in the order of the hull] */
-const SETS: Record<string, [string, string[]][]> = {
-  vanguard_brawler: [ // left, bow, turret, right, stern
-    ['first ship', ['battery', 'stall', 'beam', 'battery', 'beam']],
-    ['only guns', ['battery', 'lance', 'beam', 'battery', 'pulse']],
-    ['only beams', ['beam', 'beam', 'beam', 'beam', 'beam']],
-    ['breaker, drain', ['battery', 'drain', 'breaker', 'battery', 'pulse']],
-    ['breaker, jam', ['battery', 'jam', 'breaker', 'battery', 'pulse']],
-    ['torpedo sides', ['drain', 'battery', 'breaker', 'jam', 'pulse']],
-    ['all torpedoes', ['stall', 'drain', 'pulse', 'jam', 'pulse']],
-    ['lances', ['lance', 'lance', 'beam', 'lance', 'beam']],
-  ],
-  vector_dragoon: [ // bow, turret, stern
-    ['first ship', ['jam', 'beam', 'pulse']],
-    ['only guns', ['battery', 'beam', 'pulse']],
-    ['lance', ['lance', 'beam', 'pulse']],
-    ['stall', ['stall', 'pulse', 'pulse']],
-    ['drain, breaker', ['drain', 'breaker', 'beam']],
-  ],
-  sanctuary_support: [ // left, bow, right, stern
-    ['first ship', ['beam', 'drain', 'beam', 'beam']],
-    ['only guns', ['pulse', 'battery', 'pulse', 'beam']],
-    ['only beams', ['beam', 'lance', 'beam', 'beam']],
-    ['breaker, jam', ['breaker', 'jam', 'breaker', 'pulse']],
-    ['pulse, stall', ['pulse', 'stall', 'pulse', 'pulse']],
-  ],
-};
-
 /** How far off the nose the enemy should be, so that most of the guns reach it. */
-function bestAngle(build: Build): number {
-  const guns = fitted(build).filter(({ weapon }) => !weapon.disables);
+function bestAngle(classId: string): number {
+  const guns = HULLS[classId].map((mount) => ({ mount, weapon: GUNS[mount.gun] })).filter(({ weapon }) => !weapon.disables);
   const worth = (at: number) => guns.reduce((sum, { mount, weapon }) =>
     sum + (mount.turret || Math.abs(wrap(at - mount.facing)) < (weapon.arc * Math.PI) / 360 - 0.12 ? weapon.damage / weapon.cooldown : 0), 0);
   const all = Array.from({ length: 63 }, (_, i) => i * 0.05);
@@ -66,13 +38,13 @@ function bestAngle(build: Build): number {
   return good[0] === 0 ? 0 : (good[0] + good[end]) / 2; // the middle, because a ship does not hold its nose quite still
 }
 
-function fight(build: Build, lineup: string, count: number, good: boolean) {
-  const zone = new HuntingZoneController(newProgress(build.classId), { classId: build.classId, build, lineup, count });
+function fight(classId: string, lineup: string, count: number, good: boolean) {
+  const zone = new HuntingZoneController(newProgress(classId), { classId, lineup, count });
   const engine = zone.createEngine();
   const { ship, setup } = zone.player;
   const finger = trigger(good ? 0.35 : 0.6);
-  const wisp = build.classId === 'vector_dragoon';
-  const offNose = wisp && !good ? 0 : bestAngle(build); // the plasma of the Wisp only flies ahead
+  const wisp = classId === 'vector_dragoon';
+  const offNose = wisp && !good ? 0 : bestAngle(classId); // the plasma of the Wisp only flies ahead
   const tubes = ship.weapons.filter((w) => w.disables);
   const deal = engine.applyDamage.bind(engine);
   engine.applyDamage = (...args: Parameters<typeof deal>) => {
@@ -152,18 +124,14 @@ const lineup = process.argv[3] ?? 'hauler';
 const count = Number(process.argv[4] ?? (lineup === 'pack' ? 3 : 1));
 const only = (process.argv[5] ?? 'all').toLowerCase();
 const mean = (list: number[]) => list.reduce((s, v) => s + v, 0) / Math.max(1, list.length);
-for (const hull of HULLS) {
-  const { title } = zoneShipFor(hull.classId);
+for (const { classId, title } of ZONE_SHIPS) {
   if (only !== 'all' && only !== title.toLowerCase()) continue;
-  for (const [name, weapons] of SETS[hull.classId]) {
-    const build: Build = { id: name, name, classId: hull.classId, mounts: Object.fromEntries(hull.mounts.map((m, i) => [m.id, weapons[i]])) };
-    const cells = [false, true].map((good) => {
-      Object.assign(knocks, { done: 0, taken: 0 });
-      Object.assign(torpedoes, { shield: 0, hull: 0, part: 0, kill: 0 });
-      const all = Array.from({ length: fights }, () => fight(build, lineup, count, good));
-      const won = all.filter((f) => f.won);
-      return `${good ? 'good' : 'careless'} ${String(won.length).padStart(2)}/${fights} ${mean(won.map((f) => f.time)).toFixed(0).padStart(3)} s, health ${String(Math.round(100 * mean(all.map((f) => f.left)))).padStart(3)}%, parts out ${(knocks.done / fights).toFixed(1)}` + (build.mounts && Object.values(torpedoes).some((n) => n) ? `, torpedoes ${Object.entries(torpedoes).map(([what, n]) => `${what} ${(n / fights).toFixed(1)}`).join(' ')}` : '');
-    });
-    console.log(`${title.padEnd(9)}${name.padEnd(16)}${cells.join('   ')}`);
-  }
+  const cells = [false, true].map((good) => {
+    Object.assign(knocks, { done: 0, taken: 0 });
+    Object.assign(torpedoes, { shield: 0, hull: 0, part: 0, kill: 0 });
+    const all = Array.from({ length: fights }, () => fight(classId, lineup, count, good));
+    const won = all.filter((f) => f.won);
+    return `${good ? 'good' : 'careless'} ${String(won.length).padStart(2)}/${fights} ${mean(won.map((f) => f.time)).toFixed(0).padStart(3)} s, health ${String(Math.round(100 * mean(all.map((f) => f.left)))).padStart(3)}%, parts out ${(knocks.done / fights).toFixed(1)}` + (Object.values(torpedoes).some((n) => n) ? `, torpedoes ${Object.entries(torpedoes).map(([what, n]) => `${what} ${(n / fights).toFixed(1)}`).join(' ')}` : '');
+  });
+  console.log(`${title.padEnd(9)}${cells.join('   ')}`);
 }

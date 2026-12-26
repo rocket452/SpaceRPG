@@ -52,7 +52,7 @@ export function nearestGap(ship: ShipEntity, from: number, open = isGap): Shield
 export const POINTS: Record<ShieldArcKey, number> = { front: 0, port: Math.PI / 2, back: Math.PI, starboard: -Math.PI / 2 };
 
 /** Knocks a part out. What that means for an enemy is up to its own rules, only the shields are the same for all. */
-export function knockOut(ship: ShipEntity, part: Part, seconds = PART_TUNING.down) {
+export function knockOut(ship: ShipEntity, part: Part) {
   const { parts } = ship.mob!;
   if (part === 'shields' && !isDown(ship, 'shields')) {
     SIDES.forEach((s) => {
@@ -60,7 +60,7 @@ export function knockOut(ship: ShipEntity, part: Part, seconds = PART_TUNING.dow
       ship.shields[s].current = 0;
     });
   }
-  parts.down[part] = Math.max(parts.down[part], seconds);
+  parts.down[part] = PART_TUNING.down;
 }
 
 /** Counts down. The shields come back as they were. */

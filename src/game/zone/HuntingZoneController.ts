@@ -22,19 +22,18 @@ import { burstBell } from './bells';
 import { unlink } from './menders';
 import { backfire, fight, graze, inside, type MobWorld, type Prey, steer } from './mobAi';
 import { contact, Pack } from './packs';
-import { outfit, rollWeapon, shipIn, SPARE, take } from './arsenal';
-import { type Make, makeOf, WHEN } from './makes';
 import { isDown, isGap, knockOut, nearestGap, Part, PARTS, PART_NAMES, PART_TUNING, POINTS, runParts, wholeParts } from './parts';
-import { AGAINST, DISABLES, shipOf, type YardWeapon } from './shipyard';
-import { offers, SHOP } from './shop';
+import { DISABLES, playerShip, THROUGH_SHIELD } from './hulls';
 import { Trial, TRIAL, trialCamp } from './trial';
 import { ModuleEffects } from './moduleEffects';
-import { fitFrom, fitOf, missing, type Module, MODULES, owns, rollModule, wanting } from './modules';
+import { fitFrom, fitOf, missing, type Module, MODULES, owns, rollModule, SPARE, wanting } from './modules';
 import { buildMob, classOf, buildPilotShip, damageAt, defenceAt, MobState, setMobLevel, strengthen } from './zoneShips';
 
 type Spot = { x: number; z: number };
 /** Of everything that has to do with the slots. */
 const PART_COLOR = '#8fe9ff';
+/** These kills always leave a part behind. */
+const EARLY = [2, 8];
 
 /** A ship flown by the player or by the computer on the same side. */
 export interface Pilot extends Prey {
@@ -68,7 +67,6 @@ export interface LootPod {
   material?: MobKind;
   /** Something for the slots of the ship. */
   part?: Module;
-  weapon?: YardWeapon;
   pulled: boolean;
 }
 
@@ -171,8 +169,7 @@ export class HuntingZoneController implements OpenMap, MobWorld {
 
   constructor(readonly progress: ZoneProgress, readonly trial: Trial | null = null) {
     this.camps = trial ? [trialCamp(trial)] : CAMPS;
-    outfit(progress);
-    const setup = trial?.build ? shipOf(trial.build) : shipIn(progress);
+    const setup = playerShip(progress.classId);
     this.me = this.addPilot(buildPilotShip('player_ship', 'You', setup, true), setup, progress.level);
     this.modules = new ModuleEffects(this, trial?.fit ? fitFrom(trial.fit) : fitOf(progress));
     this.equip(true);
@@ -233,30 +230,18 @@ export class HuntingZoneController implements OpenMap, MobWorld {
     return this.me.ship.weapons.filter((w) => w.disables);
   }
 
-  /** Weapons are changed between fights. */
+  /** Parts are changed between fights. */
   get canRefit() {
     return !this.trial && this.me.calm && !this.me.ship.isDestroyed;
   }
 
-  /** The shop is at the outpost. */
+  /** Parts are sold and built at the outpost. */
   get canBuy() {
     return !this.trial && this.me.safe && !this.me.ship.isDestroyed;
   }
 
-  /** Mounts what the inventory says now. */
+  /** Puts the parts into the ship that the pilot chose. */
   refit() {
-    const { me } = this;
-    const { ship } = me;
-    me.setup = shipIn(this.progress);
-    // What stays where it is does not cool down again
-    const waits = new Map(ship.weapons.map((w) => [w.id, w.currentCooldown]));
-    ship.weapons = [...ship.weapons.filter((w) => !isGun(w)), ...me.setup.fitted!.map((w) => ({ ...w, currentCooldown: waits.get(w.id) ?? 0 }))];
-    ship.refits = (ship.refits ?? 0) + 1;
-    this.revision++;
-  }
-
-  /** Puts the engine and the shield into the ship that the inventory says now. */
-  refitModules() {
     this.modules.fit = fitOf(this.progress);
     this.equip(false);
     this.revision++;
@@ -294,25 +279,13 @@ export class HuntingZoneController implements OpenMap, MobWorld {
     return ship.mob!.def.sides ? ship.shields[this.sideTo(ship)].current : this.shieldOf(ship);
   }
 
-  /** A hit from here does more than usual: it knocks out a part, finds burnt-out engines or the open back of a siege ship, or is what the weapon was made for. */
+  /** A hit from here does more than usual: it knocks out a part, finds burnt-out engines or the open back of a siege ship, or is what the coil was made for. */
   private isOpen(ship: ShipEntity, weapon: Weapon): boolean {
     const { def, vent } = ship.mob!;
-    if (this.pays(makeOf(weapon.make), this.me.ship, ship) || this.modules.ripe(weapon, ship)) return true;
+    if (this.modules.ripe(weapon, ship)) return true;
     if (weapon.disables) return !!def.parts && this.shieldAt(ship) <= 0;
     if (!def.weak) return false;
     return def.siege ? SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, this.me.ship.position) === 'back' : vent > 0;
-  }
-
-  /** Whether a weapon of this make gets its bonus for a hit now. */
-  private pays(make: Make | undefined, from: ShipEntity, mark: ShipEntity): boolean {
-    const speed = Math.abs(from.speed) / from.shipClass.maxSpeed;
-    switch (make?.bonus?.when) {
-      case 'near': return gap(from.position, mark.position) <= WHEN.near;
-      case 'behind': return SpaceCombatEngine.calculateShieldArcHit(mark.position, mark.rotation.y, from.position) === 'back';
-      case 'slow': return speed <= WHEN.slow;
-      case 'fast': return speed >= WHEN.fast;
-      default: return false;
-    }
   }
 
   /**
@@ -447,7 +420,7 @@ export class HuntingZoneController implements OpenMap, MobWorld {
   /** Every hit in the zone passes through here. Returns true when it is dealt with. */
   interceptDamage(
     engine: SpaceCombatEngine, shooter: ShipEntity, target: ShipEntity, raw: number, weapon: string,
-    at: { x: number; y: number; z: number } | undefined, duration: number, beamId?: string, make?: string
+    at: { x: number; y: number; z: number } | undefined, duration: number, beamId?: string
   ): boolean {
     const victim = this.byId.get(target.id);
     if (victim) {
@@ -456,13 +429,13 @@ export class HuntingZoneController implements OpenMap, MobWorld {
       if (victim === this.me) this.modules.struck(engine, shooter, raw);
       return false; // ships use the usual rules with four shields
     }
-    if (target.mob) this.hurtMob(engine, shooter, target, raw, weapon, at, duration, beamId, makeOf(make));
+    if (target.mob) this.hurtMob(engine, shooter, target, raw, weapon, at, duration, beamId);
     return true;
   }
 
   private hurtMob(
     engine: SpaceCombatEngine, shooter: ShipEntity, ship: ShipEntity, raw: number, weapon: string,
-    at: { x: number; y: number; z: number } | undefined, duration: number, beamId?: string, make?: Make
+    at: { x: number; y: number; z: number } | undefined, duration: number, beamId?: string
   ) {
     const mob = ship.mob!;
     const pilot = this.byId.get(shooter.id);
@@ -476,8 +449,8 @@ export class HuntingZoneController implements OpenMap, MobWorld {
     // A mine reports itself with its owner's id, but it has no hull of its own
     const torpedo = DISABLES[weapon];
     const coil = pilot === this.me && weapon !== 'part' ? this.modules : null;
-    const { shield: onShield = 1, hull: onHull = 1 } = make?.against ?? AGAINST[weapon] ?? {};
-    const against = { shield: onShield * (coil?.fit.coil.against?.shield ?? 1), hull: onHull * (coil?.fit.coil.against?.hull ?? 1) };
+    const { shield: onShield = 1, hull: onHull = 1 } = coil?.fit.coil.against ?? {};
+    const against = { shield: onShield * (torpedo ? THROUGH_SHIELD : 1), hull: onHull };
     const plasma = weapon.includes('torpedo') && !torpedo && !!shooter.shipClass;
     const { sides, siege } = mob.def;
     const arc = SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, impact);
@@ -486,7 +459,6 @@ export class HuntingZoneController implements OpenMap, MobWorld {
     const direct = weapon !== 'splash' && weapon !== 'part';
     const crit = !!weak || (!sides && direct && Math.random() < 0.08);
     let amount = raw * pilot.damage * roll(0.92, 1.08) * (weak ?? (crit ? 1.6 : 1)) * (plasma ? PLASMA : 1) * (isDown(ship, 'shields') ? PART_TUNING.bare : 1);
-    if (make?.bonus) amount *= this.pays(make, shooter, ship) ? make.bonus.more : make.bonus.less;
     if (coil) amount *= coil.power(ship, direct);
     if (plasma && sides) amount *= ship.shields[arc].current > 0 ? PLASMA_ON.shield : PLASMA_ON.hull;
     const shield = sides ? ship.shields[arc].current : this.shieldOf(ship);
@@ -518,7 +490,7 @@ export class HuntingZoneController implements OpenMap, MobWorld {
     }
 
     this.provoke(ship, pilot, dealt);
-    if (torpedo && amount > 0 && ship.hull > 0 && mob.def.parts) this.cripple(engine, ship, torpedo, pilot, make?.down);
+    if (torpedo && amount > 0 && ship.hull > 0 && mob.def.parts) this.cripple(engine, ship, torpedo, pilot);
     if (torpedo && !amount && pilot === this.me) this.say({ ...ship.position, y: 4 }, 'The shield stopped it', 'note');
     if (siege && mob.cast) {
       if (arc !== 'front') mob.cast.hurt += amount;
@@ -534,26 +506,9 @@ export class HuntingZoneController implements OpenMap, MobWorld {
         }
       });
     }
-    if (make?.siphon) this.siphon(pilot, dealt * make.siphon);
-    if (make?.burst) {
-      const { share, wide } = make.burst;
-      this.mobs.filter((other) => other !== ship && !other.isDestroyed && other.mob!.mode === 'fight' && gap(other.position, ship.position) < wide)
-        .forEach((other) => this.hurtMob(engine, shooter, other, raw * share, 'splash', undefined, 0.3));
-    }
     if (pilot.setup.classId === 'sanctuary_support' && weapon === 'phaser_beam') this.drain(engine, pilot, ship, raw, dealt);
     if (ship.hull <= 0 && !ship.isDestroyed) this.killMob(engine, ship);
   }
-
-  /** Shield for the side of a ship that has the least. A salvo comes in many small hits, so the number is shown once for all of them. */
-  private siphon({ ship }: Pilot, amount: number) {
-    const share = (side: ShieldArcKey) => ship.shields[side].current / (ship.shields[side].max || 1);
-    const weakest = ship.shields[SIDES.reduce((a, b) => (share(b) < share(a) ? b : a))];
-    const gain = Math.min(amount, weakest.max - weakest.current);
-    weakest.current += gain;
-    if (ship === this.me.ship) this.siphoned += gain;
-  }
-  private siphoned = 0;
-  private siphonShown = 0;
 
   /** Damage from the slots of the player's ship, not from its guns. It grows with the level of the ship, unless it is an `exact` amount. */
   hurt(engine: SpaceCombatEngine, mob: ShipEntity, damage: number, exact = false) {
@@ -575,9 +530,9 @@ export class HuntingZoneController implements OpenMap, MobWorld {
   }
 
   /** A torpedo hit the hull and knocks out what it is made for. */
-  private cripple(engine: SpaceCombatEngine, ship: ShipEntity, part: Part, pilot: Pilot, seconds?: number) {
+  private cripple(engine: SpaceCombatEngine, ship: ShipEntity, part: Part, pilot: Pilot) {
     const mob = ship.mob!;
-    knockOut(ship, part, seconds);
+    knockOut(ship, part);
     engine.emitEffect({ kind: 'bloom', position: { ...ship.position, y: 1.2 }, color: '#ffc861', size: 4 });
     engine.emitEffect({ kind: 'sparks', position: { ...ship.position }, color: '#ffc861', count: 26, surface: 'hull' });
     if (part === 'engines' && mob.run) this.packOf(mob.camp).stopRun(ship);
@@ -722,9 +677,6 @@ export class HuntingZoneController implements OpenMap, MobWorld {
     const mob = ship.mob!;
     const p = this.progress;
     p.kills++;
-    if (p.shop && p.kills >= p.shop.until) {
-      if (offers(p).length) this.tell('system', 'The shop at the outpost has new weapons.');
-    }
     this.chain.count = Math.min(this.chain.count + 1, 999);
     this.chain.left = this.chain.total = mob.def.chain ?? T.chainTime;
     const bonus = 1 + T.chainStep * Math.min(this.chain.count - 1, T.chainMax);
@@ -743,15 +695,9 @@ export class HuntingZoneController implements OpenMap, MobWorld {
     });
     const [pod] = pods;
     if (count > 1 || Math.random() < 0.65) pod.material = mob.kind;
-    // The first one comes early, so that the first minutes show what loot does
-    if (mob.loaded || Math.random() < T.partChance * count || p.kills === 5) pod.part = rollModule(p, mob.kind);
+    // The first two come early, so that the first minutes show what loot does
+    if (mob.loaded || Math.random() < T.partChance * count || EARLY.includes(p.kills)) pod.part = rollModule(p, mob.kind);
     if (pod.part) pod.color = PART_COLOR;
-    // The first two come early, for old players as well
-    if (Math.random() < T.weaponChance * count || mob.loaded || p.finds < (p.kills >= 8 ? 2 : p.kills >= 2 ? 1 : 0)) {
-      p.finds++;
-      const weapon = rollWeapon(p, mob.kind);
-      pods.push({ ...pod, id: `loot_${++this.serial}`, x: ship.position.x + 3, credits: 0, material: undefined, part: undefined, weapon, color: weapon.color, pulled: false });
-    }
     this.loot.push(...pods);
     this.revision++;
   }
@@ -775,7 +721,7 @@ export class HuntingZoneController implements OpenMap, MobWorld {
     this.me.level = level;
     this.equip(true);
     this.leveled = true;
-    this.show(`Level ${level}`, level >= T.maxLevel ? 'As strong as a ship gets out here' : 'Hull, shields and weapons improved, ship repaired', '#ffd76a', 4.5);
+    this.show(`Level ${level}`, level >= T.maxLevel ? 'As strong as a ship gets out here' : 'Hull, shields and guns improved, ship repaired', '#ffd76a', 4.5);
     this.tell('xp', `You reached level ${level}.`, '#ffd76a');
   }
   private leveled = false;
@@ -827,14 +773,10 @@ export class HuntingZoneController implements OpenMap, MobWorld {
     if (!this.arrived && !this.trial) {
       this.arrived = true;
       this.tell('system', 'Welcome to Haven Reach. Nothing attacks inside the ring of the outpost.');
-      if (this.progress.remade) {
-        delete this.progress.remade;
-        this.tell('system', 'Weapons have no quality or damage bonus any more. Yours became makes that are good at one thing each, see your inventory (I).', '#ffd76a');
-      }
       const { traded } = this.progress;
       if (traded) {
         delete this.progress.traded;
-        this.tell('system', `The outpost took your old gear for ${traded} credits. Coils and weaves are now a choice like engines and shields: each gives one thing and costs another.`, '#ffd76a');
+        this.tell('system', `Every ship has guns of its own now. The outpost took your old weapons and gear for ${traded} credits.`, '#ffd76a');
         this.teachSlots(`You have ${traded} more credits for it.`);
       }
     }
@@ -870,10 +812,6 @@ export class HuntingZoneController implements OpenMap, MobWorld {
       this.lookAround();
     }
     this.modules.update(dt, engine);
-    if ((this.siphonShown += dt) > 0.5 && this.siphoned >= 1) {
-      this.say(this.me.ship.position, `+${Math.round(this.siphoned)}`, 'heal');
-      this.siphoned = this.siphonShown = 0;
-    }
     this.pilots.forEach((pilot) => this.updatePilot(dt, engine, pilot));
     this.camps.forEach((camp) => {
       const members = this.mobs.filter((m) => m.mob!.camp === camp && m.mob!.def.pack && m.mob!.mode === 'fight');
@@ -899,12 +837,8 @@ export class HuntingZoneController implements OpenMap, MobWorld {
     if (this.trial) return this.judge();
     const { ship } = this.me;
     const p = this.progress;
-    if (!p.taughtShop && this.me.safe && p.credits >= SHOP.price) {
-      p.taughtShop = true;
-      this.tips.push({ title: `You have ${p.credits} credits`, text: 'Press B for the weapon shop here at the outpost.', time: 9 });
-    }
     // Once there is something that the pilot could have
-    if (!p.taughtSlots && p.taughtShop && this.me.safe && MODULES.some((m) => !owns(p, m) && !missing(p, m))) this.teachSlots();
+    if (!p.taughtSlots && this.me.safe && MODULES.some((m) => !owns(p, m) && !missing(p, m))) this.teachSlots();
     const area = AREAS.find((a) => gap(a, ship.position) < a.radius) ?? null;
     if (area && area !== this.area && !this.me.safe) {
       const first = !this.progress.visited.includes(area.id);
@@ -919,13 +853,13 @@ export class HuntingZoneController implements OpenMap, MobWorld {
     this.mobs.forEach(({ mob, name, isDestroyed, position }) => {
       if (!mob!.loaded || mob!.seen || isDestroyed || gap(position, ship.position) > 90) return;
       mob!.seen = true;
-      this.tell('system', `A ${name} is close by. It fires twice in a row, and it carries a weapon and a part for your ship.`, '#ffd76a');
+      this.tell('system', `A ${name} is close by. It fires twice in a row, and it carries a part for your ship.`, '#ffd76a');
     });
   }
 
   private teachSlots(more = '') {
     this.progress.taughtSlots = true;
-    this.tips.push({ title: 'Your ship has slots for an engine, a shield, a coil and a weave', text: `Press U to choose. ${more}`.trim(), time: 9 });
+    this.tips.push({ title: 'Your ship has four slots for parts', text: `Press B to choose. ${more}`.trim(), time: 9 });
     this.revision++;
   }
 
@@ -1168,7 +1102,6 @@ export class HuntingZoneController implements OpenMap, MobWorld {
     const parts = [`${pod.credits} credits`];
     soundManager.outOfEarshot = false;
     soundManager.playPickup();
-    if (pod.weapon) return this.stow(pod.weapon);
     p.credits += pod.credits;
     if (pod.material) {
       const have = (p.materials[pod.material] = (p.materials[pod.material] ?? 0) + 1);
@@ -1177,7 +1110,7 @@ export class HuntingZoneController implements OpenMap, MobWorld {
       if (have === next[0]?.built!.count) {
         const names = next.map((m) => m.name).join(' or ');
         this.tell('system', `You have enough ${MOBS[pod.material].drop} for a ${names}. The outpost can build it.`, PART_COLOR);
-        this.show(names, 'The outpost can build it for you now (U)', PART_COLOR, 4);
+        this.show(names, 'The outpost can build it for you now (B)', PART_COLOR, 4);
       }
       this.count('collect', { kind: pod.material });
     }
@@ -1185,22 +1118,6 @@ export class HuntingZoneController implements OpenMap, MobWorld {
     this.say({ ...this.me.ship.position, y: 4 }, pod.material ? MOBS[pod.material].drop : `+${pod.credits} credits`, 'loot');
     if (pod.part) this.unpack(pod.part);
     this.revision++;
-  }
-
-  /** The player has a new weapon. Where it belongs is up to the player. */
-  private stow(weapon: YardWeapon) {
-    const p = this.progress;
-    const { name, color, make } = weapon;
-    this.revision++;
-    if (!take(p, weapon)) {
-      p.credits += SPARE;
-      return this.tell('loot', `You have a ${name.toLowerCase()} already. Sold for ${SPARE} credits.`, color);
-    }
-    this.say({ ...this.me.ship.position, y: 4 }, name, 'loot', color);
-    this.tell('loot', `${name} found.`, color);
-    this.show(name, `${make.gives}. In your inventory (I)`, color, 4);
-    if (!p.taughtHold) this.tips.push({ title: 'You found a new weapon', text: 'Press I and drag it onto as many hardpoints as you like.', time: 9 });
-    p.taughtHold = true;
   }
 
   /** The player found something for a slot. Whether it goes in there is up to the player. */
@@ -1213,7 +1130,7 @@ export class HuntingZoneController implements OpenMap, MobWorld {
     }
     p.modules.push(part.id);
     this.tell('loot', `${name} found.`, PART_COLOR);
-    this.show(name, `${part.gives}. Put it in with U`, PART_COLOR, 4);
+    this.show(name, `${part.gives}. Put it in with B`, PART_COLOR, 4);
     if (!p.taughtSlots) this.teachSlots();
   }
 

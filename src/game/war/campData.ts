@@ -51,7 +51,7 @@ export const COLOSSUS_DEF: MobDef = {
   sides: { front: 620, port: 620, starboard: 620, back: 620 },
   attack: { damage: 26, cooldown: 2.7, range: 62, color: '#e6d2ff' },
   cast: { name: 'Glare', shape: 'lane', damage: 165, time: 4.4, cooldown: 4.5, length: 84, width: 15, within: 72, color: '#d9b3ff' },
-  drop: '', carries: [], makes: [],
+  drop: '',
   tip: 'Each of its four plates is a shield side. Whoever destroys it strengthens their whole fleet.',
 };
 

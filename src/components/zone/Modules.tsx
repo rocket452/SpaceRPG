@@ -1,4 +1,4 @@
-/** The slots for parts in the inventory: the slots, the cards and what a change would do to the ship. */
+/** The slots for parts: the slots, the cards and what a change would do to the ship. */
 import React from 'react';
 import {
   Angry, ArrowDown, Bird, Bomb, BrickWall, Crosshair, EyeOff, FastForward, Feather, FlipHorizontal2, Flame, Gauge, Hammer, HeartPulse, Hourglass, Layers, type LucideIcon, MoveHorizontal,
@@ -7,11 +7,10 @@ import {
 import type { ShieldArcKey } from '../../types';
 import { BACK, BOOST, flightOf, spoolUp } from '../../game/flight';
 import { RECHARGE } from '../../game/shieldRecharge';
-import type { HuntingZoneController } from '../../game/zone/HuntingZoneController';
-import { type Fit, fitOf, type Module, MODULES, type ModuleSlot, owns, SLOTS, STANDARD } from '../../game/zone/modules';
-import { MOBS } from '../../game/zone/zoneData';
+import { type Fit, type Module, MODULES, type ModuleSlot, SLOTS, STANDARD } from '../../game/zone/modules';
+import { zoneShipFor } from '../../game/zone/zoneData';
 import { classOf, defenceAt, shieldAt } from '../../game/zone/zoneShips';
-import { Bars, type Carry, GiveTake } from '../yard/WeaponDock';
+import { Bars, type Carry, GiveTake } from '../yard/Berth';
 
 export const SLOT_NAMES: Record<ModuleSlot, string> = { engine: 'Engine', shield: 'Shield', coil: 'Coil', weave: 'Weave' };
 /** What each slot is about, for the page that is open. */
@@ -65,7 +64,7 @@ export const Slots: React.FC<SlotsProps> = ({ fit, open, carry, can, onOpen, onG
       const look = takes ? (carry.over === slot ? 'border-emerald-200 bg-emerald-300/30' : 'border-emerald-300 bg-emerald-300/10')
         : open === slot ? 'border-cyan-300 bg-[#0e2836]' : 'border-slate-600 bg-[#0a1b27] hover:border-slate-400';
       return (
-        <button key={slot} data-mount={slot} onClick={() => onOpen(slot)} aria-label={`${SLOT_NAMES[slot]} slot: ${fit[slot].name}`} style={{ touchAction: 'none' }}
+        <button key={slot} data-slot={slot} onClick={() => onOpen(slot)} aria-label={`${SLOT_NAMES[slot]} slot: ${fit[slot].name}`} style={{ touchAction: 'none' }}
           onPointerDown={(e) => fit[slot] !== STANDARD[slot] && onGrab?.(e, slot)}
           className={`flex w-full items-center gap-2 rounded-lg border px-2 py-1 text-left ${look} ${carry && !takes ? 'opacity-40' : ''}`}>
           <ModuleIcon module={fit[slot]} size={28} />
@@ -77,53 +76,46 @@ export const Slots: React.FC<SlotsProps> = ({ fit, open, carry, can, onOpen, onG
 );
 
 interface ListProps {
-  zone: HuntingZoneController;
   slot: ModuleSlot;
-  /** The one that the player looks at. */
-  chosen: string | null;
+  /** What is in the slot, and what the player looks at. */
+  here: Module;
+  chosen: Module | null;
+  /** Whether it can go into the slot now. */
+  ready: (module: Module) => boolean;
+  /** What stands to the right of one that is not on board, such as its price. */
+  tag?: (module: Module) => React.ReactNode;
   onPick: (module: Module) => void;
   onGrab: (e: React.PointerEvent, module: Module) => void;
   onHover: (module: Module | null) => void;
 }
 
 /** Everything that fits into a slot, with what it gives and what it costs. */
-export const ModuleList: React.FC<ListProps> = ({ zone, slot, chosen, onPick, onGrab, onHover }) => {
-  const { progress } = zone;
-  const here = fitOf(progress)[slot];
-  return (
-    <>
-      {MODULES.filter((m) => m.slot === slot).map((module) => {
-        const { id, name, gives, costs, price, built } = module;
-        const on = module === here;
-        const mine = owns(progress, module);
-        const have = built ? Math.min(built.count, progress.materials[built.from] ?? 0) : 0;
-        const enough = built ? have >= built.count : progress.credits >= (price ?? 0);
-        return (
-          <button key={id} onClick={() => onPick(module)} onPointerDown={on ? undefined : (e) => onGrab(e, module)} aria-pressed={on || chosen === id} style={{ touchAction: 'pan-y' }}
-            onPointerEnter={(e) => e.pointerType === 'mouse' && onHover(module)} onPointerLeave={() => onHover(null)}
-            className={`flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left ${on ? 'border-cyan-300 bg-[#0e2836]' : chosen === id ? 'border-amber-200 bg-[#0e2836]' : 'border-slate-700 bg-[#0a1b27] hover:border-slate-500'} ${mine && !on && !zone.canRefit ? 'opacity-50' : ''}`}>
-            <ModuleIcon module={module} />
-            <span className="min-w-0 flex-1 text-xs leading-snug">
-              <span className="block text-sm font-semibold text-white">{name}</span>
-              <GiveTake gives={gives} costs={costs} />
-            </span>
-            <span className="w-[3.6rem] shrink-0 text-right text-xs leading-tight text-slate-300">
-              {on ? <b className="text-cyan-200">On board</b> : mine ? 'Yours'
-                : <><b className={`text-sm tabular-nums ${enough ? 'text-amber-200' : 'text-slate-300'}`}>{built ? `${have} of ${built.count}` : price}</b><br />{built ? MOBS[built.from].drop : 'credits'}</>}
-            </span>
-          </button>
-        );
-      })}
-    </>
-  );
-};
+export const ModuleList: React.FC<ListProps> = ({ slot, here, chosen, ready, tag, onPick, onGrab, onHover }) => (
+  <>
+    {MODULES.filter((m) => m.slot === slot).map((module) => {
+      const { id, name, gives, costs } = module;
+      const on = module === here;
+      return (
+        <button key={id} onClick={() => onPick(module)} onPointerDown={on ? undefined : (e) => onGrab(e, module)} aria-pressed={on || chosen === module} style={{ touchAction: 'pan-y' }}
+          onPointerEnter={(e) => e.pointerType === 'mouse' && onHover(module)} onPointerLeave={() => onHover(null)}
+          className={`flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left ${on ? 'border-cyan-300 bg-[#0e2836]' : chosen === module ? 'border-amber-200 bg-[#0e2836]' : 'border-slate-700 bg-[#0a1b27] hover:border-slate-500'} ${on || ready(module) ? '' : 'opacity-50'}`}>
+          <ModuleIcon module={module} />
+          <span className="min-w-0 flex-1 text-xs leading-snug">
+            <span className="block text-sm font-semibold text-white">{name}</span>
+            <GiveTake gives={gives} costs={costs} />
+          </span>
+          {(on || tag) && <span className="w-[3.6rem] shrink-0 text-right text-xs leading-tight text-slate-300">{on ? <b className="text-cyan-200">On board</b> : tag!(module)}</span>}
+        </button>
+      );
+    })}
+  </>
+);
 
 const round = (value: number) => (value < 10 ? Math.round(value * 10) / 10 : Math.round(value));
 
 /** How the ship flies and how strong its sides are: now, and with what is only tried out. */
-export const Effects: React.FC<{ zone: HuntingZoneController; then: Fit }> = ({ zone, then }) => {
-  const { setup } = zone.player;
-  const now = fitOf(zone.progress);
+export const Effects: React.FC<{ classId: string; level: number; now: Fit; then: Fit }> = ({ classId, level, now, then }) => {
+  const setup = zoneShipFor(classId);
   const hullClass = classOf(setup);
   const { maxSpeed, turnRate, mass = 1500 } = hullClass;
   const spool = (top: number, weight = 1) => spoolUp(flightOf({ ...hullClass, maxSpeed: top, mass: mass * weight }));
@@ -131,7 +123,6 @@ export const Effects: React.FC<{ zone: HuntingZoneController; then: Fit }> = ({ 
     const top = maxSpeed * (engine.top ?? 1);
     return [top, spool(top, weave.weight), turnRate * (engine.turn ?? 1), top * -(engine.drive?.back ?? BACK), engine.drive?.boost?.cooldown ?? BOOST.cooldown].map(round);
   };
-  const { level } = zone.progress;
   const side = setup.shield * shieldAt(level);
   const hull = ({ weave }: Fit) => Math.round(setup.hull * defenceAt(level) * (weave.hull ?? 1));
   const shield = ({ shield: { sides = EQUAL } }: Fit) => (['front', 'port', 'starboard', 'back'] as const).map((key) => Math.round(side * sides[key]));

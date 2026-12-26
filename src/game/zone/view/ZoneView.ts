@@ -149,10 +149,10 @@ export class ZoneView implements MapView {
     const count = Math.min(PODS, loot.length);
     for (let i = 0; i < count; i++) {
       const pod = loot[i];
-      const size = (pod.weapon ? 1.7 : pod.part ? 1.4 : 0.8) * Math.min(1, pod.age * 3);
+      const size = (pod.part ? 1.5 : 0.8) * Math.min(1, pod.age * 3);
       this.matrix.makeRotationY(time * 2 + i).scale(new THREE.Vector3(size, size * 1.4, size)).setPosition(pod.x, 0.4 + Math.sin(time * 3 + i) * 0.35, pod.z);
       this.pods.setMatrixAt(i, this.matrix);
-      this.pods.setColorAt(i, this.tint.set(pod.part || pod.weapon ? pod.color : '#ffd98a').multiplyScalar(1.5));
+      this.pods.setColorAt(i, this.tint.set(pod.part ? pod.color : '#ffd98a').multiplyScalar(1.5));
     }
     this.pods.count = count;
     this.pods.instanceMatrix.needsUpdate = true;

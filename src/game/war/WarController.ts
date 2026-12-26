@@ -18,7 +18,6 @@ import { isGun, isHeal, whyNoGun } from '../shipGuns';
 import { SpaceCombatEngine } from '../spaceCombatEngine';
 import type { FloatKind, FloatText } from '../zone/HuntingZoneController';
 import { type Part, PART_NAMES, PART_TUNING, PARTS } from '../zone/parts';
-import { AGAINST } from '../zone/shipyard';
 import { Kestrel } from './kestrel';
 import { Hangar } from './osprey';
 import { COLOSSUS } from './campData';
@@ -824,7 +823,7 @@ export class WarController implements OpenMap {
     const mine = weapon === 'torpedo_photon';
     const plasma = weapon.includes('torpedo') && !mine;
     const big = craft?.def.size === 'large' || craft?.station;
-    let { shield = 1, hull = 1 } = AGAINST[weapon] ?? {};
+    let [shield, hull] = [1, 1];
     if (plasma) ({ shield, hull } = PLASMA_ON);
     const battery = hero.tricks instanceof Kestrel && (weapon === 'heavy_cannon' || weapon === 'phaser_beam') ? hero.tricks : null;
     if (battery) [shield, hull] = weapon === 'heavy_cannon' ? [0.65, 1.4] : [1.15, 0.9];

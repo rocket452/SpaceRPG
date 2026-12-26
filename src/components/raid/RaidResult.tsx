@@ -2,12 +2,12 @@ import React, { useState } from 'react';
 import { LEVELS } from '../../game/raid/crewData';
 import type { Crew, RaidBattle } from '../../game/raid/RaidBattle';
 import { type Reward, rollRewards, takeReward } from '../../game/raid/raidRewards';
-import { GiveTake } from '../yard/WeaponDock';
+import { GiveTake } from '../yard/Berth';
 import { SLOT_NAMES } from '../zone/Modules';
 import { clock, ROLE_ICONS } from './RaidHud';
 import type { RaidKit } from './raidKit';
 
-const title = ({ module, weapon, credits }: Reward) => module?.name ?? weapon?.name ?? `${credits} credits`;
+const title = ({ module, credits }: Reward) => module?.name ?? `${credits} credits`;
 
 interface RaidResultProps {
   raid: RaidBattle<any, any>;
@@ -72,11 +72,10 @@ export const RaidResult: React.FC<RaidResultProps> = ({ raid, kit, fastest, onAg
               {rewards.map((reward, i) => (
                 <button key={i} disabled={taken !== null} onClick={() => { takeReward(reward); setTaken(i); }}
                   className={`flex flex-col rounded-xl border p-3 text-left ${taken === i ? 'border-amber-300 bg-[#3a2a12]' : taken !== null ? 'border-slate-800 opacity-40' : 'border-slate-600 bg-white/5 hover:border-amber-200'}`}>
-                  <span className="block text-sm font-semibold" style={{ color: reward.weapon?.color ?? (reward.module ? '#8fe9ff' : '#fde68a') }}>{title(reward)}</span>
-                  <span className="block text-xs text-slate-300">{reward.module ? `${SLOT_NAMES[reward.module.slot]} for your ships in Haven Reach` : reward.weapon ? 'Weapon for your ships in Haven Reach' : 'To spend in Haven Reach'}</span>
+                  <span className="block text-sm font-semibold" style={{ color: reward.module ? '#8fe9ff' : '#fde68a' }}>{title(reward)}</span>
+                  <span className="block text-xs text-slate-300">{reward.module ? `${SLOT_NAMES[reward.module.slot]} for your ships in Haven Reach` : 'To spend in Haven Reach'}</span>
                   <span className="mt-1 block text-xs leading-snug">
                     {reward.module && <GiveTake gives={reward.module.gives} costs={reward.module.costs} />}
-                    {reward.weapon && (reward.weapon.make.gives ? <GiveTake gives={reward.weapon.make.gives} costs={reward.weapon.make.costs} /> : <span className="text-slate-300">{reward.weapon.about}</span>)}
                   </span>
                 </button>
               ))}

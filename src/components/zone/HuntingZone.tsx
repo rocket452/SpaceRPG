@@ -9,7 +9,7 @@ import { MissionSelectModal } from '../MissionSelectModal';
 import { ThreeCanvas } from '../ThreeCanvas';
 import type { Mission } from '../../types';
 import { PAD } from '../useGamepad';
-import { Inventory, type Page } from './Inventory';
+import { SHIP_KEYS, ShipPage } from './ShipPage';
 import { ShipSelect } from './ShipSelect';
 import { Hunt, useZoneControls } from './useZoneControls';
 import { ZoneHud } from './ZoneHud';
@@ -26,11 +26,12 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
   const [choosing, setChoosing] = useState(true);
   const [showMissions, setShowMissions] = useState(false);
   const [showMap, setShowMap] = useState(false);
-  const [hold, setHold] = useState<Page | null>(null);
+  /** The page for the parts of the ship is open. */
+  const [fitting, setFitting] = useState(false);
   const [isMuted, setIsMuted] = useState(soundManager.getMuted());
   const [, redraw] = useState(0);
 
-  const busy = choosing || showMissions || !!hold;
+  const busy = choosing || showMissions || fitting;
   if (hunt) hunt.zone.paused = busy;
 
   const launch = (classId: string) => {
@@ -81,8 +82,8 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
     if (out > 40) setCourse(ship, (ship.position.x / out) * 32, (ship.position.z / out) * 32);
   };
   const { fire, skillDown, skillUp, special } = useZoneControls(hunt, busy, {
-    keys: { KeyK: home, KeyM: () => setShowMap((on) => !on), KeyI: () => setHold('hold'), KeyB: () => setHold('shop'), KeyU: () => setHold('parts'), Escape: () => setShowMap(false) },
-    buttons: { [PAD.up]: () => setShowMap((on) => !on), [PAD.down]: () => setHold('hold'), [PAD.start]: () => setChoosing(true) },
+    keys: { KeyK: home, KeyM: () => setShowMap((on) => !on), ...Object.fromEntries(SHIP_KEYS.map((key) => [key, () => setFitting(true)])), Escape: () => setShowMap(false) },
+    buttons: { [PAD.up]: () => setShowMap((on) => !on), [PAD.down]: () => setFitting(true), [PAD.start]: () => setChoosing(true) },
   });
 
   return (
@@ -105,7 +106,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
               onToggleMap={() => setShowMap(!showMap)}
               onToggleMute={() => setIsMuted(soundManager.toggleMute())}
               onShips={() => setChoosing(true)}
-              onHold={setHold}
+              onParts={() => setFitting(true)}
               onFire={fire}
               onSkillDown={skillDown}
               onSkillUp={skillUp}
@@ -114,7 +115,7 @@ export const HuntingZone: React.FC<HuntingZoneProps> = ({ mission, onSelectMissi
           )}
         </>
       )}
-      {hunt && hold && <Inventory zone={hunt.zone} page={hold} onClose={() => { saveProgress(hunt.zone.progress); setHold(null); }} />}
+      {hunt && fitting && <ShipPage zone={hunt.zone} onClose={() => { saveProgress(hunt.zone.progress); setFitting(false); }} />}
       {choosing && (
         <ShipSelect
           progress={hunt?.zone.progress ?? saved}
