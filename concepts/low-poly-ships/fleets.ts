@@ -1,5 +1,6 @@
-/** Third set: six fleets. Each is a matching strike, heavy and support trio with its own shapes and colours. Aurora is in the game. */
+/** Third set: six fleets. Each is a matching strike, heavy and support trio with its own shapes and colours. Aurora and the Corona are in the game. */
 import { A, buildMeridian, buildSolace, buildWisp } from '../../src/game/auroraFleet.ts';
+import { S, buildCorona } from '../../src/game/sunringFleet.ts';
 import { Kit, ngon, oval, slice, type Role, type ShipConcept, type V } from './kit.ts';
 
 const TAU = Math.PI * 2;
@@ -231,29 +232,6 @@ function candela() {
 
 // ================================================================ Sunring: ring ships and golden sails
 
-const S = { ivory: 0xfff3dc, sand: 0xf2cf9d, copper: 0xf0803f, terra: 0xbf5327, umber: 0x6e3420, gold: 0xffcf4d, honey: 0xd2932a, glow: 0x55f5e2, sun: 0xfff2a0 };
-
-function corona() {
-  const k = new Kit();
-  k.body([slice(4.4, 0.04, 0.02, -0.06), slice(2.5, 0.42, 0.32, -0.26), slice(0.4, 0.62, 0.46, -0.36), slice(-1.8, 0.5, 0.36, -0.3), slice(-2.8, 0.26, 0.2, -0.16)], [S.ivory, S.sand, S.copper, S.umber], { '0:0': S.copper, '0:1': S.terra, '0:5': S.terra, '2:0': S.copper });
-  // two upright engine arcs, open at top and bottom, with sun rays
-  const n = 16, z = -1.3, ring = (i: number, r: number, zz: number): V => { const a = ((i + 0.5) / n) * TAU; return [Math.cos(a) * r, Math.sin(a) * r + 0.05, zz]; };
-  const arc = (i: number): V[] => { const w = Math.abs(Math.cos(((i + 0.5) / n) * TAU)); return [ring(i, 2.0, z + 0.1 + w * 0.5), ring(i, 2.0 + w * 0.22, z), ring(i, 2.0, z - 0.25 - w * 0.4), ring(i, 1.68, z - 0.2 - w * 0.3), ring(i, 1.68, z + 0.05 + w * 0.4)]; };
-  const lit = (i: number): V[] => { const w = Math.abs(Math.cos(((i + 0.5) / n) * TAU)), q = z - 0.24 - w * 0.36; return [ring(i, 1.94, q), ring(i, 1.94, q - 0.1), ring(i, 1.78, q - 0.1), ring(i, 1.78, q)]; };
-  for (const i of [-3, -2, -1, 0, 1, 5, 6, 7, 8, 9]) {
-    k.loft([arc(i), arc(i + 1)], (_, s) => (s < 2 ? (i % 2 ? S.gold : S.copper) : s === 2 ? (i % 2 ? S.honey : S.terra) : S.terra));
-    k.loft([lit(i), lit(i + 1)], () => S.glow, k.glow);
-  }
-  for (const i of [-1, 0, 1, 7, 8, 9]) { const a = (i / 16) * TAU, d = (r: number, zz: number): V => [Math.cos(a) * r, Math.sin(a) * r + 0.05, zz]; k.bar(d(2.1, z - 0.05), d(2.85, z - 0.6), 0.19, 0.01, S.gold); }
-  k.both(() => {
-    k.wing([[[0.5, 0.05, 0.4], [0.45, 0.05, -1.8], 0.13], [[1.75, 0.05, -1.0], [1.75, 0.05, -1.7], 0.08]], (_, i) => (i % 3 ? S.sand : S.ivory));
-    k.plate([[0.7, 0.02, 1.3], [1.5, -0.02, 0.4], [1.5, -0.02, 0.0], [0.55, 0.02, 0.3]], 0.06, S.copper, S.terra);
-  });
-  k.plate([[0, 0.35, -0.8], [0, 1.1, -2.0], [0, 1.1, -2.5], [0, 0.25, -2.2]], 0.08, S.ivory, S.sand);
-  k.engine(0, 0.02, -2.9, 0.26, S.umber, S.glow);
-  return k.finish('corona', 0.95);
-}
-
 function penumbra() {
   const k = new Kit();
   // the moon: a domed hull
@@ -389,7 +367,7 @@ export const FLEETS: ShipConcept[] = [
   ship('Longblade', 'dps', 'Estoc', estoc, [L.white, L.sea, L.lime], 'Two blades of different length joined side by side, with one long wing.'),
   ship('Longblade', 'tank', 'Partisan', partisan, [L.white, L.sea, L.lime], 'Tall keel flanked by staggered armour slabs, three on one side and two on the other, with light between them.'),
   ship('Longblade', 'support', 'Candela', candela, [L.white, L.sea, L.lime], 'Two unequal blades around a line of glowing repair lamps.'),
-  ship('Sunring', 'dps', 'Corona', corona, [S.ivory, S.copper, S.gold], 'A slim dart between two upright engine arcs that burst with sun rays.'),
+  ship('Sunring', 'dps', 'Corona', buildCorona, [S.ivory, S.copper, S.gold], 'A slim dart between two upright engine arcs that burst with sun rays.'),
   ship('Sunring', 'tank', 'Penumbra', penumbra, [S.ivory, S.copper, S.gold], 'A domed moon held inside a golden crescent whose horns frame the main cannon.'),
   ship('Sunring', 'support', 'Solstice', solstice, [S.ivory, S.copper, S.gold], 'A sailing ship for space, with folding golden sails and a sun lamp amidships.'),
   ship('Prism', 'dps', 'Shard', shardShip, [P.frost, P.sky, P.core], 'Five ice-blue crystals flying in formation, held together by bolts of pink light.'),

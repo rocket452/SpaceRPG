@@ -250,7 +250,7 @@ export function buildKestrel() {
   return body;
 }
 
-/** Halberd: a plain hull with a torpedo tube in the bow, and one cannon on its back that points to both sides. */
+/** Halberd: a plain hull with a torpedo tube in the bow, and one beam weapon on its back that points to both sides. */
 export function buildHalberd() {
   const k = new Kit();
   k.disc([0, 0, 0], halves([[0, 4.4], [0.75, 3.7], [1.25, 1.6], [1.35, -1.2], [0.9, -3.4], [0, -3.9]]),
@@ -260,7 +260,7 @@ export function buildHalberd() {
   k.bar([0, -0.1, 2.4], [0, -0.1, 4.9], 0.62, 0.5, A.deep, 8);
   k.bar([0, -0.1, 4.3], [0, -0.1, 4.6], 0.62, 0.62, A.gold, 8);
   k.ball([0, -0.1, 4.9], 0.34, (r, i) => ((r + i) % 2 ? 0xe6ffee : 0x5be58c), k.glow);
-  // The cannon
+  // The beam weapon
   k.bar([0, 0.5, -0.5], [0, 1.0, -0.5], 0.85, 0.72, A.deep, 8);
   k.disc([0, 1.25, -0.5], oval(0.78, 0.6, 8), [[0.34, 0.6], [0.1, 1], [-0.28, 0.95]], (l, i) => (l < 0 ? A.pearl : i % 2 ? A.shell : A.pearl));
   k.both(() => {

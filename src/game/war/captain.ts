@@ -27,6 +27,7 @@ const LISTS: Record<string, string[]> = {
   raider_magpie: ['optics', 'loot', 'dig', 'plating'],
   siege_harrow: ['siege', 'optics', 'phase', 'bank'],
   guard_rampart: ['bank', 'banner', 'mirror', 'plating'],
+  sunring_corona: ['optics', 'loader', 'phase', 'plating'],
   trial_halberd: ['optics', 'loader', 'bank', 'plating'],
 };
 /** Where its points go. An ultimate always comes first. */
@@ -55,6 +56,8 @@ export class Captain {
   private fleeing = false;
   private turn: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
   private turnIn = 6;
+  /** On its way out again after a pass, for ships that also shoot behind them. */
+  private past = false;
   private readonly shares: number[] = [];
   /** Seconds of a duel with the other hero, and how long it has had enough of that. */
   private duel = 0;
@@ -354,13 +357,22 @@ export class Captain {
       ship.targetSpeed = top * course.pace;
       return;
     }
+    const torpedo = ship.weapons.find(forHulls);
+    if (torpedo && Math.abs(torpedo.localFacingAngle ?? 0) > 2) {
+      // Weapons ahead and behind: it flies at its target, past it, and turns round again
+      if (far < 16) this.past = true;
+      else if (far > (torpedo.currentCooldown > 1.5 ? 34 : 50)) this.past = false;
+      const heading = way + (this.past ? Math.PI : 0);
+      pointNose(ship, heading + this.bend(heading, 30));
+      ship.targetSpeed = top * (this.past ? 0.85 : far > 50 ? 1 : 0.6);
+      return;
+    }
     const reach = hero.air ? 72 : setup.ranges * 0.72;
     if (far > reach) {
       steerTo(ship, foe.position, { stop: false, bend: this.bend });
       return;
     }
     // A Wisp needs its nose on the target while it charges, and a torpedo for an open side as well, the others show a broadside
-    const torpedo = ship.weapons.find(forHulls);
     const nose = torpedo ? torpedo.currentCooldown < 1 && !war.barred(foe, ship, torpedo) : setup.classId === 'vector_dragoon' && (ship.plasmaCharge?.isCharging || war.skillWait(hero) < 1.5);
     const side = setup.classId === 'sanctuary_support' ? 0.6 : 1.35;
     const heading = way - this.turn * (nose ? 0.15 : far < reach * 0.4 ? 2.1 : side);

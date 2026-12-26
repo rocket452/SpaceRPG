@@ -28,13 +28,14 @@ const ABILITIES: Record<string, [string, string]> = {
   tactical_kestrel: ['Cycle weapons, shields and engines', 'Hold to aim with the bow, release to slow a group'],
   carrier_osprey: ['Interceptors orbit and attack', 'Hold to rotate the bombing run, release to attack'],
   trial_halberd: ['Covers both sides of the ship. Breaks shields, does little to a hull', 'Covers 45° ahead. Breaks hulls, a shield stops nearly all of it'],
+  sunring_corona: ['Covers 45° ahead. Three rounds in a row, good against shields and hulls', 'Covers 45° behind you. Breaks hulls, a shield stops nearly all of it'],
   works_mason: ['Digs crystal. Bring it to a refinery or a busy shipyard', 'Builds a turret in front of you'],
 };
 /** What each ship is good at, from 1 to 5. */
 const TRAITS = ['Mobility', 'Damage', 'Durability', 'Help for the fleet'];
 const GOOD_AT: Record<string, number[]> = {
   vanguard_brawler: [2, 4, 4, 2], vector_dragoon: [4, 4, 2, 1], sanctuary_support: [3, 2, 3, 5], raider_magpie: [5, 3, 1, 2], siege_harrow: [1, 5, 2, 2], guard_rampart: [2, 2, 5, 4], works_mason: [3, 1, 2, 5],
-  tactical_kestrel: [3, 4, 3, 3], trial_halberd: [3, 4, 3, 1],
+  tactical_kestrel: [3, 4, 3, 3], trial_halberd: [3, 4, 3, 1], sunring_corona: [5, 4, 2, 1],
   carrier_osprey: [3, 4, 2, 4],
 };
 const RULES: [string, string][] = [
@@ -95,15 +96,15 @@ export const WarStart: React.FC<{ twinFangs: boolean; onStart: (choice: WarChoic
           </div>
         </div>
 
-        <div className="grid auto-cols-fr grid-flow-col gap-2.5" role="radiogroup" aria-label="Ship">
+        <div className="grid auto-cols-fr grid-flow-col gap-2" role="radiogroup" aria-label="Ship">
           {ships.map((ship, i) => {
             const on = ship.classId === choice.classId;
             return (
               <button key={ship.classId} role="radio" aria-checked={on} onClick={() => pick({ classId: ship.classId })} onDoubleClick={() => start(ship.classId)}
                 className={`rounded-2xl border text-left transition-colors ${on ? 'border-cyan-300 bg-[#0e2836]' : 'border-slate-700 bg-[#0a1b27] hover:border-slate-500'}`}>
                 <div ref={(el) => { stages.current[i] = el; }} className="h-40 w-full overflow-hidden rounded-t-2xl bg-[radial-gradient(ellipse_at_center,#15394a_0%,transparent_70%)] [@media(max-height:700px)]:h-24 [@media(max-height:630px)]:!h-16" />
-                <div className="px-3 pb-2 pt-0.5">
-                  <div className="text-base font-bold leading-tight text-white">{ship.title}</div>
+                <div className="px-2 pb-2 pt-0.5">
+                  <div className="text-[15px] font-bold leading-tight text-white">{ship.title}</div>
                   <div className="text-sm leading-tight text-cyan-200">{ship.role}</div>
                 </div>
               </button>

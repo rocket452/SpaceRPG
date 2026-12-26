@@ -86,6 +86,8 @@ export interface Weapon {
   isTorpedo: boolean;
   isPulse?: boolean;
   pulseCount?: number;
+  /** Seconds between the rounds of a burst, 0.08 if left out. */
+  pulseGap?: number;
   thickness?: number;
   soundName: string;
   localFacingAngle?: number;
@@ -99,7 +101,7 @@ export interface Weapon {
   /** What it does to a shield and to a bare hull, as shares of `baseDamage`. Everything in full if left out. */
   against?: { shield: number; hull: number };
   /** Where a gun sits on the hull, and what is drawn there (weaponModels.ts). Other ships have theirs in the model already. */
-  mountAt?: [number, number, number];
+  mountAt?: [number, number, number]; // a broadside has its partner on the right
   model?: string;
 }
 
@@ -113,6 +115,7 @@ export type ModelType =
   | 'interceptor'
   | 'kestrel'
   | 'halberd'
+  | 'corona'
   | 'osprey'
   | 'mason'
   | 'magpie'

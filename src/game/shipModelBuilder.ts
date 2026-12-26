@@ -4,6 +4,7 @@ import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { Faction, ModelType } from '../types';
 import { buildLeviathan, buildGenerator } from './leviathanModel';
 import { buildHalberd, buildHarrow, buildMagpie, buildMason, buildKestrel, buildOsprey, buildMeridian, buildRampart, buildSolace, buildWisp } from './auroraFleet';
+import { buildCorona } from './sunringFleet';
 import { SUN_MODELS } from './hollowSun/view/sunModels';
 import { CREW_MODELS } from './raid/view/crewModels';
 import { STORM_MODELS } from './singingStorm/view/stormModels';
@@ -12,7 +13,7 @@ import { buildWarModel, inCinder } from './war/view/warModels';
 import { isWarModel, WAR_SIZES } from './war/warData';
 import { buildHauler, buildJelly, buildMender, buildRay, buildSkiff, buildLeader, rockGeometry } from './zone/view/mobModels';
 
-const AURORA = { dreadnought: buildMeridian, interceptor: buildWisp, support: buildSolace, kestrel: buildKestrel, halberd: buildHalberd, osprey: buildOsprey, mason: buildMason, magpie: buildMagpie, harrow: buildHarrow, rampart: buildRampart };
+const AURORA = { dreadnought: buildMeridian, interceptor: buildWisp, support: buildSolace, kestrel: buildKestrel, halberd: buildHalberd, corona: buildCorona, osprey: buildOsprey, mason: buildMason, magpie: buildMagpie, harrow: buildHarrow, rampart: buildRampart };
 const MOB_MODELS = { mob_ray: buildRay, mob_skiff: buildSkiff, mob_leader: buildLeader, mob_hauler: buildHauler, mob_mender: buildMender, mob_jelly: buildJelly, mob_colossus: buildColossus };
 
 export class ShipModelBuilder {
@@ -301,6 +302,7 @@ export class ShipModelBuilder {
       case 'support':
       case 'kestrel':
       case 'halberd':
+      case 'corona':
       case 'osprey':
       case 'mason':
       case 'magpie':
@@ -1246,6 +1248,7 @@ export class ShipModelBuilder {
       support: [2.42, 0.5, -1.8],
       kestrel: [3, 0.45, -1],
       halberd: [3.05, -0.2, -1.6],
+      corona: [2.12, 0.05, -1.1],
       osprey: [3.1, 0.55, -2.7],
       mason: [2.76, -0.45, -1.4],
       magpie: [3.75, 0.12, -1.7],
@@ -1315,6 +1318,7 @@ export class ShipModelBuilder {
       case 'mason':
         return 6.5;
       case 'interceptor':
+      case 'corona':
       case 'bird_of_prey':
         return 5.3;
       case 'infrared_furtive':
@@ -1374,6 +1378,7 @@ export class ShipModelBuilder {
       case 'mason':
         return 3.6;
       case 'interceptor':
+      case 'corona':
       case 'bird_of_prey':
         return 2.8;
       case 'infrared_furtive':

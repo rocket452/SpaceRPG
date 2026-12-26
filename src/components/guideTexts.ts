@@ -29,7 +29,7 @@ const gunsFor = (weapons: Weapon[], damage: (w: Weapon) => number = (w) => w.bas
   gunsOf(weapons).map(({ weapon: w }, i) => ({
     key: String(i + 1), color: gunColor(i), name: gunName(w), arc: w.arcAngleDegrees ?? 360, facing: w.localFacingAngle ?? 0, both: w.firingArc === 'broadside',
     damage: Math.round(damage(w)), every: Math.round(w.cooldown * 10) / 10, range: Math.round(w.range),
-    note: w.disables ? `Knocks out ${w.disables} through an open side. A shield lets only ${Math.round(THROUGH_SHIELD * 100)}% through` : w.against ? about(w.against) : undefined,
+    note: w.disables ? `Knocks out ${w.disables} through an open side. A shield lets only ${Math.round(THROUGH_SHIELD * 100)}% through` : w.against ? about(w.against) : w.pulseGap ? `${w.pulseCount} rounds in a row` : undefined,
   }));
 
 function inWar(war: WarController): Guide {

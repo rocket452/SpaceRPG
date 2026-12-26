@@ -1270,8 +1270,11 @@ export class SpaceCombatEngine {
     targetPos?: { x: number; y: number; z: number }
   ): { x: number; y: number; z: number } {
     if (weapon.mountAt) {
-      const [x, y, z] = weapon.mountAt;
+      const [out, y, z] = weapon.mountAt;
       const [sin, cos] = [Math.sin(shooter.rotation.y), Math.cos(shooter.rotation.y)];
+      // A broadside fires from the barrel on the side of its target
+      const right = weapon.firingArc === 'broadside' && targetPos && (targetPos.x - shooter.position.x) * cos - (targetPos.z - shooter.position.z) * sin < 0;
+      const x = right ? -out : out;
       return { x: shooter.position.x + x * cos + z * sin, y: shooter.position.y + y + 0.25, z: shooter.position.z + z * cos - x * sin };
     }
     const shieldRadius = ShipModelBuilder.getShieldRadius(shooter.shipClass.modelType) || 4.5;
@@ -1411,7 +1414,7 @@ export class SpaceCombatEngine {
             damage: damagePerPulse,
             isTorpedo: false,
             isPulse: true,
-            launchDelay: i * 0.08,
+            launchDelay: i * (weapon.pulseGap ?? 0.08),
             hasLaunched: false,
             color: weapon.color,
             lifetime: 2.5,
@@ -1437,7 +1440,7 @@ export class SpaceCombatEngine {
           damage: damagePerPulse,
           isTorpedo: false,
           isPulse: true,
-          launchDelay: i * 0.08, // 0.00s, 0.08s, 0.16s rapid burst
+          launchDelay: i * (weapon.pulseGap ?? 0.08), // one after the other
           hasLaunched: false,
           color: weapon.color,
           lifetime: 2.5,

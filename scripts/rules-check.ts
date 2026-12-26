@@ -13,6 +13,7 @@ import { nextTurn, rockGap, wayLength } from '../src/game/war/belts';
 import { CAMPS_OF_WAR, COLOSSUS, WILD } from '../src/game/war/campData';
 import { FANG_CAMPS, FANG_MOONS } from '../src/game/war/twinFangs';
 import { MUSTER } from '../src/game/war/Commander';
+import { CORONA } from '../src/game/war/corona';
 import { HALBERD } from '../src/game/war/halberd';
 import { MASON } from '../src/game/war/mason';
 import { HARROW, type Harrow, LANCE } from '../src/game/war/harrow';
@@ -35,6 +36,7 @@ import { guideOf } from '../src/components/guideTexts';
 import { gunColor, gunsOf } from '../src/game/gunOrder';
 import { loadProgress, newProgress, saveProgress } from '../src/game/zone/zoneProgress';
 import { SIDES } from '../src/game/shieldRecharge';
+import { flightOf } from '../src/game/flight';
 import { ShipFlightController } from '../src/game/ShipFlightController';
 import type { ShieldArcKey, ShipEntity, Weapon } from '../src/types';
 
@@ -186,7 +188,7 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
     const { guns, skills, keys, about } = guideOf(engine);
     const mine = gunsOf(engine.player.weapons);
     check(`${name}: the guide has all its guns and abilities`, guns.length === mine.length && guns.every((g, i) => g.color === gunColor(i) && g.damage > 0 && g.range === Math.round(mine[i].weapon.range))
-      && skills.length >= (name.includes('Halberd') ? 1 : 2) && [...skills.map((s) => s.text), about].every((text) => text && !/undefined|NaN/.test(text)) && new Set(keys.map(([k]) => k)).size === keys.length, skills.filter((s) => !s.text || /undefined|NaN/.test(s.text)));
+      && skills.length >= (/Halberd|Corona/.test(name) ? 1 : 2) && [...skills.map((s) => s.text), about].every((text) => text && !/undefined|NaN/.test(text)) && new Set(keys.map(([k]) => k)).size === keys.length, skills.filter((s) => !s.text || /undefined|NaN/.test(s.text)));
   }
 }
 
@@ -879,7 +881,7 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
     };
     return { war, engine, hero, put, foe, run };
   };
-  check('the other maps know nothing of them', WAR_SHIPS.length === 10 && [MAGPIE, HARROW, RAMPART].every((s) => WAR_SHIPS.includes(s) && !ZONE_SHIPS.some((z) => z.classId === s.classId)));
+  check('the other maps know nothing of them', WAR_SHIPS.length === 11 && [MAGPIE, HARROW, RAMPART].every((s) => WAR_SHIPS.includes(s) && !ZONE_SHIPS.some((z) => z.classId === s.classId)));
   {
     const { war, hero, put, foe, run } = arena(MAGPIE.classId);
     const magpie = hero.tricks as Magpie;
@@ -1038,26 +1040,29 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
   check('carrier modules use the four standard slots', air!.alpha.planes.length === 6 && air!.alpha.planes[0].shield === 35 && air!.reach === 205 && air!.rebuild < 1 && war.player.items.length === ROOM);
 }
 
-// The Halberd has two weapons and nothing else: one gun for shields on both sides, one torpedo for hulls ahead
-{
-  const fresh = () => {
-    const war = new WarController(HALBERD.classId, 'even');
-    const engine = war.createEngine();
-    const { player: me } = war;
-    Object.assign(me.ship.position, { x: -300, z: -100 });
-    me.ship.rotation.y = 0;
-    me.ship.speed = me.ship.targetSpeed = 0;
-    ShipFlightController.initFlightState(me.ship);
-    // A battleship 40 m away in this direction, with its nose or its tail to the player
-    const at = (way: number) => {
-      const foe = war.add('cruiser', 'cinder', { x: -300 + Math.sin(way) * 40, z: -100 + Math.cos(way) * 40 }, way);
-      me.ship.targetId = foe.id;
-      return foe;
-    };
-    const reload = () => me.ship.weapons.map((w) => w.currentCooldown > 0);
-    const run = (seconds: number) => { for (let t = 0; t < seconds; t += 1 / 20) engine.update(1 / 20); };
-    return { war, engine, me, at, reload, run };
+/** A ship of the war far from everybody else, and enemies around it. */
+const alone = (classId: string) => {
+  const war = new WarController(classId, 'even');
+  const engine = war.createEngine();
+  const { player: me } = war;
+  Object.assign(me.ship.position, { x: -300, z: -100 });
+  me.ship.rotation.y = 0;
+  me.ship.speed = me.ship.targetSpeed = 0;
+  ShipFlightController.initFlightState(me.ship);
+  // A battleship 40 m away in this direction, with its nose or its tail to the player
+  const at = (way: number) => {
+    const foe = war.add('cruiser', 'cinder', { x: -300 + Math.sin(way) * 40, z: -100 + Math.cos(way) * 40 }, way);
+    me.ship.targetId = foe.id;
+    return foe;
   };
+  const reload = () => me.ship.weapons.map((w) => w.currentCooldown > 0);
+  const run = (seconds: number) => { for (let t = 0; t < seconds; t += 1 / 20) engine.update(1 / 20); };
+  return { war, engine, me, at, reload, run };
+};
+
+// The Halberd has two weapons and nothing else: one beam for shields on both sides, one torpedo for hulls ahead
+{
+  const fresh = () => alone(HALBERD.classId);
   check('nobody else flies the Halberd', !FIGHTERS.includes(HALBERD) && new WarController(HALBERD.classId, 'even', { twinFangs: true }).player.setup !== HALBERD);
   const deg = Math.PI / 180;
   const reach = [0, 20, 25, 42, 48, 90, 132, 138, 180, -20, -25, -42, -48, -90, -132, -138].map((way) => {
@@ -1065,14 +1070,16 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
     at(way * deg);
     return `${way}:${war.guns().map((g) => (g.mark ? g.weapon.name[0] : '')).join('')}`;
   }).join(' ');
-  check('its cannon covers 90 degrees on each side, its torpedo 45 ahead', reach === '0:B 20:B 25: 42: 48:S 90:S 132:S 138: 180: -20:B -25: -42: -48:S -90:S -132:S -138:', reach);
+  check('its beam covers 90 degrees on each side, its torpedo 45 ahead', reach === '0:B 20:B 25: 42: 48:S 90:S 132:S 138: 180: -20:B -25: -42: -48:S -90:S -132:S -138:', reach);
   for (const way of [90, -90]) {
     const { war, engine, at, reload, run } = fresh();
     const foe = at(way * deg);
     foe.shields.back.current = foe.shields.back.max = 300;
     const [hull, shield] = [foe.hull, 300];
     war.fire(engine);
-    check('one cannon for both sides, with one reload', reload().join() === 'true,false', reload());
+    check('one beam for both sides, with one reload', reload().join() === 'true,false', reload());
+    const [beam] = engine.beamEffects;
+    check('it leaves the barrel on that side', !!beam && Math.sign(beam.sourcePos.x + 300) === Math.sign(way) && Math.abs(beam.sourcePos.x + 300) > 2, beam?.sourcePos);
     run(1.5);
     const off = shield - foe.shields.back.current;
     check('it takes a lot of the shield', off > 150 && off < 240 && foe.hull === hull, { off, hull: foe.hull });
@@ -1093,6 +1100,7 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
   const forced = shot(0, false, 1);
   check('2 fires it anyway, and the shield stops nearly all of it', forced.fired === 'false,true' && forced.hull === 0 && forced.shield > 20 && forced.shield < 60, [forced.fired, forced.hull, forced.shield]);
   const bare = shot(0, true);
+  check('its torpedo is quick', HALBERD.guns!.some((w) => w.guided?.speed === 60));
   check('it breaks a bare hull', bare.fired === 'false,true' && bare.hull > 300, [bare.fired, bare.hull]);
   {
     const { war, at } = fresh();
@@ -1101,7 +1109,7 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
     check('the last sparks of a shield do not hold the torpedo back', !held(3) && !!held(20));
   }
   const side = shot(90, true);
-  check('the cannon hardly hurts a hull', side.hull > 30 && side.hull < 65, side.hull);
+  check('the beam hardly hurts a hull', side.hull > 30 && side.hull < 65, side.hull);
   {
     const { war, engine, me, run } = fresh();
     learn(me, 1000);
@@ -1109,6 +1117,50 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
     check('levels make it stronger without points', me.level > 5 && me.points === 0 && me.ship.maxHull > HALBERD.hull && TRACKS.every((t) => !canRaise(me, t)), [me.level, me.points]);
     check('E, Q and F do nothing', !war.useSkill(engine) && !war.useSpecial(engine) && !war.useUltimate() && war.skillWait() === 0 && war.specialWait() === 0);
     run(5);
+  }
+}
+
+// The Corona turns best of all, fires bursts ahead and leaves its torpedo behind
+{
+  const fresh = () => alone(CORONA.classId);
+  const deg = Math.PI / 180;
+  const reach = [0, 20, 25, 90, 155, 160, 180, -20, -25, -90, -155, -160].map((way) => {
+    const { war, at } = fresh();
+    at(way * deg);
+    return `${way}:${war.guns().map((g) => (g.mark ? g.weapon.name[0] : '')).join('')}`;
+  }).join(' ');
+  check('the Corona: its cannon covers 45 degrees ahead, its torpedo 45 behind', reach === '0:B 20:B 25: 90: 155: 160:A 180:A -20:B -25: -90: -155: -160:A', reach);
+  const turning = (classId: string) => flightOf(new WarController(classId, 'even').player.ship.shipClass).turn;
+  check('no ship turns faster', WAR_SHIPS.every((s) => s === CORONA || turning(s.classId) < turning(CORONA.classId) * 0.9), WAR_SHIPS.map((s) => [s.title, turning(s.classId)]));
+  check('nobody else flies it', !FIGHTERS.includes(CORONA));
+  {
+    const { war, engine, at, run } = fresh();
+    const foe = at(0);
+    foe.shields.back.current = foe.shields.back.max = 300;
+    war.fire(engine);
+    const seen: number[] = [];
+    let before = 300;
+    for (let i = 0; i < 40; i++) {
+      run(0.05);
+      if (foe.shields.back.current < before - 5) seen.push(before - foe.shields.back.current);
+      before = foe.shields.back.current;
+    }
+    check('one press fires three rounds, one after the other', seen.length === 3 && seen.every((n) => Math.abs(n - seen[0]) < 2), seen);
+  }
+  for (const open of [true, false]) {
+    const { war, engine, me, at, reload, run } = fresh();
+    const foe = at(Math.PI);
+    foe.hull = foe.maxHull = 3000;
+    if (open) SIDES.forEach((s) => (foe.shields[s].current = 0));
+    war.fire(engine);
+    const [, fired] = reload();
+    check(open ? 'Space fires the torpedo at an open side behind it' : 'and saves it from a shield', fired === open);
+    if (!open) continue;
+    run(0.3);
+    const shot = engine.projectiles.find((p) => p.ownerId === me.ship.id)!;
+    check('it leaves behind the ship', shot.position.z < me.ship.position.z - 5 && shot.velocity.z < 0, [shot.position, shot.velocity]);
+    run(2.5);
+    check('and breaks the hull', 3000 - foe.hull > 250, 3000 - foe.hull);
   }
 }
 

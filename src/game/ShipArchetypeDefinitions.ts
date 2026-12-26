@@ -399,10 +399,19 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
 
   trial_halberd: {
     id: 'trial_halberd', name: 'Halberd', faction: 'federation', modelType: 'halberd', assetModelPath: '',
-    description: 'Plain test ship with a cannon for shields on its sides and a torpedo for hulls in its bow.',
+    description: 'Plain test ship with a beam for shields on its sides and a torpedo for hulls in its bow.',
     maxHull: 760, maxShieldPerArc: 170, mass: 1700, turnRate: 38, maxSpeed: 14.5, acceleration: 4.8,
     defaultPower: { weapons: 50, shields: 70, engines: 70, auxiliary: 80 },
     // Its two weapons are in war/halberd.ts
+    hardpoints: [], weaponSlots: [],
+  },
+
+  sunring_corona: {
+    id: 'sunring_corona', name: 'Corona', faction: 'federation', modelType: 'corona', assetModelPath: '',
+    description: 'Turns better than any other ship. Bursts of three rounds ahead, a torpedo behind.',
+    maxHull: 580, maxShieldPerArc: 135, mass: 720, turnRate: 60, maxSpeed: 20.5, acceleration: 11,
+    defaultPower: { weapons: 60, shields: 60, engines: 70, auxiliary: 60 },
+    // Its two weapons are in war/corona.ts
     hardpoints: [], weaponSlots: [],
   },
 
