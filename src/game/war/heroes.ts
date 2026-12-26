@@ -35,9 +35,10 @@ export const HERO = {
 export const FIT: Record<string, { hull: number; shield: number; damage: number }> = {
   vanguard_brawler: { hull: 1, shield: 1, damage: 0.96 },
   vector_dragoon: { hull: 1.16, shield: 1.16, damage: 0.94 },
-  sanctuary_support: { hull: 0.9, shield: 0.9, damage: 0.92 },
-  raider_magpie: { hull: 1.06, shield: 1.1, damage: 1.14 },
-  siege_harrow: { hull: 1.12, shield: 1.12, damage: 1.06 },
+  sanctuary_support: { hull: 0.87, shield: 0.87, damage: 0.92 },
+  raider_magpie: { hull: 1.04, shield: 1.06, damage: 1.08 },
+  siege_harrow: { hull: 1.08, shield: 1.08, damage: 1.03 },
+  carrier_osprey: { hull: 1.12, shield: 1.12, damage: 1.06 },
 };
 const AS_IS = { hull: 1, shield: 1, damage: 1 };
 /** Quick at first, so that the ultimate comes in time for the first big fights. The last levels belong to the end of the war. */

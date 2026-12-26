@@ -169,7 +169,9 @@ export class Captain {
     }
     // A young hero earns experience and credits at the camps, the war can wait
     const raider = hero.setup.classId === 'raider_magpie';
-    const grown = hero.level >= (raider ? RAIDS : GROWN.level) || war.time > GROWN.minutes * 60;
+    const grown = hero.level >= GROWN.level || war.time > GROWN.minutes * 60;
+    // A raider goes out earlier, for a relic of its own and then for crystal
+    if (raider && hero !== war.flanker && (grown || hero.level >= RAIDS) && ((!hero.relic && this.toCamp(true)) || this.hunt())) return;
     if (!grown && this.toCamp()) return;
     if (hero === war.flanker && hero.level >= 2) {
       if (this.hunt()) return;
@@ -178,8 +180,7 @@ export class Captain {
         this.goal = raid.centre();
         return;
       }
-      // A raider looks for a relic of its own, then for crystal
-    } else if (raider && grown && ((!hero.relic && this.toCamp(true)) || this.hunt())) return;
+    }
     if (grown && army && army.mode !== 'home') {
       this.aim = 'army';
       this.goal = army.centre();
