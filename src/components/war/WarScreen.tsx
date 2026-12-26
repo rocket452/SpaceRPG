@@ -61,16 +61,15 @@ export const WarScreen: React.FC<WarScreenProps> = ({ mission, onSelectMission }
   };
   const rally = () => { war?.callRally(); };
   const ultimate = () => { war?.useUltimate(); };
-  const phase = () => { war?.usePhase(); };
   const map = () => setShowMap((on) => !on);
   const shop = () => setShowShop(true);
 
   const { fire, skillDown, skillUp, special } = useZoneControls(game, busy, {
     keys: {
-      KeyM: map, KeyB: shop, KeyR: rally, KeyF: ultimate, KeyV: phase, KeyJ: join, KeyK: home, Escape: () => setShowMap(false),
+      KeyM: map, KeyB: shop, KeyR: rally, KeyF: ultimate, KeyJ: join, KeyK: home, Escape: () => setShowMap(false),
       ...Object.fromEntries(TRACKS.map((track, i) => [`Digit${6 + i}`, () => improve(track)])),
     },
-    buttons: { [PAD.up]: map, [PAD.down]: shop, [PAD.b]: rally, [PAD.lt]: join, [PAD.rightStick]: ultimate, [PAD.leftStick]: phase, [PAD.start]: () => setLeaving(true) },
+    buttons: { [PAD.up]: map, [PAD.down]: shop, [PAD.b]: rally, [PAD.lt]: join, [PAD.rightStick]: ultimate, [PAD.start]: () => setLeaving(true) },
   });
 
   return (
@@ -88,7 +87,7 @@ export const WarScreen: React.FC<WarScreenProps> = ({ mission, onSelectMission }
             <WarHud
               war={war} engine={game.engine} isMuted={isMuted} showMap={showMap}
               onToggleMap={map} onToggleMute={() => setIsMuted(soundManager.toggleMute())} onShop={shop} onLeave={() => setLeaving(true)}
-              onFire={fire} onSkillDown={skillDown} onSkillUp={skillUp} onSpecial={special} onRally={rally} onUltimate={ultimate} onPhase={phase} onJoin={join} onRaise={improve}
+              onFire={fire} onSkillDown={skillDown} onSkillUp={skillUp} onSpecial={special} onRally={rally} onUltimate={ultimate} onJoin={join} onRaise={improve}
             />
           )}
           {showShop && <WarShop war={war} onClose={() => setShowShop(false)} />}

@@ -532,7 +532,7 @@ export class WarController implements OpenMap {
       const side = hero?.side ?? (shot.ownerId.startsWith('tide') ? 'tide' : shot.ownerId.startsWith('cinder') ? 'cinder' : 'wild');
       const wall = this.wallBetween(side, before, shot.position);
       if (!wall) return true;
-      const plasma = hero && shot.isTorpedo && shot.weaponType !== ('stall_torpedo' as string);
+      const plasma = hero && shot.isTorpedo;
       wall.by.take(shot.damage * (hero?.damage ?? 1) * (plasma ? PLASMA : 1), wall.spot, this.find(shot.ownerId));
       return false;
     });
@@ -682,6 +682,7 @@ export class WarController implements OpenMap {
       target.hull -= hull;
       if (base) this.siege.struck(target);
       if (!craft) this.beat(this.heroOf(target));
+      if (!craft) this.slip(this.heroOf(target));
       if (near) {
         this.engine.createImpactSparks(impact, '#ff9a3c', 7, 'hull');
         this.noise(target.position, 'hull', 0.13, () => soundManager.playHullImpact());
@@ -712,6 +713,28 @@ export class WarController implements OpenMap {
     if (hero === this.me) this.say({ ...ship.position, y: 4 }, 'Glass Heart', 'heal');
   }
 
+  /** The phase drive: once the hull is hit, the ship is gone for a moment. */
+  private slip(hero: Hero | undefined) {
+    if (!hero?.effects.phase || hero.phaseWait > 0 || hero.ship.hull <= 0) return;
+    const { ship, effects } = hero;
+    hero.phaseWait = effects.phaseWait;
+    hero.phased = effects.phase;
+    this.flash({ kind: 'bloom', position: { ...ship.position, y: 1 }, color: '#b79cff', size: 7 });
+    if (hero === this.me) this.say({ ...ship.position, y: 4 }, 'Phase drive', 'heal');
+    this.heard(ship.position, () => soundManager.playAbilityUse());
+  }
+  /** Stall rounds: a hit on a bare hull stops the engines. */
+  private stop(hero: Hero, target: ShipEntity) {
+    const { craft, mob } = target;
+    if (!hero.effects.stall || hero.stallWait > 0 || craft?.station) return;
+    if (mob ? !this.camps.cripple(target, 'engines') : craft && craft.stalled > 0) return;
+    hero.stallWait = hero.effects.stall;
+    if (craft) craft.stalled = 5;
+    else if (!mob) ShipFlightController.applyEngineInhibitor(target, 2.5);
+    this.engine.emitEffect({ kind: 'sparks', position: { ...target.position }, color: '#ffc861', count: 22, surface: 'hull' });
+    if (hero === this.me) this.say({ ...target.position, y: 4 }, 'Engines down', 'crit', '#ffc861');
+  }
+
   /** Every shot of a hero passes through here. */
   interceptDamage(
     engine: SpaceCombatEngine, shooter: ShipEntity, target: ShipEntity, raw: number, weapon: string,
@@ -738,8 +761,7 @@ export class WarController implements OpenMap {
     }
     const foe = this.heroOf(target);
     const mine = weapon === 'torpedo_photon';
-    const stall = weapon === 'stall_torpedo';
-    const plasma = weapon.includes('torpedo') && !mine && !stall;
+    const plasma = weapon.includes('torpedo') && !mine;
     const big = craft?.def.size === 'large' || craft?.station;
     let { shield = 1, hull = 1 } = AGAINST[weapon] ?? {};
     if (plasma) ({ shield, hull } = PLASMA_ON);
@@ -778,14 +800,7 @@ export class WarController implements OpenMap {
         this.hit(hero, next, raw * hero.effects.twin, 'twin');
       }
     }
-    if (stall && got.hull > 0 && mob) {
-      if (this.camps.cripple(target, 'engines') && hero === this.me) this.say({ ...target.position, y: 4 }, 'Engines down', 'crit', '#ffc861');
-    } else if (stall && got.hull > 0) {
-      if (craft) craft.stalled = Math.max(craft.stalled, craft.station ? 0 : 6);
-      else ShipFlightController.applyEngineInhibitor(target, 3);
-      if (!craft?.station && hero === this.me) this.say({ ...target.position, y: 4 }, 'Engines down', 'crit', '#ffc861');
-      this.engine.emitEffect({ kind: 'sparks', position: { ...target.position }, color: '#ffc861', count: 22, surface: 'hull' });
-    } else if (stall && hero === this.me) this.say({ ...target.position, y: 4 }, 'The shield stopped it', 'note');
+    if (got.hull > 0 && target.hull > 0) this.stop(hero, target);
     if (plasma) {
       const burst = 11 + raw / 90;
       this.engine.emitEffect({ kind: 'bloom', position: { ...impact }, color: '#ffb84d', size: burst * 0.55 });
@@ -1017,6 +1032,7 @@ export class WarController implements OpenMap {
     hero.surge = Math.max(0, hero.surge - dt);
     hero.phased = Math.max(0, hero.phased - dt);
     hero.phaseWait = Math.max(0, hero.phaseWait - dt);
+    hero.stallWait = Math.max(0, hero.stallWait - dt);
     hero.rescueWait = Math.max(0, hero.rescueWait - dt);
     hero.heartWait = Math.max(0, hero.heartWait - dt);
     if (!this.result) stepUltimate(this, hero, dt);
@@ -1098,9 +1114,7 @@ export class WarController implements OpenMap {
     const foes = this.foesNear(hero.side, ship.position, 100);
     const picked = this.find(ship.targetId);
     if (picked?.mob && picked.mob.mode !== 'return' && !foes.includes(picked)) foes.push(picked);
-    const guns = aimGuns(ship, (weapon) => this.markFor(hero, weapon, foes), (mark) => this.isOpen(mark, ship));
-    guns.forEach((g) => (g.held = !!g.weapon.disables && !!g.mark && (g.mark.craft?.station || (!!g.mark.mob && !g.mark.mob.def.parts) || this.shieldTo(g.mark, ship) > 0)));
-    return guns;
+    return aimGuns(ship, (weapon) => this.markFor(hero, weapon, foes), (mark) => this.isOpen(mark, ship));
   }
   /** A hit from here does more than usual, or goes right into the hull. */
   private isOpen(mark: ShipEntity, from: ShipEntity): boolean {
@@ -1255,26 +1269,6 @@ export class WarController implements OpenMap {
 
   /** F. */
   useUltimate = (hero: Hero = this.me): boolean => callUltimate(this, hero);
-
-  /** V, with a phase drive on board: a jump straight ahead, and for a moment nothing hits it. */
-  usePhase(hero: Hero = this.me): boolean {
-    const { ship, effects } = hero;
-    if (!effects.phase || ship.isDestroyed) return false;
-    if (hero.phaseWait > 0) {
-      if (hero === this.me) soundManager.playAlertBeep();
-      return false;
-    }
-    hero.phaseWait = effects.phaseWait;
-    hero.phased = 1;
-    const from = { ...ship.position, y: 1 };
-    const to = this.besideMoons({ x: ship.position.x + Math.sin(ship.rotation.y) * effects.phase, z: ship.position.z + Math.cos(ship.rotation.y) * effects.phase });
-    ship.position.x = to.x;
-    ship.position.z = to.z;
-    this.flash({ kind: 'bloom', position: from, color: '#b79cff', size: 7 });
-    this.flash({ kind: 'warpIn', position: { ...ship.position }, color: '#b79cff' });
-    this.heard(ship.position, () => soundManager.playAbilityUse());
-    return true;
-  }
 
   /** The call that makes a hero the leader of the ships around it. */
   callRally(hero: Hero = this.me): boolean {
@@ -1571,7 +1565,7 @@ export class WarController implements OpenMap {
 }
 
 /** Hits that are no shot of a gun, which a Twin Lens leaves alone. */
-const ONCE = new Set(['twin', 'splash', 'chain', 'barrage', 'lance', 'shove', 'mirror', 'torpedo_photon', 'stall_torpedo']);
+const ONCE = new Set(['twin', 'splash', 'chain', 'barrage', 'lance', 'shove', 'mirror', 'torpedo_photon']);
 const CELL = 40;
 const NONE: Asteroid[] = [];
 

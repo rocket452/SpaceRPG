@@ -137,8 +137,7 @@ export class Camps implements MobWorld {
   /** What the player can do about one of them. */
   advice(ship: ShipEntity): Advice | null {
     const { ship: me } = this.war.player;
-    const loaded = !!ship.mob!.def.parts && me.weapons.some((w) => w.disables && w.currentCooldown <= 0);
-    if (ship.mob!.def !== COLOSSUS_DEF) return advice(ship, me, this.gapOf(ship), loaded);
+    if (ship.mob!.def !== COLOSSUS_DEF) return advice(ship, me, this.gapOf(ship), false);
     const { mode, vent, cast } = ship.mob!;
     if (mode !== 'fight') return null;
     if (vent > 0) return { good: true, text: 'Its plates are open: hit it now' };

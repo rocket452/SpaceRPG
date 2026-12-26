@@ -5,7 +5,7 @@ import { isGun } from '../shipGuns';
 import { SIDES } from '../shieldRecharge';
 import type { Part } from '../zone/parts';
 import { buildPilotShip } from '../zone/zoneShips';
-import { type Effects, effectsOf, NOTHING, type Owned, tube } from './items';
+import { type Effects, effectsOf, NOTHING, type Owned } from './items';
 import { HARROW, HARROW_TEXTS } from './harrow';
 import { MAGPIE, MAGPIE_TEXTS } from './magpie';
 import { type Works, WORKS } from './mason';
@@ -83,11 +83,12 @@ export interface Hero {
   /** Finds from the Relic Keepers, and the one that it carries. */
   relics: string[];
   relic: string | null;
-  /** Seconds until the emergency capacitor, the Glass Heart and the phase drive are ready again. */
+  /** Seconds until the emergency capacitor, the Glass Heart, the phase drive and the stall rounds are ready again. */
   rescueWait: number;
   heartWait: number;
   phaseWait: number;
-  /** Seconds in which nothing hits it, after a jump of the phase drive. */
+  stallWait: number;
+  /** Seconds in which nothing hits it, thanks to the phase drive. */
   phased: number;
   /** What it destroyed since it was last shot down. The other side gets a bounty for that. */
   streak: number;
@@ -163,7 +164,7 @@ export function buildHero(id: string, name: string, setup: WarShip, side: Side, 
   if (side === 'cinder') ship.faction = 'cinder';
   const hero: Hero = {
     ship, setup, side, level: 1, xp: 0, credits: WAR.credits, points: 1, ranks: { passive: 0, skill: 1, special: 1, ultimate: 0, rally: 0 }, items: [], effects: { ...NOTHING }, damage: 1,
-    jump: noJump(), lastHit: -99, lastShot: -99, calm: true, docked: true, hidden: false, gone: 0, rally: 0, rallyWait: 0, rallyFull: 0, joining: false, rallied: 0, ult: noUltimate(), usual: null, relics: [], relic: null, rescueWait: 0, heartWait: 0, phaseWait: 0, phased: 0, streak: 0, pressed: 0, drawn: null, surge: 0, kills: 0, hunted: 0, hurt: { engines: 0, weapons: 0, shields: 0 }, deaths: 0, dealt: 0, back: 0, mended: 0, owed: 0, works: null, tricks: null, slip: 0,
+    jump: noJump(), lastHit: -99, lastShot: -99, calm: true, docked: true, hidden: false, gone: 0, rally: 0, rallyWait: 0, rallyFull: 0, joining: false, rallied: 0, ult: noUltimate(), usual: null, relics: [], relic: null, rescueWait: 0, heartWait: 0, phaseWait: 0, stallWait: 0, phased: 0, streak: 0, pressed: 0, drawn: null, surge: 0, kills: 0, hunted: 0, hurt: { engines: 0, weapons: 0, shields: 0 }, deaths: 0, dealt: 0, back: 0, mended: 0, owed: 0, works: null, tricks: null, slip: 0,
   };
   tune(hero, true);
   return hero;
@@ -203,7 +204,6 @@ export function tune(hero: Hero, whole = false) {
       baseDamage: slot.baseDamage * (mends ? heals * SKILL.mend[ranks.skill] : 1), currentCooldown: waits.get(slot.id) ?? 0,
     };
   });
-  if (e.tube) ship.weapons.push({ ...tube(e.tube, 1 + e.reach), currentCooldown: waits.get('war_tube') ?? 0 });
   // Its arcs are drawn again
   if (before !== ship.weapons.map((w) => `${w.id}${w.range}`).join()) ship.refits = (ship.refits ?? 0) + 1;
 

@@ -274,7 +274,6 @@ export class Captain {
     const { hero, war, skill } = this;
     const { ship, setup } = hero;
     const hunted = near.some((s) => war.mightOf(s) > 0);
-    if (hunted && hero.effects.phase && !hero.phaseWait && Math.abs(wrap(bearing(ship.position, this.home) - ship.rotation.y)) < 0.5) war.usePhase(hero);
     // The last way out, for those whose ultimate helps with that
     if (hunted && ESCAPES.has(setup.classId) && hero.ranks.ultimate && !hero.ult.wait && Math.random() < dt * (0.5 + skill)) war.useUltimate(hero);
     if (hero.tricks) fleeTricks(war, hero, hunted);

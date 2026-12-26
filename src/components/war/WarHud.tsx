@@ -42,7 +42,6 @@ interface WarHudProps {
   onSpecial: () => void;
   onRally: () => void;
   onUltimate: () => void;
-  onPhase: () => void;
   onJoin: () => void;
   onRaise: (track: Track) => void;
 }
@@ -314,10 +313,6 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
             : war.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{war.aim}</div>}
           <div className="flex items-center gap-2">
             <GunKeys guns={guns} keys onFire={props.onFire} />
-            {hero.effects.phase > 0 && (
-              <button onPointerDown={props.onPhase} title={itemById('phase').text(hero.items.find((o) => o.id === 'phase')!.grade)}
-                className={`pointer-events-auto rounded-md border px-2.5 py-1 text-xs font-semibold ${hero.phaseWait ? 'border-slate-600 bg-[#0a1d2a]/90 text-slate-400' : 'border-violet-300 bg-[#2a1d4a]/90 text-white hover:brightness-125'}`}>Phase {hero.phaseWait ? `${Math.ceil(hero.phaseWait)} s` : '(V)'}</button>
-            )}
           </div>
           <div className="pointer-events-auto flex gap-2">
             {ability('passive', '6', <FireSlot guns={guns} onFire={props.onFire} />)}

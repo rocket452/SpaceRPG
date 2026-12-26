@@ -291,15 +291,26 @@ const own = (hero: Hero, id: string, grade = 1) => {
   check('and can finish them off', foe.isDestroyed && me.kills === kills + 1);
 
   own(me, 'phase');
-  const from = { ...me.ship.position };
   const other = add('cinder', 'cruiser', 0, 90);
-  check('a phase drive jumps ahead', war.usePhase() && near(gap(from, me.ship.position), 34) && !war.usePhase());
+  me.ship.shields.front.current = 0;
+  war['strike'](other, me.ship, 20, me.ship.position);
   const whole = strength(me.ship);
   war['strike'](other, me.ship, 100, me.ship.position);
-  check('and nothing hits the ship meanwhile', strength(me.ship) === whole, whole - strength(me.ship));
-  run(1.2);
+  check('once the hull is hit, a phase drive lets everything else pass', me.phased > 0 && strength(me.ship) === whole, whole - strength(me.ship));
+  run(1.5);
   war['strike'](other, me.ship, 100, me.ship.position);
-  check('for a second', strength(me.ship) < whole);
+  check('for a moment', strength(me.ship) < whole);
+  own(me, 'stall');
+  const craft = other.craft!;
+  other.shields.front.current = other.shields.front.max;
+  war.hit(me, other, 10, 'pulse');
+  check('stall rounds do nothing against a shield', !(craft.stalled > 0) && !me.stallWait);
+  other.shields.front.current = 0;
+  other.hull = other.maxHull;
+  war.hit(me, other, 10, 'pulse');
+  check('they stop the engines behind it, now and then', craft.stalled > 0 && near(me.stallWait, 13), [craft.stalled, me.stallWait]);
+  const guns = me.ship.weapons.length;
+  check('no item brings a gun of its own', ITEMS.every((i) => (own(me, i.id, 3), me.ship.weapons.length === guns)));
   check('a ship has four rooms', ROOM === 4 && ITEMS.every((i) => i.prices.length === 3));
 }
 {

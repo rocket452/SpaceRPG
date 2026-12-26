@@ -369,7 +369,7 @@ export const MISSIONS: Mission[] = [
     objectives: [
       'Join your fleet, hunt miners and break stations: every loss near you makes you stronger',
       'Fly home to repair and to spend your credits',
-      'The war ends when a command station falls, usually after 15 to 25 minutes'
+      'The war ends when a command station falls, usually after 20 to 30 minutes'
     ],
     enemies: [],
     isWar: true,

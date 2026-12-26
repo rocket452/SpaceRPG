@@ -46,7 +46,7 @@ const RULES: [string, string][] = [
   ['Two computer commanders', 'mine crystal, build stations and send out fleets. You do not give orders.'],
   ['You fly one hero ship.', 'Enemies lost near you give experience, and the ones you hit pay credits.'],
   ['Every level makes you stronger', 'and gives you a point for an ability. Your ultimate opens at level 6. At your base you buy equipment.'],
-  ['The enemy has a hero as well.', 'The war ends when a command station falls, usually after 15 to 25 minutes.'],
+  ['The enemy has a hero as well.', 'The war ends when a command station falls, usually after 20 to 30 minutes.'],
   ['Pirates and creatures', 'guard free moons and camp in the belts. Two packs far out guard relics that no shop has.'],
   ['After 8 minutes the Glass Colossus', 'comes to the middle. The last hit makes a whole fleet stronger for a while.'],
 ];
