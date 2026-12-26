@@ -9,6 +9,7 @@ import { MobMarks, poseMob } from '../../zone/view/mobMarks';
 import { WILD } from '../campData';
 import { type Craft, gap, wrap } from '../craft';
 import { HERO } from '../heroes';
+import { patientFor } from '../support';
 import { LOAD } from '../unitAi';
 import type { WarController } from '../WarController';
 import { CRAFT, type CraftKind, FLEETS, HOME, type Side } from '../warData';
@@ -32,6 +33,8 @@ export class WarView implements MapView {
   private readonly chase = new ChaseCamera();
   private readonly lamp = new THREE.HemisphereLight(0xb4d8ee, 0x2f4766, 1.5);
   private readonly ring = createSector(4, 4.7, 0, Math.PI * 2, 0xffffff);
+  /** For a Solace: around the ship that it would repair now. */
+  private readonly care = createSector(4.1, 4.7, 0, Math.PI * 2, 0xffffff);
   /** Around heroes who lead the ships near them. */
   private readonly rallies = [0, 1, 2].map(() => createSector(HERO.rally.reach - 0.8, HERO.rally.reach, 0, Math.PI * 2, 0xffffff));
   /** Ground that the wild ones marked, and where to be. */
@@ -49,8 +52,8 @@ export class WarView implements MapView {
     this.marks = new MobMarks(war.camps);
     this.seam = war.player.works ? new SeamMark() : null;
     if (this.seam) this.group.add(this.seam.group);
-    [this.ring, ...this.rallies].forEach((mesh) => (mesh.rotation.x = -Math.PI / 2));
-    this.group.add(this.sky.group, this.scenery.group, this.lamp, this.ring, ...this.rallies, this.marks.group);
+    [this.ring, this.care, ...this.rallies].forEach((mesh) => (mesh.rotation.x = -Math.PI / 2));
+    this.group.add(this.sky.group, this.scenery.group, this.lamp, this.ring, this.care, ...this.rallies, this.marks.group);
     scene.add(this.group);
     this.before = { fog: scene.fog };
     scene.fog = zoneFog();
@@ -157,6 +160,14 @@ export class WarView implements MapView {
       const open = aimed.some((g) => g.open);
       const color = target.mob ? WILD.color : target.team === me.team ? FLEETS.tide.color : FLEETS.cinder.color;
       lightZone(this.ring, open ? 0xffb52e : new THREE.Color(color).getHex(), aimed.length ? 0.4 : 0.06, aimed.length ? 1.2 : 0.5, false);
+    }
+    const patient = war.player.setup.classId === 'sanctuary_support' && !me.isDestroyed ? patientFor(war, war.player) : null;
+    this.care.visible = !!patient && patient !== me;
+    if (patient && this.care.visible) {
+      this.care.position.set(patient.position.x, -0.4, patient.position.z);
+      this.care.scale.setScalar((ShipModelBuilder.getShieldRadius(patient.shipClass.modelType) + 1) / 4.35);
+      const ready = war.skillWait() === 0;
+      lightZone(this.care, 0x5ff0a8, ready ? 0.3 : 0.05, ready ? 1.1 : 0.4, false);
     }
     this.marks.update(target, target?.mob ? war.camps.gapOf(target) : null);
     this.rallies.forEach((mesh, i) => {

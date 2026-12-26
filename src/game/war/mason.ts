@@ -45,7 +45,7 @@ export const WORKS = {
   /** How well the captain flies who fights in its place, from 0 to 1. */
   mate: 0.1,
   /** And how much of the usual experience and credits this captain gets. */
-  green: 0.55,
+  green: 0.65,
   /** Share of the hull that it repairs in a second on stations close by. */
   mend: 0.012,
 };

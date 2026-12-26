@@ -12,6 +12,7 @@ import { canRaise, learn, raise, xpToNext } from '../src/game/war/heroes';
 import { ITEMS, ROOM } from '../src/game/war/items';
 import { COLOSSUS, WILD } from '../src/game/war/campData';
 import { MASON, WAR_SHIPS } from '../src/game/war/mason';
+import { HELP, patientFor } from '../src/game/war/support';
 import { WarController } from '../src/game/war/WarController';
 import { CRAFT, HOME, MOONS, SIDES_OF_WAR, WAR_SIZES } from '../src/game/war/warData';
 import { PART_TUNING, PARTS, POINTS, runParts } from '../src/game/zone/parts';
@@ -870,6 +871,50 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   works.load = 50;
   works.lose();
   check('the cargo is lost with the ship', works.load === 0);
+}
+
+// A Solace repairs the ships of its fleet and makes them stronger
+{
+  const war = new WarController('sanctuary_support', 'even');
+  const engine = war.createEngine();
+  const { player: hero } = war;
+  for (let t = 0; t < 40; t += 1 / 20) engine.update(1 / 20);
+  const [first, second] = war.crafts.tide.filter((s) => s.craft!.def.power && !s.craft!.station);
+  const base = war.crafts.tide.find((s) => s.craft!.kind === 'turret')!;
+  Object.assign(hero.ship.position, { x: 0, z: -200 });
+  [first, second, base].forEach((s, i) => Object.assign(s.position, { x: 12 * i - 12, z: -170 }));
+  const run = (seconds: number) => {
+    for (let t = 0; t < seconds; t += 1 / 20) engine.update(1 / 20);
+  };
+  const drain = (s: ShipEntity, share: number) => {
+    s.hull = s.maxHull * share;
+    SIDES.forEach((side) => (s.shields[side].current = s.shields[side].max * share));
+  };
+  drain(first, 0.8);
+  drain(second, 0.4);
+  drain(base, 0.2);
+  check('it finds the ship that needs it most, but no station', patientFor(war, hero) === second);
+  hero.ship.targetId = first.id;
+  check('a ship that the player picked comes first', patientFor(war, hero) === first);
+  hero.ship.targetId = null;
+  const [hull, xp, credits] = [second.hull, hero.xp, hero.credits];
+  war.useSkill(engine);
+  run(0.4);
+  check('E repairs it', second.hull > hull + 40, [hull, second.hull]);
+  check('and it hits harder and takes less', second.craft!.lead > 1.1 && second.craft!.shelter < 1 && first.craft!.lead === 1, [second.craft!.lead, first.craft!.lead]);
+  drain(first, 0.4);
+  drain(second, 0.4);
+  war.useSpecial(engine);
+  run(0.4);
+  check('Q does it for everybody near', first.craft!.lead > 1.1 && first.hull > first.maxHull * 0.5);
+  for (let i = 0; i < 6; i++) {
+    drain(second, 0.3);
+    hero.ship.weapons.forEach((w) => (w.currentCooldown = 0));
+    war.useSkill(engine);
+  }
+  check('repairs give experience and credits', hero.xp > xp && hero.credits > credits && hero.mended > 250, [hero.xp, hero.credits, hero.mended]);
+  run(HELP.mendTime + 0.5);
+  check('the help wears off', second.isDestroyed || second.craft!.liftFor === 0);
 }
 
 // The enemy hero starts at the camps

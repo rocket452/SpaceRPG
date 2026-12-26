@@ -6,6 +6,7 @@ import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { canRaise, HERO, MOST, type Track, upgradeOf, xpToNext } from '../../game/war/heroes';
 import { COLOSSUS, WILD } from '../../game/war/campData';
 import { GRADES, itemById, ITEMS, priceOf, ROOM } from '../../game/war/items';
+import { HELP, patientFor } from '../../game/war/support';
 import type { Moon, WarController } from '../../game/war/WarController';
 import { FLEETS, HOME, type Side, WAR } from '../../game/war/warData';
 import { FlightPanel } from '../FlightPanel';
@@ -80,6 +81,7 @@ function hintOf(war: WarController): string | null {
   if (hero.points > 0 && hero.level === 1) return 'You have an upgrade to spend: press 6, 7 or 8.';
   if (!hero.items.length && war.canBuy()) return `You have ${nf(hero.credits)} credits: press B to buy an item.`;
   if (war.time < 90 && hero.level === 1) return 'Press J to join your fleet. Enemies lost near you give experience.';
+  if (hero.setup.classId === 'sanctuary_support' && !hero.mended && war.time < 420) return 'Stay close behind your fleet. E repairs the ship with the green ring, Q everybody around you. You earn experience and credits for it.';
   if (hero.points > 0) return 'You have an upgrade to spend: press 6 to 9.';
   if (hero.level < 4 && war.time < 240 && !hero.hunted && hero.calm && war.camps.clearing) return `Violet triangles on the map are camps. The one at ${war.moon(war.camps.clearing.def.moon!).def.name} keeps your fleet from mining there.`;
   if (hero.calm && !hero.docked && hero.items.length < ROOM && ITEMS.some((i) => (priceOf(hero.items, i) ?? 1e9) <= hero.credits - 150)) return 'You can afford a new item: press K to fly home, then B.';
@@ -111,6 +113,9 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
   const isWisp = setup.classId === 'vector_dragoon';
   const { works } = hero;
   const doing = works?.status();
+  const isSolace = setup.classId === 'sanctuary_support';
+  const patient = isSolace && !ship.isDestroyed ? patientFor(war, hero) : null;
+  const patientName = !patient ? 'E' : patient === ship ? 'E, yourself' : `E, ${patient.craft?.def.name.toLowerCase() ?? 'captain'}`;
 
   /** An ability with its upgrades above it. */
   const ability = (track: Track, key: string, button: React.ReactNode) => {
@@ -180,7 +185,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
               <div className="mt-1 text-xs leading-snug text-slate-300">
                 {advice ? <b className={`font-semibold ${advice.good ? 'text-emerald-300' : mob.cast ? 'text-amber-300' : 'text-slate-200'}`}>{advice.text}</b> : mob?.mode === 'return' ? 'Going back to its camp'
                   : foe ? (enemy ? 'The enemy hero. It fights by the same rules as you.' : 'Fights for your fleet while you mine and build.') : craft!.built < 1 ? 'Under construction: it takes more damage and cannot do anything yet.'
-                  : !enemy && setup.classId === 'sanctuary_support' && !craft!.station ? 'On your side. E mends it.' : craft!.def.tip}
+                  : !enemy && setup.classId === 'sanctuary_support' && !craft!.station ? `On your side. E repairs it, and it does ${Math.round(HELP.lift[ranks.skill] * 100)}% more damage for a while.` : craft!.def.tip}
               </div>
             </div>
           </div>
@@ -241,7 +246,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
           <div className="pointer-events-auto flex gap-2">
             {ability('guns', '6', <FireSlot guns={guns} onFire={props.onFire} />)}
             {ability('skill', '7', works ? <Slot hotkey={`E, ${Math.floor(works.load)} of ${works.hold}`} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={0} total={1} charge={works.load / works.hold} fill="bg-[#1f6a72]" active={!!works.digging} dim={!works.digging && (works.full || !works.moonNear())} onDown={props.onSkillDown} />
-              : <Slot hotkey={isWisp ? 'Hold E' : 'E'} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={war.skillWait()} total={war.skillTotal()} charge={charge} active={charge > 0} onDown={props.onSkillDown} onUp={props.onSkillUp} />)}
+              : <Slot hotkey={isWisp ? 'Hold E' : isSolace ? patientName : 'E'} dim={isSolace && !patient} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={war.skillWait()} total={war.skillTotal()} charge={charge} active={charge > 0} onDown={props.onSkillDown} onUp={props.onSkillUp} />)}
             {ability('special', '8', works ? <Slot hotkey={`Q, ${works.priceOf('turret')} crystal`} name={`Turret ${works.turrets}/${works.mostTurrets}`} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} active={works.order?.kind === 'turret'} dim={typeof works.siteFor('turret') === 'string'} onDown={props.onSpecial} />
               : <Slot hotkey="Q" name={setup.special.name} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} onDown={props.onSpecial} />)}
             {ability('rally', '9', works ? <Slot hotkey={`R, ${works.priceOf('refinery')} crystal`} name="Refinery" hint={upgradeOf(setup, 'rally').text(ranks.rally)} wait={war.specialWait()} total={war.specialTotal()} active={works.order?.kind === 'refinery'} dim={typeof works.siteFor('refinery') === 'string'} onDown={props.onRally} />

@@ -56,13 +56,16 @@ export interface Craft {
   /** From heroes close by: more damage done, and less taken. */
   lead: number;
   shelter: number;
+  /** After a repair by a Solace: more damage done, and for how many seconds. */
+  lift: number;
+  liftFor: number;
 }
 
 const EVEN_POWER = { weapons: 44.44, shields: 45, engines: 62.5, auxiliary: 43 };
 
 export const buildCraftState = (kind: Craft['kind'], side: Craft['side'], at: Spot, def: CraftBase): Craft => ({
   kind, def, side, station: def.size === 'station', built: 1, age: 0, order: { do: 'wait', at }, foe: null, lookIn: Math.random() * 0.5, steerIn: 0, loads: def.guns.map(() => Math.random()),
-  turn: Math.random() < 0.5 ? 1 : -1, lastHit: -99, hurtBy: new Map(), stalled: 0, seen: false, load: 0, works: null, step: 'out', wait: 0, spot: { ...at }, moon: null, making: null, owner: null, patient: null, lead: 1, shelter: 1,
+  turn: Math.random() < 0.5 ? 1 : -1, lastHit: -99, hurtBy: new Map(), stalled: 0, seen: false, load: 0, works: null, step: 'out', wait: 0, spot: { ...at }, moon: null, making: null, owner: null, patient: null, lead: 1, shelter: 1, lift: 0, liftFor: 0,
 });
 
 export function buildCraft(id: string, kind: CraftKind, side: Side, at: Spot, heading: number, armour: number): ShipEntity {

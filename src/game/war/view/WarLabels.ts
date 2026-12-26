@@ -117,6 +117,19 @@ export class WarLabels extends MobLabels<FloatKind> {
       this.text('Engines down', at.x, y, 12, '#ffdf9a', 700);
       y -= 14;
     }
+    if (craft && craft.liftFor > 0) {
+      // Two chevrons: a Solace made it stronger
+      pen.strokeStyle = '#ffe08a';
+      pen.lineWidth = 2;
+      pen.beginPath();
+      [0, 4.5].forEach((up) => {
+        pen.moveTo(at.x - 6, y + 4 - up);
+        pen.lineTo(at.x, y - up);
+        pen.lineTo(at.x + 6, y + 4 - up);
+      });
+      pen.stroke();
+      y -= 14;
+    }
     if (name) this.text(name, at.x, y, chosen ? 14 : 12.5, color, chosen ? 700 : 600);
     pen.globalAlpha = 1;
   }

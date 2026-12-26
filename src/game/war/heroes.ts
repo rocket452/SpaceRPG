@@ -8,6 +8,7 @@ import type { ZoneShip } from '../zone/zoneData';
 import { buildPilotShip } from '../zone/zoneShips';
 import { type Effects, effectsOf, NOTHING, type Owned, tube } from './items';
 import { type Works, WORKS } from './mason';
+import { HELP } from './support';
 import { Side, TEAM, WAR } from './warData';
 
 export const HERO = {
@@ -17,6 +18,15 @@ export const HERO = {
   respawn: 7, respawnLevel: 1.4,
   rally: { reach: 90, damage: [0.25, 0.35, 0.5], shelter: 0.2, time: [8, 10, 12], cooldown: 50 },
 };
+/**
+ * What the war changes about the ships of the other maps, so that each of them is worth taking. Here a crowd
+ * shoots back: whoever stands in it needs more, and whoever strikes from its edge less.
+ */
+export const FIT: Record<string, { hull: number; shield: number; damage: number }> = {
+  vanguard_brawler: { hull: 1.15, shield: 1.15, damage: 1.15 },
+  vector_dragoon: { hull: 1, shield: 1, damage: 0.85 },
+};
+const AS_IS = { hull: 1, shield: 1, damage: 1 };
 export const xpToNext = (level: number) => 80 + 42 * (level - 1);
 
 export type Track = 'guns' | 'skill' | 'special' | 'rally';
@@ -63,6 +73,9 @@ export interface Hero {
   dealt: number;
   /** Hull that came back, collected to show one number for all of it. */
   back: number;
+  /** Points of hull and shield that it gave back to its fleet, and those it was not paid for yet. */
+  mended: number;
+  owed: number;
 }
 
 /** What each rank of an ability does, for each ship. */
@@ -96,7 +109,7 @@ export function upgradeOf(setup: ZoneShip, track: Track): Upgrade {
   const texts: Record<string, [Upgrade['text'], Upgrade['text']]> = {
     vanguard_brawler: [(r) => `Evens out your shields and restores ${pc(SKILL.heal[r])} of them${wait(r)}`, (r) => `A mine that does ${SKILL.mine[r]} damage to everything within ${SKILL.mineReach[r]} m${wait(r)}`],
     vector_dragoon: [(r) => `${r > 1 ? `Plasma does ${pc(SKILL.plasma[r] - 1)} more damage` : 'Hold to charge a plasma shot'}${wait(r)}`, (r) => `Pushes you over, and your damage is up by ${pc(SKILL.surge[r])} for 5 s${wait(r)}`],
-    sanctuary_support: [(r) => `${r > 1 ? `Repairs ${pc(SKILL.mend[r] - 1)} more` : 'Repairs you or the friendly ship you picked'}${wait(r)}`, (r) => `Repairs you and every friendly ship within 70 m${r > 1 ? `, ${pc(SKILL.wave[r] - 1)} more` : ''}${wait(r)}`],
+    sanctuary_support: [(r) => `Repairs the ship that needs it most, or the friendly ship you picked${r > 1 ? `, ${pc(SKILL.mend[r] - 1)} more` : ''}. A ship of your fleet also does ${pc(HELP.lift[r])} more damage for ${HELP.mendTime} s${wait(r)}`, (r) => `Repairs every friendly ship within 70 m${r > 1 ? `, ${pc(SKILL.wave[r] - 1)} more` : ''}. They also do ${pc(HELP.lift[r])} more damage for ${HELP.waveTime} s${wait(r)}`],
   };
   return { name: own.name, text: texts[setup.classId][track === 'skill' ? 0 : 1] };
 }
@@ -107,7 +120,7 @@ export function buildHero(id: string, name: string, setup: ZoneShip, side: Side,
   if (side === 'cinder') ship.faction = 'cinder';
   const hero: Hero = {
     ship, setup, side, level: 1, xp: 0, credits: WAR.credits, points: 1, ranks: { guns: 0, skill: 1, special: 1, rally: 0 }, items: [], effects: { ...NOTHING }, damage: 1,
-    jump: noJump(), lastHit: -99, lastShot: -99, calm: true, docked: true, hidden: false, gone: 0, rally: 0, rallyWait: 0, surge: 0, kills: 0, hunted: 0, hurt: { engines: 0, weapons: 0, shields: 0 }, deaths: 0, dealt: 0, back: 0, works: null,
+    jump: noJump(), lastHit: -99, lastShot: -99, calm: true, docked: true, hidden: false, gone: 0, rally: 0, rallyWait: 0, surge: 0, kills: 0, hunted: 0, hurt: { engines: 0, weapons: 0, shields: 0 }, deaths: 0, dealt: 0, back: 0, mended: 0, owed: 0, works: null,
   };
   if (setup.classId === 'works_mason') hero.ranks.rally = 1; // its refinery
   tune(hero, true);
@@ -119,12 +132,13 @@ export function tune(hero: Hero, whole = false) {
   const { ship, setup, level, ranks } = hero;
   const e = (hero.effects = effectsOf(hero.items));
   const up = level - 1;
-  hero.damage = (1 + HERO.damage * up) * (1 + 0.1 * ranks.guns) * (1 + e.damage);
+  const fit = FIT[setup.classId] ?? AS_IS;
+  hero.damage = fit.damage * (1 + HERO.damage * up) * (1 + 0.1 * ranks.guns) * (1 + e.damage);
 
-  const hull = Math.round(setup.hull * (1 + HERO.hull * up) * (1 + e.hull));
+  const hull = Math.round(setup.hull * fit.hull * (1 + HERO.hull * up) * (1 + e.hull));
   ship.hull = whole ? hull : (ship.hull / ship.maxHull) * hull;
   ship.maxHull = hull;
-  const shield = Math.round(setup.shield * (1 + HERO.shield * up) * (1 + e.shield));
+  const shield = Math.round(setup.shield * fit.shield * (1 + HERO.shield * up) * (1 + e.shield));
   SIDES.forEach((side) => {
     const arc = ship.shields[side];
     arc.current = whole ? shield : (arc.current / (arc.max || 1)) * shield;

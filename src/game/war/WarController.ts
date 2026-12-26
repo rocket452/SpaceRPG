@@ -14,7 +14,7 @@ import type { OpenMap } from '../openMap';
 import { noteHit, SIDES } from '../shieldRecharge';
 import { ShipFlightController } from '../ShipFlightController';
 import { ShipModelBuilder } from '../shipModelBuilder';
-import { isGun, whyNoGun } from '../shipGuns';
+import { isGun, isHeal, whyNoGun } from '../shipGuns';
 import { SpaceCombatEngine } from '../spaceCombatEngine';
 import type { FloatKind, FloatText } from '../zone/HuntingZoneController';
 import { type Part, PART_NAMES, PART_TUNING, PARTS } from '../zone/parts';
@@ -29,6 +29,7 @@ import type { Fleet } from './Fleet';
 import { buildHero, HERO, type Hero, learn, SKILL, tune } from './heroes';
 import { type Item, priceOf } from './items';
 import { warShipFor, WORKS, Works } from './mason';
+import { HELP, lift, patientFor, repairShip, reward } from './support';
 import { makeRoom, muzzle, runCraft } from './unitAi';
 import {
   beltAt, BELTS, type CraftKind, FLEETS, type Gun, HOME, LEVELS, type LevelId, type MoonDef, MOONS, MATES, otherSide, RIVALS, type Side, SIDES_OF_WAR, TEAM, WAR,
@@ -891,19 +892,27 @@ export class WarController implements OpenMap {
       if (hero === this.me && restored > 1) this.say(ship.position, `+${Math.round(restored)}`, 'heal');
       return true;
     }
-    if (setup.classId !== 'sanctuary_support') return false;
-    const picked = this.find(ship.targetId);
-    const patient = picked && picked.team === ship.team ? picked : ship;
-    return this.mend(engine, hero, patient);
+    if (setup.classId !== 'sanctuary_support' || this.skillWait(hero) > 0) return false;
+    const patient = patientFor(this, hero);
+    if (!patient && hero === this.me) this.say(ship.position, 'Nobody close to you needs repairs', 'note');
+    return !!patient && this.mend(engine, hero, patient);
   }
   mend(engine: SpaceCombatEngine, hero: Hero, patient: ShipEntity): boolean {
     const whole = (s: ShipEntity) => s.hull + SIDES.reduce((sum, k) => sum + s.shields[k].current, 0);
     const before = whole(patient);
     let used = false;
     hero.ship.weapons.forEach((w, i) => {
-      if ((w.isHealHull || w.isHealShield) && engine.fireWeapon(hero.ship, i, patient)) used = true;
+      if (!isHeal(w) || !engine.fireWeapon(hero.ship, i, patient)) return;
+      used = true;
+      const more = patient.craft ? w.baseDamage * (HELP.mend - 1) : 0;
+      repairShip(patient, w.isHealShield ? more : 0, w.isHealShield ? 0 : more);
     });
+    if (!used) return false;
     const gain = Math.round(whole(patient) - before);
+    if (patient.craft) {
+      lift(patient, hero.ranks.skill, HELP.mendTime);
+      reward(this, hero, gain);
+    }
     if (gain > 0 && (hero === this.me || patient === this.me.ship)) this.say(patient.position, `+${gain}`, 'heal');
     return used;
   }
@@ -924,7 +933,7 @@ export class WarController implements OpenMap {
     const rank = ranks.special;
     if (setup.classId === 'sanctuary_support') {
       this.specialOf(hero).currentCooldown = this.specialOf(hero).cooldown;
-      this.wave(hero, SKILL.wave[rank] * (1 + 0.12 * (hero.level - 1)));
+      this.wave(hero, rank);
       return true;
     }
     if (!engine.useAbility(ship, setup.special.ability)) return false;
@@ -933,18 +942,23 @@ export class WarController implements OpenMap {
     return true;
   }
   /** Repairs everybody around a Solace. */
-  private wave(hero: Hero, power: number) {
+  private wave(hero: Hero, rank: number) {
     const { ship, side } = hero;
+    const power = SKILL.wave[rank] * (1 + 0.12 * (hero.level - 1));
+    let gain = 0;
     this.engine.listen(ship.position);
     soundManager.playAbilityUse();
     this.engine.emitEffect({ kind: 'healWave', position: { ...ship.position }, radius: 70 });
     [...this.heroesOf(side).map((h) => h.ship), ...this.crafts[side].filter((s) => !s.craft!.station)].forEach((s) => {
       if (gap(s.position, ship.position) > 70) return;
-      const share = s.craft ? 0.6 : 1;
-      DirectionalShieldSystem.restoreShields(s, 200 * power * share);
-      s.hull = Math.min(s.maxHull, s.hull + 90 * power * share);
+      const share = s.craft ? HELP.wave : 1;
+      const got = repairShip(s, 200 * power * share, 90 * power * share);
+      if (s.craft) gain += got;
+      lift(s, rank, HELP.waveTime);
       this.engine.emitEffect({ kind: 'mend', position: { ...s.position }, color: '#34d399' });
     });
+    if (hero === this.me && gain >= 1) this.say(ship.position, `+${Math.round(gain)} for your fleet`, 'heal');
+    reward(this, hero, gain);
   }
 
   /** The call that makes a hero the leader of the ships around it. */
@@ -974,6 +988,10 @@ export class WarController implements OpenMap {
         const craft = ship.craft!;
         craft.lead = craft.shelter = 1;
         if (this.camps.shining(side)) [craft.lead, craft.shelter] = [1 + COLOSSUS.light.damage, 1 - COLOSSUS.light.shelter];
+        if (craft.liftFor > 0) {
+          craft.lead += craft.lift;
+          craft.shelter = Math.min(craft.shelter, 1 - HELP.shelter);
+        }
         heroes.forEach((h) => {
           if (gap(h.ship.position, ship.position) > HERO.rally.reach) return;
           craft.lead += h.effects.banner + (h.rally > 0 ? HERO.rally.damage[h.ranks.rally - 1] : 0);
@@ -995,7 +1013,10 @@ export class WarController implements OpenMap {
     });
     if (!this.result) this.captains.forEach((c) => c.update(dt, engine));
     if (!this.result) SIDES_OF_WAR.forEach((side) => this.commanders[side].update(dt));
-    this.all.forEach((ship) => !ship.isDestroyed && runCraft(this, ship, dt));
+    this.all.forEach((ship) => {
+      ship.craft!.liftFor = Math.max(0, ship.craft!.liftFor - dt);
+      if (!ship.isDestroyed) runCraft(this, ship, dt);
+    });
     this.camps.update(dt, engine);
     makeRoom(this, dt);
     this.slow -= dt;

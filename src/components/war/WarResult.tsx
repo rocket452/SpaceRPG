@@ -15,6 +15,7 @@ export const WarResult: React.FC<{ war: WarController; onAgain: () => void; onSe
       ['Crystal brought by the hero', (s) => (s === 'tide' ? n(works.brought) : '0')],
       ['Built by the hero', (s) => (s === 'tide' ? n(works.built) : '0')],
     ] as [string, (side: Side) => string][] : []),
+    ...(war.heroes.some((h) => h.mended > 0) ? [['Repaired by the hero', (s) => n(heroOf(s).mended)] as [string, (side: Side) => string]] : []),
     ['Destroyed by the hero', (s) => n(heroOf(s).kills)],
     ['Damage by the hero', (s) => n(heroOf(s).dealt)],
     ['Hero lost', (s) => `${heroOf(s).deaths} ${heroOf(s).deaths === 1 ? 'time' : 'times'}`],

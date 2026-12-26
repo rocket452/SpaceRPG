@@ -85,7 +85,10 @@ export class Captain {
     if (foe && this.aim !== 'shop') {
       ship.waypoint = null;
       this.fight(dt, engine, foe, danger, friends);
-    } else this.travel(this.goal);
+    } else {
+      if (hero.setup.classId === 'sanctuary_support' && Math.random() < dt && war.skillWait(hero) === 0) war.useSkill(engine, hero);
+      this.travel(this.goal);
+    }
   }
 
   // ---------------------------------------------------------------- What to do next
@@ -255,7 +258,7 @@ export class Captain {
       if (left < 0.75 && war.skillWait(hero) === 0) war.useSkill(engine, hero);
       if (near >= 2 && war.specialWait(hero) === 0) war.useSpecial(engine, hero);
     } else if (setup.classId === 'sanctuary_support') {
-      if (war.skillWait(hero) === 0 && left < 0.85) war.useSkill(engine, hero);
+      if (war.skillWait(hero) === 0) war.useSkill(engine, hero);
       const hurt = war.crafts[hero.side].filter((s) => !s.craft!.station && gap(s.position, ship.position) < 65 && health(s) < 0.7).length;
       if (war.specialWait(hero) === 0 && (left < 0.6 || hurt >= 2)) war.useSpecial(engine, hero);
     } else {

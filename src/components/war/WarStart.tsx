@@ -20,14 +20,19 @@ export function loadChoice(): WarChoice {
 const PART: Record<string, string> = {
   vanguard_brawler: 'Leads from the front. Its broadsides wear down stations and battleships, and it can take a beating.',
   vector_dragoon: 'Hunts miners and lone ships, and breaks stations with a charged plasma shot. Do not stay in a crowd.',
-  sanctuary_support: 'Keeps the fleet alive. Its beam jumps from ship to ship, and its wave repairs everybody near it.',
-  works_mason: 'Helps with work instead of guns. Everything you mine goes to your whole fleet, and what you build is paid from there. Your guns and shields are weak, so a captain of your fleet does the fighting.',
+  sanctuary_support: 'Keeps your fleet alive and makes it hit harder. You earn experience and credits for every ship you repair.',
+  works_mason: 'Works instead of fighting. What you mine goes to your whole fleet and pays for what you build. A captain fights in your place.',
 };
 const ABILITIES: Record<string, [string, string]> = {
-  vanguard_brawler: ['Evens out your shields and restores part of them', 'Drops a mine that hurts everything around it'],
-  vector_dragoon: ['Hold to charge, release to fire along the nose', 'Pushes you over, and your guns hit harder for a while'],
-  sanctuary_support: ['Repairs you or the friendly ship you picked', 'Repairs you and every friendly ship near you'],
-  works_mason: ['Digs crystal out of a moon. Bring it to a refinery', 'Builds a turret in front of you'],
+  vanguard_brawler: ['Evens out your shields and restores some', 'Drops a mine that hurts everything near it'],
+  vector_dragoon: ['Hold to charge, release to fire', 'Pushes you over, and you hit harder for a while'],
+  sanctuary_support: ['Repairs a friendly ship, and it hits harder', 'The same for all friendly ships near you'],
+  works_mason: ['Digs crystal. Bring it to a refinery', 'Builds a turret in front of you'],
+};
+/** What each ship is good at, from 1 to 5. */
+const TRAITS = ['Mobility', 'Damage', 'Durability', 'Help for the fleet'];
+const GOOD_AT: Record<string, number[]> = {
+  vanguard_brawler: [1, 4, 5, 2], vector_dragoon: [5, 5, 2, 1], sanctuary_support: [3, 2, 3, 5], works_mason: [2, 1, 2, 5],
 };
 const RULES: [string, string][] = [
   ['Two computer commanders', 'mine crystal, build stations and send out fleets. You do not give orders.'],
@@ -92,9 +97,17 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
         <div className="grid grid-cols-[2fr_3fr] gap-5 text-sm leading-snug text-slate-300">
           <div className="space-y-1.5">
             <p className="text-[15px] leading-snug text-slate-100">{PART[choice.classId]}</p>
+            <div className="grid grid-cols-2 gap-x-5 gap-y-1 pb-1 text-[13px]">
+              {TRAITS.map((trait, i) => (
+                <div key={trait} className="flex items-center justify-between gap-2" title={`${trait}: ${GOOD_AT[choice.classId][i]} of 5`}>
+                  <span className="whitespace-nowrap">{trait}</span>
+                  <span className="flex gap-0.5">{[1, 2, 3, 4, 5].map((n) => <i key={n} className={`h-2 w-3 rounded-sm ${n <= GOOD_AT[choice.classId][i] ? 'bg-cyan-300' : 'bg-white/15'}`} />)}</span>
+                </div>
+              ))}
+            </div>
             {ABILITIES[choice.classId].map((text, i) => <p key={text}><b className="text-white">{['E', 'Q'][i]} {i ? chosen.special.name : chosen.skill.name}.</b> {text}.</p>)}
-            {choice.classId === 'works_mason' ? <p><b className="text-white">R Refinery.</b> Builds a refinery beside a moon, and miners bring its crystal in.</p>
-              : <p><b className="text-white">R Rally.</b> From level 3, ships near you hit harder and take less damage for a while.</p>}
+            {choice.classId === 'works_mason' ? <p><b className="text-white">R Refinery.</b> Builds a refinery beside a moon.</p>
+              : <p><b className="text-white">R Rally.</b> Makes the ships near you stronger, from level 3.</p>}
           </div>
           <div className="grid grid-cols-2 content-start gap-x-5 gap-y-2 text-[13px]">
             {RULES.map(([what, more]) => <p key={what} className="border-l-2 border-cyan-300/50 pl-2.5 leading-snug"><b className="text-white">{what}</b> {more}</p>)}
