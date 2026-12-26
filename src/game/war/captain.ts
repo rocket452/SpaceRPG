@@ -166,7 +166,14 @@ export class Captain {
     const raider = hero.setup.classId === 'raider_magpie';
     const grown = hero.level >= (raider ? RAIDS : GROWN.level) || war.time > GROWN.minutes * 60;
     if (!grown && this.toCamp()) return;
-    if (raider && grown && this.hunt()) return;
+    if (hero === war.flanker && hero.level >= 2) {
+      if (this.hunt()) return;
+      if (raid && raid.mode !== 'home') {
+        this.aim = 'raid';
+        this.goal = raid.centre();
+        return;
+      }
+    } else if (raider && grown && this.hunt()) return;
     if (grown && army && army.mode !== 'home') {
       this.aim = 'army';
       this.goal = army.centre();
@@ -228,7 +235,8 @@ export class Captain {
     if (health(ship) < 0.55) return null;
     const might = war.mightOf(ship) * (0.8 + 0.5 * skill);
     const helped = (site: Site) => war.might(side, site.def, 90) - (gap(ship.position, site.def) < 90 ? war.mightOf(ship) : 0);
-    const far = (site: Site) => gap(site.def, ship.position) - (site === commanders[side].clearing ? 260 : 0) - (site === this.site ? 60 : 0);
+    const priority = hero === war.flanker ? camps.sites.find(s => s.def.moon === 'onyx') : commanders[side].clearing;
+    const far = (site: Site) => gap(site.def, ship.position) - (site === priority ? 260 : 0) - (site === this.site ? 60 : 0);
     return camps.sites
       .filter((s) => s.mobs.length && gap(s.def, HOME[otherSide(side)]) > 260 && far(s) < 420)
       .filter((s) => camps.might(s) < might + helped(s) && war.might(otherSide(side), s.def, 120) < might)

@@ -49,7 +49,7 @@ export class Hangar {
   losses = 0;
   sorties = 0;
 
-  constructor(private war: WarController, readonly hero: Hero, private strike: Strike) {}
+  constructor(readonly war: WarController, readonly hero: Hero, private strike: Strike) {}
   get rank() { return Math.max(0, Math.min(3, Math.floor((this.hero.level - 3) / 3))); }
   get ready() { return 2 - this.repairs.length - this.flights.filter((f) => !f.reserve).length; }
   get fighterTime() { return 7 * (1 - this.hero.effects.cool); }

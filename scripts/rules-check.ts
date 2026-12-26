@@ -1250,5 +1250,33 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
   check('one of them pays less than in Haven Reach', WILD.worth < 1);
 }
 
+{
+  const war = new WarController('works_mason', 'even', { twinFangs: true });
+  const engine = war.createEngine();
+  const [lead, flank] = war.rivals;
+  war.teach(war.player, 20, war.player.ship.position);
+  war.teach(lead, 20, lead.ship.position);
+  check('solo XP and Normal captain rewards', war.player.xp === 25 && lead.xp === 16);
+  const [near, far] = war.crafts.tide.filter(s => s.craft!.kind === 'frigate');
+  Object.assign(near.position, war.player.ship.position);
+  near.position.z += 35;
+  Object.assign(far.position, war.player.ship.position);
+  far.position.z += 140;
+  engine.update(0.05);
+  check('only nearby escorts benefit from the solo pilot',
+    near.craft!.lead === 1.25 && near.craft!.shelter === 0.85 &&
+    far.craft!.lead === 1 && war.command.tide!.craft!.lead === 1);
+  check('Twin Fangs keeps a solo hero even with a saved Mason', war.heroes.length === 3 && !war.mate && !war.player.works && war.heroesOf('tide').length === 1);
+  check('two different CPU ships fight together', lead.setup !== flank.setup && war.heroesOf('cinder').length === 2 && lead.ship.team === flank.ship.team);
+  check('each expansion has its own defenders', war.moons.length === 9 && war.moons.every(m => m.refinery || war.camps.sites.some(s => s.def.moon === m.def.id)));
+  check('the captains start on separate approaches', lead.ship.position.x > 0 && flank.ship.position.x < 0);
+  for (let i = 0; i < 100; i++) engine.update(0.05);
+  check('both CPU captains fly', war.rivals.every(h => Math.abs(h.ship.position.x) > 65));
+  Object.assign(flank.ship.position, war.player.ship.position);
+  check('the second enemy can be spotted independently', war.rivalSeen(flank) && !war.rivalSeen(lead));
+  const glass = new WarController('works_mason');
+  check('Glass Moons keeps its original crew and moons', glass.rivals.length === 1 && !!glass.mate && glass.moons.length === 7);
+}
+
 console.log(failed ? `${failed} failed` : 'all fine');
 if (failed) process.exitCode = 1;

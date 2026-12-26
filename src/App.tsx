@@ -35,10 +35,10 @@ const hasOwnScreen = (m: Mission) => !!(m.isHuntingZone || m.isCombatTest || m.i
 export default function App() {
   const [currentShipClass, setCurrentShipClass] = useState<ShipClass>(PLAYABLE_SHIP_ARCHETYPES.vanguard_brawler);
   const [currentMission, setCurrentMission] = useState<Mission>(() => {
-    // ?duel, ?storm, ?sun, ?zone, ?war, ?test and ?yard open the duel, a raid, the hunting zone, the war, the combat test or the shipyard, and so does the published page (see scripts/build-page.mjs)
+    // ?duel, ?storm, ?sun, ?zone, ?war, ?fangs, ?test and ?yard open the duel, a raid, the hunting zone, the war, the combat test or the shipyard, and so does the published page (see scripts/build-page.mjs)
     const asked = new URLSearchParams(window.location.search);
-    const start = ['duel', 'storm', 'sun', 'zone', 'war', 'test', 'yard'].find((name) => asked.has(name)) ?? document.documentElement.dataset.start;
-    return MISSIONS.find((m) => (start === 'duel' ? m.isDuel : start === 'storm' ? m.raid === 'singingStorm' : start === 'sun' ? m.raid === 'hollowSun' : start === 'zone' ? m.isHuntingZone : start === 'war' ? m.isWar : start === 'yard' ? m.isShipyard : start === 'test' ? m.isCombatTest : m.isBossRaidMode)) ?? MISSIONS[0];
+    const start = ['duel', 'storm', 'sun', 'zone', 'war', 'fangs', 'test', 'yard'].find((name) => asked.has(name)) ?? document.documentElement.dataset.start;
+    return MISSIONS.find((m) => (start === 'duel' ? m.isDuel : start === 'storm' ? m.raid === 'singingStorm' : start === 'sun' ? m.raid === 'hollowSun' : start === 'zone' ? m.isHuntingZone : start === 'fangs' ? m.id === 'mission_twin_fangs' : start === 'war' ? m.isWar : start === 'yard' ? m.isShipyard : start === 'test' ? m.isCombatTest : m.isBossRaidMode)) ?? MISSIONS[0];
   });
   const [raidRole, setRaidRole] = useState<RaidRole>('tank');
 
@@ -389,7 +389,7 @@ export default function App() {
 
   const raidKit = RAIDS.find((kit) => kit.id === currentMission.raid);
   if (raidKit) return <RaidScreen key={raidKit.id} kit={raidKit} mission={currentMission} onSelectMission={selectMission} />;
-  if (currentMission.isWar) return <WarScreen mission={currentMission} onSelectMission={selectMission} />;
+  if (currentMission.isWar) return <WarScreen key={currentMission.id} mission={currentMission} onSelectMission={selectMission} />;
   if (currentMission.isShipyard) return <Shipyard mission={currentMission} onSelectMission={selectMission} />;
   if (currentMission.isCombatTest) return <CombatTest mission={currentMission} onSelectMission={selectMission} />;
   if (currentMission.isHuntingZone) return <HuntingZone mission={currentMission} onSelectMission={selectMission} />;

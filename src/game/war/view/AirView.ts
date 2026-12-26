@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { bearing, gap } from '../craft';
-import { MOONS } from '../warData';
 import { MOON_DEPTH } from '../WarController';
 import type { Hangar } from '../osprey';
 
@@ -46,7 +45,7 @@ export class AirView {
       const height = 0.9 + Math.min(1, gap(ship.position, p) / 12) * (3 + i * 0.38);
       // Climb above the surface on routes across a moon.
       let y = height;
-      for (const moon of MOONS) {
+      for (const { def: moon } of air.war.moons) {
         const d = gap(p, moon);
         if (d < moon.radius) y = Math.max(y, Math.sqrt(moon.radius ** 2 - d ** 2) - MOON_DEPTH + height);
       }

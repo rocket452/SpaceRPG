@@ -15,6 +15,7 @@ import { type Advice, advice, alert, incoming, SIDE_NAMES } from '../zone/mobAdv
 import { isDown, knockOut, nearestGap, type Part, PART_TUNING, runParts, wholeParts } from '../zone/parts';
 import { type Camp, type MobDef, MOBS, ZONE_TUNING } from '../zone/zoneData';
 import { buildMob } from '../zone/zoneShips';
+import { FANG_CAMPS } from './twinFangs';
 import { type CampDef, CAMPS_OF_WAR, COLOSSUS, COLOSSUS_DEF, RANK, WILD, type WildKind } from './campData';
 import { flyColossus } from './colossus';
 import { bearing, buildCraftState, gap, roll, type Spot } from './craft';
@@ -50,7 +51,7 @@ export class Camps implements MobWorld {
   private warned = false;
 
   constructor(private readonly war: WarController) {
-    this.sites = CAMPS_OF_WAR.map((def) => ({
+    this.sites = (war.twinFangs ? FANG_CAMPS : CAMPS_OF_WAR).map((def) => ({
       def, mobs: [], back: def.kind === 'great' ? COLOSSUS.first : 0,
       camp: { id: def.id, x: def.x, z: def.z, spread: def.kind === 'great' ? 6 : 15, levels: [def.level, def.level], mobs: [], respawn: 0 },
     }));

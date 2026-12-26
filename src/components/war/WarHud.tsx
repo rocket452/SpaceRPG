@@ -121,7 +121,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
   const order = war.commanders.tide.opening?.card();
   const pirates = !!order && !order.steps[0].done && !war.commanders.tide.muster && !war.commanders.tide.army;
   const hint = order ? null : hintOf(war);
-  const crew = ranks.rally && !hero.works && !ship.isDestroyed ? followers(war, hero).length : 0;
+  const crew = (war.twinFangs || ranks.rally) && !hero.works && !ship.isDestroyed ? followers(war, hero).length : 0;
   const { tricks } = hero;
   const messages = war.messages.filter((m) => war.time - m.at < 14).slice(-4);
   const status = ship.isDestroyed ? 'Lost' : jump.running ? 'Jumping' : hero.docked ? (war.time - hero.lastHit > 1.5 ? 'At your base, repairing' : 'At your base') : !hero.calm ? 'In combat' : hero.hidden ? 'Hidden in the belt' : 'All quiet';
@@ -160,6 +160,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
       <div className={`${PANEL} absolute left-3 top-3 w-60 px-3 py-2.5`}>
         <div className="flex items-baseline justify-between">
           <span className="font-bold text-white">{setup.title}</span>
+          {war.twinFangs && <span className="text-xs text-teal-200" title="Warships within 90 m deal 25% more damage and take 15% less">Boosting {crew}</span>}
           <span className="text-sm text-amber-200">Level {level}</span>
         </div>
         <div className="flex items-center justify-between text-xs text-slate-300">
@@ -321,15 +322,15 @@ const BigMap: React.FC<{ war: WarController; onClose: () => void }> = ({ war, on
     ['Crystal mined', (s) => nf(war.commanders[s].mined)],
     ['Gun level', (s) => war.commanders[s].guns + 1],
     ['Armour level', (s) => war.commanders[s].armour + 1],
-    ['Hero level', (s) => war.heroes.find((h) => h.side === s)!.level],
+    ['Hero level', (s) => s === 'tide' ? war.player.level : war.rivals.map(h => h.level).join(' / ')],
     ['Camps cleared', (s) => war.camps.taken[s]],
-    ['Hero victories', (s) => war.heroes.find((h) => h.side === s)!.kills],
+    ['Hero victories', (s) => s === 'tide' ? war.player.kills : war.rivals.map(h => h.kills).join(' / ')],
   ];
   return (
     <div className="pointer-events-auto absolute inset-0 flex items-center justify-center bg-black/50" onClick={onClose}>
       <div className={`${PANEL} !bg-[#071621]/95 p-3`} onClick={(e) => e.stopPropagation()}>
         <div className="mb-2 flex items-center justify-between">
-          <span className="font-bold text-white">Glass Moons</span>
+          <span className="font-bold text-white">{war.twinFangs ? 'Twin Fangs · 1 vs 2' : 'Glass Moons'}</span>
           <span className="text-sm text-slate-300">Click to fly there</span>
           <button onClick={onClose} aria-label="Close map" className="rounded p-1 text-slate-200 hover:bg-slate-700"><X size={16} /></button>
         </div>
@@ -351,7 +352,7 @@ const BigMap: React.FC<{ war: WarController; onClose: () => void }> = ({ war, on
             <div className="mt-4 space-y-1.5 text-xs text-slate-300">
               <div className="flex items-center gap-2"><i className="h-2.5 w-2.5 rotate-45 bg-slate-200" />Station</div>
               <div className="flex items-center gap-2"><i className="h-2 w-2 rounded-full bg-slate-200" />Ship</div>
-              <div className="flex items-center gap-2"><i className="h-3 w-3 rounded-full border-2 border-white bg-[#ff4a3a]" />Enemy hero</div>
+              <div className="flex items-center gap-2"><i className="h-3 w-3 rounded-full border-2 border-white bg-[#ff4a3a]" />{war.twinFangs ? war.rivals.map(h => h.setup.title).join(' / ') : 'Enemy hero'}</div>
               <div className="flex items-center gap-2"><i className="h-2.5 w-3 [clip-path:polygon(50%_0,100%_100%,0_100%)]" style={{ background: WILD.color }} />Camp, hollow once it is cleared</div>
               <div className="flex items-center gap-2"><i className="h-0 w-4 border-t-2 border-dashed border-[#ffd05c]" />Plans of your fleet</div>
               <p className="pt-1 leading-snug">You see enemies within {WAR.sight} m of your ships and stations. Inside a belt you are hidden from everybody who is not close.</p>

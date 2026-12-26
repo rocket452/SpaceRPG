@@ -191,7 +191,7 @@ export class WarView implements MapView {
       const hero = war.heroes[i];
       // Faint while the player could lead the ships in it, bright while somebody does
       const ready = hero === war.player && !!hero.ranks.rally && !hero.works && !hero.rallyWait && !hero.docked && followers(war, hero).length >= LEAD.worth;
-      mesh.visible = !!hero && (hero.rally > 0 || ready) && !hero.ship.isDestroyed;
+      mesh.visible = !!hero && (hero.rally > 0 || ready || (war.twinFangs && hero === war.player)) && !hero.ship.isDestroyed;
       if (!mesh.visible) return;
       mesh.position.set(hero.ship.position.x, -0.5, hero.ship.position.z);
       lightZone(mesh, new THREE.Color(FLEETS[hero.side].color).getHex(), hero.rally > 0 ? 0.05 : 0, hero.rally > 0 ? 0.6 * Math.min(1, hero.rally) : 0.13, false);

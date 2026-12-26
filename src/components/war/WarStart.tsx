@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { WAR_SHIPS } from '../../game/war/warShips';
+import { FIGHTERS, WAR_SHIPS } from '../../game/war/warShips';
 import { FLEETS, LEVELS, type LevelId } from '../../game/war/warData';
 import { classOf } from '../../game/zone/zoneShips';
 import { FullscreenButton } from '../FullscreenButton';
@@ -56,8 +56,19 @@ const KEYS: [string, string][] = [
   ['J', 'join the fleet'], ['K', 'fly home'], ['B', 'shop'], ['M', 'map'], ['P', 'pause'],
 ];
 
-export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave: () => void }> = ({ onStart, onLeave }) => {
-  const [choice, setChoice] = useState(loadChoice);
+export const WarStart: React.FC<{ twinFangs: boolean; onStart: (choice: WarChoice) => void; onLeave: () => void }> = ({ twinFangs, onStart, onLeave }) => {
+  const ships = twinFangs ? FIGHTERS : WAR_SHIPS;
+  const rules: [string, string][] = twinFangs ? [
+    ['One against two.', 'Your commander runs the fleet. You are its only hero. Destroy the shared Cinder command station.'],
+    ['Solo bonus.', 'Earn 25% more XP and credit rewards. Tide extracts 12% more crystal.'], RULES[2],
+    ['Watch both flanks.', 'One captain raids exposed refineries. Intercept it before the two enemies regroup.'],
+    ['Lead the fleet.', 'Ships within 90 m of you deal 25% more damage and take 15% less. Press J to join them.'],
+    RULES[5],
+  ] : RULES;
+  const [choice, setChoice] = useState(() => {
+    const saved = loadChoice();
+    return ships.some(s => s.classId === saved.classId) ? saved : { ...saved, classId: ships[0].classId };
+  });
   const pick = (part: Partial<WarChoice>) => setChoice({ ...choice, ...part });
   const start = (classId = choice.classId) => {
     const final = { ...choice, classId };
@@ -66,20 +77,20 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
     } catch { /* it only remembers the choice */ }
     onStart(final);
   };
-  const stages = useShipStages(WAR_SHIPS.map((s) => {
+  const stages = useShipStages(ships.map((s) => {
     const { modelType, faction } = classOf(s);
     return { model: modelType, faction };
-  }), WAR_SHIPS.findIndex((s) => s.classId === choice.classId));
+  }), ships.findIndex((s) => s.classId === choice.classId));
   const level = LEVELS.find((l) => l.id === choice.level)!;
-  const chosen = WAR_SHIPS.find((z) => z.classId === choice.classId)!;
+  const chosen = ships.find((z) => z.classId === choice.classId)!;
 
   return (
     <div className="absolute inset-0 z-50 overflow-y-auto bg-[#06131d]/95 text-slate-100">
       <div className="mx-auto flex min-h-full max-w-6xl flex-col justify-center gap-4 px-5 py-4">
         <div className="flex items-end justify-between gap-3">
           <div>
-            <h1 className="text-3xl font-bold text-white">Glass Moons</h1>
-            <p className="mt-1 text-slate-300">The {FLEETS.tide.name} and the {FLEETS.cinder.name} fight a war over seven moons. You are the hero of one side.</p>
+            <h1 className="text-3xl font-bold text-white">{twinFangs ? 'Twin Fangs' : 'Glass Moons'}</h1>
+            <p className="mt-1 text-slate-300">{twinFangs ? '1 vs 2 CPU  ·  Nine moons, two crossings. Break through to the Cinder command station.' : <>The {FLEETS.tide.name} and the {FLEETS.cinder.name} fight a war over seven moons. You are the hero of one side.</>}</p>
           </div>
           <div className="flex shrink-0 gap-2 text-sm">
             <button onClick={onLeave} className="rounded-lg border border-slate-600 px-4 py-2 text-slate-200 hover:bg-slate-800">Other missions</button>
@@ -88,7 +99,7 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
         </div>
 
         <div className="grid auto-cols-fr grid-flow-col gap-2.5" role="radiogroup" aria-label="Ship">
-          {WAR_SHIPS.map((ship, i) => {
+          {ships.map((ship, i) => {
             const on = ship.classId === choice.classId;
             return (
               <button key={ship.classId} role="radio" aria-checked={on} onClick={() => pick({ classId: ship.classId })} onDoubleClick={() => start(ship.classId)}
@@ -120,7 +131,7 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
               : <p><b className="text-white">R Rally.</b> The warships near you go for your target and hit harder.</p>}
           </div>
           <div className="grid grid-cols-2 content-start gap-x-5 gap-y-2 text-[13px]">
-            {RULES.map(([what, more]) => <p key={what} className="border-l-2 border-cyan-300/50 pl-2.5 leading-snug"><b className="text-white">{what}</b> {more}</p>)}
+            {rules.map(([what, more]) => <p key={what} className="border-l-2 border-cyan-300/50 pl-2.5 leading-snug"><b className="text-white">{what}</b> {more}</p>)}
           </div>
         </div>
 
@@ -130,7 +141,7 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
           </div>
           <div className="flex shrink-0 items-end gap-3">
             <div>
-              <div className="mb-1 max-w-64 text-right text-xs text-slate-300">{level.text}</div>
+              <div className="mb-1 max-w-64 text-right text-xs text-slate-300">{twinFangs ? ({ calm: 'Slower captains, half rewards and lower Cinder income.', even: 'Skilled captains earn 80% rewards. Standard fleet income.', hard: 'Veterans earn full rewards and extra fleet income.' })[level.id] : level.text}</div>
               <div className="flex justify-end gap-1" role="radiogroup" aria-label="Difficulty">
                 {LEVELS.map((l) => (
                   <button key={l.id} role="radio" aria-checked={l.id === choice.level} onClick={() => pick({ level: l.id })}

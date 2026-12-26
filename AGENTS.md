@@ -190,6 +190,8 @@ No weapon should be the only good choice, and every sensible build should win at
 
 ## Glass Moons
 
+`?fangs` opens Twin Fangs. One Tide pilot faces two independent Cinder captains sharing one fleet and command station. `twinFangs.ts` defines the nine moons and camps. The second captain opens at Onyx and prioritizes raids. Keep Mason out of this roster because it brings a fourth pilot. Simulate with `npx tsx scripts/war-sim.ts 3 even 0.8 vanguard_brawler --fangs`.
+
 `?war` opens the war (`src/game/war/`, screen in `components/war/`): two computer commanders mine crystal moons, build stations and ships and attack each other, and the player flies one hero ship of the Tide Fleet. The Cinder Fleet has a hero too. The war ends when a command station falls, usually after 15 to 25 minutes. Nothing is saved but the last choice of ship and difficulty.
 
 - `warData.ts` holds the numbers of the war: ships, stations, moons, belts, difficulty and `WAR`. `heroes.ts` has levels and abilities, `items.ts` the shop at the base.
