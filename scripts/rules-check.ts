@@ -7,18 +7,19 @@ import { noJump, runJump } from '../src/game/jumpDrive';
 import * as THREE from 'three';
 import { SpaceCombatEngine } from '../src/game/spaceCombatEngine';
 import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
-import { HERO, canRaise, learn, raise, xpToNext } from '../src/game/war/heroes';
+import { HERO, TRACKS, canRaise, learn, raise, xpToNext } from '../src/game/war/heroes';
 import { ITEMS, ROOM } from '../src/game/war/items';
 import { nextTurn, rockGap, wayLength } from '../src/game/war/belts';
 import { CAMPS_OF_WAR, COLOSSUS, WILD } from '../src/game/war/campData';
 import { FANG_CAMPS, FANG_MOONS } from '../src/game/war/twinFangs';
 import { MUSTER } from '../src/game/war/Commander';
+import { HALBERD } from '../src/game/war/halberd';
 import { MASON } from '../src/game/war/mason';
 import { HARROW, type Harrow, LANCE } from '../src/game/war/harrow';
 import { MAGPIE, type Magpie } from '../src/game/war/magpie';
 import { followers, rallyRest } from '../src/game/war/rally';
 import { RAMPART, type Rampart } from '../src/game/war/rampart';
-import { WAR_SHIPS } from '../src/game/war/warShips';
+import { FIGHTERS, WAR_SHIPS } from '../src/game/war/warShips';
 import { HELP, patientFor } from '../src/game/war/support';
 import { WarController } from '../src/game/war/WarController';
 import { CRAFT, HOME, MOONS, SIDES_OF_WAR, SITES, WAR, WAR_SIZES } from '../src/game/war/warData';
@@ -157,17 +158,17 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   ];
   for (const [name, weapons] of flown) {
     const guns = gunsOf(weapons);
+    const fields = guns.reduce((sum, { weapon }) => sum + (weapon.firingArc === 'broadside' ? 2 : 1), 0); // one gun can cover both sides
     const drawn = createWeaponArcs(weapons, 5.5, true).children.filter((c) => c.userData.gun !== undefined);
     const arcs = drawn.filter((c) => !c.userData.number) as THREE.Mesh<THREE.RingGeometry>[];
-    check(`${name}: an arc for each gun, and a number if there are several`, arcs.length === guns.length && drawn.length - arcs.length === (guns.length > 1 ? guns.length : 0), [arcs.length, drawn.length]);
+    check(`${name}: an arc for each gun, and a number if there are several`, arcs.length === fields && drawn.length - arcs.length === (guns.length > 1 ? fields : 0), [arcs.length, drawn.length]);
     check(`${name}: each in the colour of its button, and no two the same`, guns.every(({ index }, i) => arcs.find((a) => a.userData.gun === index)!.userData.baseColor === new THREE.Color(gunColor(i)).getHex()) && new Set(arcs.map((a) => a.userData.baseColor)).size === guns.length);
     const wrong = guns.filter(({ weapon, index }) => {
-      const arc = arcs.find((a) => a.userData.gun === index)!;
-      const { thetaStart, thetaLength } = arc.geometry.parameters;
-      return Array.from({ length: 72 }, (_, i) => ((i + 0.5) * Math.PI) / 36).some((way) => { // seen from the bow, +X is on the left
+      const parts = arcs.filter((a) => a.userData.gun === index).map((a) => a.geometry.parameters);
+      return Array.from({ length: 72 }, (_, i) => ((i + 0.4) * Math.PI) / 36).some((way) => { // never on the edge of an arc. Seen from the bow, +X is on the left
         const at = new THREE.Vector3(Math.sin(way), 0, Math.cos(way));
         const flat = at.clone().applyEuler(new THREE.Euler(Math.PI / 2, 0, 0)); // back into the plane that it was drawn in
-        const inside = ((Math.atan2(flat.y, flat.x) - thetaStart + 8 * Math.PI) % (2 * Math.PI)) < thetaLength;
+        const inside = parts.some(({ thetaStart, thetaLength }) => ((Math.atan2(flat.y, flat.x) - thetaStart + 8 * Math.PI) % (2 * Math.PI)) < thetaLength);
         return inside !== SpaceCombatEngine.isInFiringArc({ x: 0, y: 0, z: 0 }, 0, { x: at.x * 20, y: 0, z: at.z * 20 }, weapon.firingArc, weapon);
       });
     });
@@ -185,7 +186,7 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
     const { guns, skills, keys, about } = guideOf(engine);
     const mine = gunsOf(engine.player.weapons);
     check(`${name}: the guide has all its guns and abilities`, guns.length === mine.length && guns.every((g, i) => g.color === gunColor(i) && g.damage > 0 && g.range === Math.round(mine[i].weapon.range))
-      && skills.length >= 2 && [...skills.map((s) => s.text), about].every((text) => text && !/undefined|NaN/.test(text)) && new Set(keys.map(([k]) => k)).size === keys.length, skills.filter((s) => !s.text || /undefined|NaN/.test(s.text)));
+      && skills.length >= (name.includes('Halberd') ? 1 : 2) && [...skills.map((s) => s.text), about].every((text) => text && !/undefined|NaN/.test(text)) && new Set(keys.map(([k]) => k)).size === keys.length, skills.filter((s) => !s.text || /undefined|NaN/.test(s.text)));
   }
 }
 
@@ -878,7 +879,7 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
     };
     return { war, engine, hero, put, foe, run };
   };
-  check('the other maps know nothing of them', WAR_SHIPS.length === 9 && [MAGPIE, HARROW, RAMPART].every((s) => WAR_SHIPS.includes(s) && !ZONE_SHIPS.some((z) => z.classId === s.classId)));
+  check('the other maps know nothing of them', WAR_SHIPS.length === 10 && [MAGPIE, HARROW, RAMPART].every((s) => WAR_SHIPS.includes(s) && !ZONE_SHIPS.some((z) => z.classId === s.classId)));
   {
     const { war, hero, put, foe, run } = arena(MAGPIE.classId);
     const magpie = hero.tricks as Magpie;
@@ -1035,6 +1036,80 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
   for (const id of ['hangars', 'matrix', 'antenna', 'fabricator']) war.buy(war.player, ITEMS.find(i => i.id === id)!);
   air!.update(0.05);
   check('carrier modules use the four standard slots', air!.alpha.planes.length === 6 && air!.alpha.planes[0].shield === 35 && air!.reach === 205 && air!.rebuild < 1 && war.player.items.length === ROOM);
+}
+
+// The Halberd has two weapons and nothing else: one gun for shields on both sides, one torpedo for hulls ahead
+{
+  const fresh = () => {
+    const war = new WarController(HALBERD.classId, 'even');
+    const engine = war.createEngine();
+    const { player: me } = war;
+    Object.assign(me.ship.position, { x: -300, z: -100 });
+    me.ship.rotation.y = 0;
+    me.ship.speed = me.ship.targetSpeed = 0;
+    ShipFlightController.initFlightState(me.ship);
+    // A battleship 40 m away in this direction, with its nose or its tail to the player
+    const at = (way: number) => {
+      const foe = war.add('cruiser', 'cinder', { x: -300 + Math.sin(way) * 40, z: -100 + Math.cos(way) * 40 }, way);
+      me.ship.targetId = foe.id;
+      return foe;
+    };
+    const reload = () => me.ship.weapons.map((w) => w.currentCooldown > 0);
+    const run = (seconds: number) => { for (let t = 0; t < seconds; t += 1 / 20) engine.update(1 / 20); };
+    return { war, engine, me, at, reload, run };
+  };
+  check('nobody else flies the Halberd', !FIGHTERS.includes(HALBERD) && new WarController(HALBERD.classId, 'even', { twinFangs: true }).player.setup !== HALBERD);
+  const deg = Math.PI / 180;
+  const reach = [0, 20, 25, 42, 48, 90, 132, 138, 180, -20, -25, -42, -48, -90, -132, -138].map((way) => {
+    const { war, at } = fresh();
+    at(way * deg);
+    return `${way}:${war.guns().map((g) => (g.mark ? g.weapon.name[0] : '')).join('')}`;
+  }).join(' ');
+  check('its cannon covers 90 degrees on each side, its torpedo 45 ahead', reach === '0:B 20:B 25: 42: 48:S 90:S 132:S 138: 180: -20:B -25: -42: -48:S -90:S -132:S -138:', reach);
+  for (const way of [90, -90]) {
+    const { war, engine, at, reload, run } = fresh();
+    const foe = at(way * deg);
+    foe.shields.back.current = foe.shields.back.max = 300;
+    const [hull, shield] = [foe.hull, 300];
+    war.fire(engine);
+    check('one cannon for both sides, with one reload', reload().join() === 'true,false', reload());
+    run(1.5);
+    const off = shield - foe.shields.back.current;
+    check('it takes a lot of the shield', off > 150 && off < 240 && foe.hull === hull, { off, hull: foe.hull });
+  }
+  const shot = (way: number, open: boolean, which?: number) => {
+    const { war, engine, at, reload, run } = fresh();
+    const foe = at(way * deg);
+    foe.hull = foe.maxHull = 3000;
+    if (open) SIDES.forEach((s) => (foe.shields[s].current = 0));
+    const before = SIDES.reduce((sum, s) => sum + foe.shields[s].current, 0);
+    war.fire(engine, which);
+    const fired = reload();
+    run(2.6);
+    return { fired: fired.join(), hull: 3000 - foe.hull, shield: before - SIDES.reduce((sum, s) => sum + foe.shields[s].current, 0), parts: foe };
+  };
+  const saved = shot(0, false);
+  check('Space saves the torpedo from a shield', saved.fired === 'false,false' && !saved.hull, saved.fired);
+  const forced = shot(0, false, 1);
+  check('2 fires it anyway, and the shield stops nearly all of it', forced.fired === 'false,true' && forced.hull === 0 && forced.shield > 20 && forced.shield < 60, [forced.fired, forced.hull, forced.shield]);
+  const bare = shot(0, true);
+  check('it breaks a bare hull', bare.fired === 'false,true' && bare.hull > 300, [bare.fired, bare.hull]);
+  {
+    const { war, at } = fresh();
+    const foe = at(0);
+    const held = (left: number) => { SIDES.forEach((s) => (foe.shields[s].current = left)); return war.guns()[1].held; };
+    check('the last sparks of a shield do not hold the torpedo back', !held(3) && !!held(20));
+  }
+  const side = shot(90, true);
+  check('the cannon hardly hurts a hull', side.hull > 30 && side.hull < 65, side.hull);
+  {
+    const { war, engine, me, run } = fresh();
+    learn(me, 1000);
+    me.credits = 5000;
+    check('levels make it stronger without points', me.level > 5 && me.points === 0 && me.ship.maxHull > HALBERD.hull && TRACKS.every((t) => !canRaise(me, t)), [me.level, me.points]);
+    check('E, Q and F do nothing', !war.useSkill(engine) && !war.useSpecial(engine) && !war.useUltimate() && war.skillWait() === 0 && war.specialWait() === 0);
+    run(5);
+  }
 }
 
 // The Mason mines and builds with the crystal of its whole fleet

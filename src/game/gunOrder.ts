@@ -2,8 +2,10 @@
 import type { Weapon } from '../types';
 
 export const isHeal = (w: Weapon): boolean => !!(w.isHealHull || w.isHealShield);
-/** Fired with the gun keys: every gun, and torpedoes that knock out a part. The others have keys of their own. */
-export const isGun = (w: Weapon): boolean => (!w.isTorpedo || !!w.disables) && !isHeal(w);
+/** Fired with the gun keys: every gun, and torpedoes made for a bare hull. The others have keys of their own. */
+export const isGun = (w: Weapon): boolean => (!w.isTorpedo || !!w.disables || !!w.against) && !isHeal(w);
+/** A shield stops nearly all of it, so the key for all guns saves it for a side without one. */
+export const forHulls = (w: Weapon): boolean => !!w.disables || (w.against?.shield ?? 1) < 0.5;
 
 /** From the left side over the bow to the right side. Guns that point aft come last. */
 const place = ({ mountAt, localFacingAngle = 0 }: Weapon) => (mountAt ? 0 : localFacingAngle > 3 ? -localFacingAngle : localFacingAngle);

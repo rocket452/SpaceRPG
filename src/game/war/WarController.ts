@@ -31,6 +31,7 @@ import type { Fleet } from './Fleet';
 import { buildHero, HERO, type Hero, learn, SKILL, tune } from './heroes';
 import { type Item, priceOf } from './items';
 import { Siege } from './siege';
+import { forHulls } from '../gunOrder';
 import { MASON, WORKS, Works } from './mason';
 import { Opening, OPENING } from './opening';
 import { fleetToJoin, followers, LEAD, meetingPoint, rallyRest } from './rally';
@@ -128,7 +129,7 @@ export class WarController implements OpenMap {
     });
 
     const chosen = warShipFor(shipId);
-    const setup = twinFangs && chosen === MASON ? FIGHTERS[0] : chosen;
+    const setup = twinFangs && !FIGHTERS.includes(chosen) ? FIGHTERS[0] : chosen;
     const others = FIGHTERS.filter((s) => s !== setup);
     const leaders = twinFangs ? others.filter(s => s.classId !== 'raider_magpie') : others;
     const foe = rival ? warShipFor(rival) : leaders[Math.floor(Math.random() * leaders.length)];
@@ -814,12 +815,14 @@ export class WarController implements OpenMap {
     }
     const foe = this.heroOf(target);
     const mine = weapon === 'torpedo_photon';
-    const plasma = weapon.includes('torpedo') && !mine;
+    const { against } = hero.ship.weapons.find((w) => w.type === weapon && w.against) ?? {};
+    const plasma = weapon.includes('torpedo') && !mine && !against;
     const big = craft?.def.size === 'large' || craft?.station;
     let [shield, hull] = [1, 1];
     if (plasma) ({ shield, hull } = PLASMA_ON);
     const battery = hero.tricks instanceof Kestrel && (weapon === 'heavy_cannon' || weapon === 'phaser_beam') ? hero.tricks : null;
     if (battery) [shield, hull] = weapon === 'heavy_cannon' ? [0.65, 1.4] : [1.15, 0.9];
+    if (against) ({ shield, hull } = against);
     if (weapon === 'piercing_bomb') hull = 1.5;
     let amount = raw * hero.damage * roll(0.95, 1.05) * (plasma ? PLASMA : 1);
     if (hero.surge > 0) amount *= 1 + SKILL.surge[hero.ranks.special];
@@ -858,6 +861,9 @@ export class WarController implements OpenMap {
       }
     }
     if (got.hull > 0 && target.hull > 0) this.stop(hero, target);
+    if (against && weapon.includes('torpedo') && this.near(target.position)) {
+      this.engine.emitEffect({ kind: 'bloom', position: { ...impact }, color: '#b6ffd0', size: got.hull > got.shield ? 7 : 3 });
+    }
     if (plasma) {
       const burst = 11 + raw / 90;
       this.engine.emitEffect({ kind: 'bloom', position: { ...impact }, color: '#ffb84d', size: burst * 0.55 });
@@ -996,7 +1002,8 @@ export class WarController implements OpenMap {
     const gain = (share: number) => `${Math.round(share * 100)}%`;
     const stats = `Hull +${gain(hull)}, shields +${gain(shield)}, damage +${gain(damage)}`;
     const forged = hero.works ? `Your whole fleet is ${gain(this.commanders[hero.side].forge)} stronger now` : stats;
-    if (hero.level === HERO.ultimate[0]) {
+    if (hero.setup.plain) this.show(`Level ${hero.level}`, hero.ranks.rally > led ? `${stats}. Your Rally is ${led ? 'stronger' : 'ready, on R'}` : stats, '#ffe08a', 4);
+    else if (hero.level === HERO.ultimate[0]) {
       this.show(`Level ${hero.level}: ${ULTIMATES[hero.setup.classId].name}`, 'Your ultimate is open. Learn it with 9, then use it with F', '#ffc24a', 7);
       soundManager.playHorn();
     } else if (HERO.ultimate.includes(hero.level)) this.show(`Level ${hero.level}`, `${forged}. Your ultimate can grow with 9`, '#ffc24a', 5);
@@ -1182,12 +1189,18 @@ export class WarController implements OpenMap {
     const foes = this.foesNear(hero.side, ship.position, 100);
     const picked = this.find(ship.targetId);
     if (picked?.mob && picked.mob.mode !== 'return' && !foes.includes(picked)) foes.push(picked);
-    return aimGuns(ship, (weapon) => this.markFor(hero, weapon, foes), (mark) => this.isOpen(mark, ship));
+    const guns = aimGuns(ship, (weapon) => this.markFor(hero, weapon, foes), (mark, weapon) => (forHulls(weapon) ? !this.barred(mark, ship, weapon) : (weapon.against?.hull ?? 1) >= 1 && this.isOpen(mark, ship)));
+    guns.forEach((g) => (g.held = !!g.mark && this.barred(g.mark, ship, g.weapon)));
+    return guns;
   }
   /** A hit from here does more than usual, or goes right into the hull. */
   private isOpen(mark: ShipEntity, from: ShipEntity): boolean {
     if (!mark.mob || mark.mob.def.sides) return this.shieldTo(mark, from) <= 0;
     return !!mark.mob.def.weak && mark.mob.vent > 0;
+  }
+  /** Whether the shield on this side would stop a good part of a shot that is made for hulls. The last sparks of one do not count. */
+  barred(mark: ShipEntity, from: ShipEntity, weapon: Weapon): boolean {
+    return forHulls(weapon) && this.shieldTo(mark, from) > weapon.baseDamage * (weapon.against?.shield ?? 1) * 0.3;
   }
   shieldTo(mark: ShipEntity, from: ShipEntity): number {
     return mark.shields[SpaceCombatEngine.calculateShieldArcHit(mark.position, mark.rotation.y, from.position)].current;
@@ -1214,6 +1227,8 @@ export class WarController implements OpenMap {
       return;
     }
     const chosen = which === undefined ? guns.filter((g) => !g.held) : guns.slice(which, which + 1);
+    const saved = guns.findIndex((g) => g.held && g.ready);
+    if (!chosen.some((g) => g.mark) && saved >= 0) return this.say(ship.position, `A shield is in the way. ${saved + 1} fires the torpedo anyway`, 'note');
     const fired = engine.trigger.press(engine, ship, chosen);
     if (fired || chosen.some((g) => g.mark)) return;
     this.aimless = 1;
@@ -1296,19 +1311,20 @@ export class WarController implements OpenMap {
   }
   skillWait = (hero: Hero = this.me): number => hero.air ? 0 : hero.tricks?.skillLeft ?? Math.max(0, ...this.skillParts(hero).map((w) => w.currentCooldown));
   skillTotal = (hero: Hero = this.me): number => hero.air ? 1 : hero.tricks?.skillTotal ?? Math.max(0, ...this.skillParts(hero).map((w) => w.cooldown));
-  private specialOf = (hero: Hero) => hero.ship.abilities.find((a) => a.id === hero.setup.special.ability)!;
-  specialWait = (hero: Hero = this.me): number => hero.air ? 0 : hero.works?.wait ?? hero.tricks?.specialLeft ?? this.specialOf(hero).currentCooldown;
-  specialTotal = (hero: Hero = this.me): number => hero.works ? hero.setup.special.cooldown : hero.air ? 1 : hero.tricks?.specialTotal ?? this.specialOf(hero).cooldown;
+  private specialOf = (hero: Hero) => hero.ship.abilities.find((a) => a.id === hero.setup.special.ability);
+  specialWait = (hero: Hero = this.me): number => hero.air ? 0 : hero.works?.wait ?? hero.tricks?.specialLeft ?? this.specialOf(hero)?.currentCooldown ?? 0;
+  specialTotal = (hero: Hero = this.me): number => hero.works ? hero.setup.special.cooldown : hero.air ? 1 : hero.tricks?.specialTotal ?? this.specialOf(hero)?.cooldown ?? 0;
 
   useSpecial(engine: SpaceCombatEngine, hero: Hero = this.me): boolean {
     const { ship, setup, ranks } = hero;
-    if (ship.isDestroyed || this.specialWait(hero) > 0) return false;
+    if (ship.isDestroyed || setup.plain || this.specialWait(hero) > 0) return false;
     if (hero.air) return hero.air.launch('bombers');
     if (hero.works) return hero.works.build('turret');
     if (hero.tricks) return hero.tricks.special();
     const rank = ranks.special;
     if (setup.classId === 'sanctuary_support') {
-      this.specialOf(hero).currentCooldown = this.specialOf(hero).cooldown;
+      const wave = this.specialOf(hero)!;
+      wave.currentCooldown = wave.cooldown;
       this.wave(hero, rank);
       return true;
     }
@@ -1548,7 +1564,8 @@ export class WarController implements OpenMap {
       return;
     }
     const close = target && gapTo(target, ship.position) < 95;
-    const wrong = !close || this.guns().some((g) => g.mark) ? null : walled(ship.position, target.position) ? 'The belt is in the way' : whyNoGun(ship, target);
+    const guns = this.guns().filter((g) => !g.held);
+    const wrong = !close || guns.some((g) => g.mark) ? null : walled(ship.position, target.position) ? 'The belt is in the way' : whyNoGun(ship, target, guns.map((g) => g.weapon));
     this.aimless = wrong ? this.aimless + dt : 0;
     this.aim = wrong && this.aimless > 0.4 ? wrong : engine.trigger.unsure ? FIRE_HINT : null;
   }

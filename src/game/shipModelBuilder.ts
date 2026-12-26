@@ -3,7 +3,7 @@ import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { Faction, ModelType } from '../types';
 import { buildLeviathan, buildGenerator } from './leviathanModel';
-import { buildHarrow, buildMagpie, buildMason, buildKestrel, buildOsprey, buildMeridian, buildRampart, buildSolace, buildWisp } from './auroraFleet';
+import { buildHalberd, buildHarrow, buildMagpie, buildMason, buildKestrel, buildOsprey, buildMeridian, buildRampart, buildSolace, buildWisp } from './auroraFleet';
 import { SUN_MODELS } from './hollowSun/view/sunModels';
 import { CREW_MODELS } from './raid/view/crewModels';
 import { STORM_MODELS } from './singingStorm/view/stormModels';
@@ -12,7 +12,7 @@ import { buildWarModel, inCinder } from './war/view/warModels';
 import { isWarModel, WAR_SIZES } from './war/warData';
 import { buildHauler, buildJelly, buildMender, buildRay, buildSkiff, buildLeader, rockGeometry } from './zone/view/mobModels';
 
-const AURORA = { dreadnought: buildMeridian, interceptor: buildWisp, support: buildSolace, kestrel: buildKestrel, osprey: buildOsprey, mason: buildMason, magpie: buildMagpie, harrow: buildHarrow, rampart: buildRampart };
+const AURORA = { dreadnought: buildMeridian, interceptor: buildWisp, support: buildSolace, kestrel: buildKestrel, halberd: buildHalberd, osprey: buildOsprey, mason: buildMason, magpie: buildMagpie, harrow: buildHarrow, rampart: buildRampart };
 const MOB_MODELS = { mob_ray: buildRay, mob_skiff: buildSkiff, mob_leader: buildLeader, mob_hauler: buildHauler, mob_mender: buildMender, mob_jelly: buildJelly, mob_colossus: buildColossus };
 
 export class ShipModelBuilder {
@@ -300,6 +300,7 @@ export class ShipModelBuilder {
       case 'interceptor':
       case 'support':
       case 'kestrel':
+      case 'halberd':
       case 'osprey':
       case 'mason':
       case 'magpie':
@@ -1244,6 +1245,7 @@ export class ShipModelBuilder {
       dreadnought: [3.54, -0.1, 1.0],
       support: [2.42, 0.5, -1.8],
       kestrel: [3, 0.45, -1],
+      halberd: [3.05, -0.2, -1.6],
       osprey: [3.1, 0.55, -2.7],
       mason: [2.76, -0.45, -1.4],
       magpie: [3.75, 0.12, -1.7],
@@ -1308,6 +1310,7 @@ export class ShipModelBuilder {
       case 'shield_breaker':
       case 'support':
       case 'kestrel':
+      case 'halberd':
       case 'osprey':
       case 'mason':
         return 6.5;
@@ -1366,6 +1369,7 @@ export class ShipModelBuilder {
       case 'shield_breaker':
       case 'support':
       case 'kestrel':
+      case 'halberd':
       case 'osprey':
       case 'mason':
         return 3.6;

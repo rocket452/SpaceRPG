@@ -1,4 +1,5 @@
 import { hold } from './hold';
+import { forHulls } from './gunOrder';
 import { chooseSide, noteHit, recharge } from './shieldRecharge';
 import {
   Asteroid,
@@ -1385,7 +1386,7 @@ export class SpaceCombatEngine {
         color: weapon.color,
         lifetime: guided?.life ?? 4.0,
         homing: guided && (guided.turn * Math.PI) / 180,
-        seeksGap: !!weapon.disables,
+        seeksGap: forHulls(weapon),
         scale: guided && 1.6, // slow enough to look at
       });
 

@@ -249,3 +249,26 @@ export function buildKestrel() {
   body.add(reactor);
   return body;
 }
+
+/** Halberd: a plain hull with a torpedo tube in the bow, and one cannon on its back that points to both sides. */
+export function buildHalberd() {
+  const k = new Kit();
+  k.disc([0, 0, 0], halves([[0, 4.4], [0.75, 3.7], [1.25, 1.6], [1.35, -1.2], [0.9, -3.4], [0, -3.9]]),
+    [[0.72, 0.34], [0.58, 0.64], [0.22, 0.96], [0, 1], [-0.34, 0.9], [-0.6, 0.5]],
+    (l, i) => l < 0 ? A.night : [A.pearl, i % 2 ? A.shell : A.pearl, A.teal, A.night, A.mist][l]);
+  // The torpedo looks out of its tube
+  k.bar([0, -0.1, 2.4], [0, -0.1, 4.9], 0.62, 0.5, A.deep, 8);
+  k.bar([0, -0.1, 4.3], [0, -0.1, 4.6], 0.62, 0.62, A.gold, 8);
+  k.ball([0, -0.1, 4.9], 0.34, (r, i) => ((r + i) % 2 ? 0xe6ffee : 0x5be58c), k.glow);
+  // The cannon
+  k.bar([0, 0.5, -0.5], [0, 1.0, -0.5], 0.85, 0.72, A.deep, 8);
+  k.disc([0, 1.25, -0.5], oval(0.78, 0.6, 8), [[0.34, 0.6], [0.1, 1], [-0.28, 0.95]], (l, i) => (l < 0 ? A.pearl : i % 2 ? A.shell : A.pearl));
+  k.both(() => {
+    k.bar([0.4, 1.25, -0.5], [2.15, 1.25, -0.5], 0.3, 0.2, A.mist, 8);
+    k.bar([1.95, 1.25, -0.5], [2.3, 1.25, -0.5], 0.3, 0.3, A.gold, 8);
+    k.bar([2.3, 1.25, -0.5], [2.42, 1.25, -0.5], 0.2, 0.16, 0x3fb4ff, 8, k.glow);
+    k.wing([[[0.9, 0, 0.8], [0.9, 0, -2.6], 0.3], [[2.5, -0.25, -1.2], [2.5, -0.25, -3.2], 0.18]], (_, i) => (i % 3 === 0 ? A.teal : A.pearl));
+    k.nacelle(2.6, -0.25, -0.6, -4.6, 0.46, [A.pearl, A.shell, A.night], A.gold, A.glow);
+  });
+  return k.finish('halberd');
+}

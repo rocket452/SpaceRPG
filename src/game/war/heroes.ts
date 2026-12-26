@@ -47,6 +47,7 @@ export const xpToNext = (level: number) => 65 + 20 * (level - 1) + 9 * (level - 
 /** What a point can go into. The order is that of the keys 6 to 9. */
 export type Track = 'passive' | 'skill' | 'special' | 'ultimate';
 export const TRACKS: Track[] = ['passive', 'skill', 'special', 'ultimate'];
+export const tracksOf = (setup: WarShip): Track[] => (setup.plain ? [] : TRACKS);
 export const MOST: Record<Track, number> = { passive: 4, skill: 4, special: 4, ultimate: 3 };
 
 export interface Hero {
@@ -176,7 +177,7 @@ export function buildHero(id: string, name: string, setup: WarShip, side: Side, 
   ship.team = TEAM[side];
   if (side === 'cinder') ship.faction = 'cinder';
   const hero: Hero = {
-    ship, setup, side, level: 1, xp: 0, credits: WAR.credits, points: 1, ranks: { passive: 0, skill: 1, special: 1, ultimate: 0, rally: 0 }, items: [], effects: { ...NOTHING }, damage: 1,
+    ship, setup, side, level: 1, xp: 0, credits: WAR.credits, points: setup.plain ? 0 : 1, ranks: { passive: 0, skill: 1, special: 1, ultimate: 0, rally: 0 }, items: [], effects: { ...NOTHING }, damage: 1,
     jump: noJump(), lastHit: -99, lastShot: -99, calm: true, docked: true, hidden: false, gone: 0, rally: 0, rallyWait: 0, rallyFull: 0, joining: false, rallied: 0, ult: noUltimate(), usual: null, relics: [], relic: null, rescueWait: 0, heartWait: 0, phaseWait: 0, stallWait: 0, phased: 0, streak: 0, pressed: 0, drawn: null, surge: 0, kills: 0, hunted: 0, hurt: { engines: 0, weapons: 0, shields: 0 }, deaths: 0, dealt: 0, back: 0, mended: 0, owed: 0, works: null, tricks: null, slip: 0,
   };
   tune(hero, true);
@@ -234,7 +235,7 @@ export function learn(hero: Hero, xp: number): boolean {
   while (hero.level < HERO.maxLevel && hero.xp >= xpToNext(hero.level)) {
     hero.xp -= xpToNext(hero.level);
     hero.level++;
-    hero.points++;
+    if (!hero.setup.plain) hero.points++;
     up = true;
   }
   if (hero.level >= HERO.maxLevel) hero.xp = 0;

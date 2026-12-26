@@ -347,6 +347,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
             {hero.air && <FlightDeck air={hero.air} face={face} />}
           </div>
           <div className="pointer-events-auto flex gap-2">
+            {setup.plain ? <div className="flex w-28 flex-col justify-end"><FireSlot guns={guns} onFire={props.onFire} /></div> : <>
             {ability('passive', '6', <FireSlot guns={guns} onFire={props.onFire} />)}
             {ability('skill', '7', works ? <Slot hotkey={`E, ${Math.floor(works.load)} of ${works.hold}`} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={0} total={1} charge={Math.min(1, works.load / works.hold)} fill={works.load > works.hold + 1 ? 'bg-[#8a5a1c]' : 'bg-[#1f6a72]'} active={!!works.digging} dim={!works.digging && (works.load >= works.brim - 0.01 || !works.moonNear())} onDown={props.onSkillDown} />
               : tricks ? (() => {
@@ -358,6 +359,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
               : <Slot hotkey={reactor ? "Hold Q" : "Q"} dim={grounded} name={setup.special.name} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} onDown={aimer ? () => aimer.beginAim() : props.onSpecial} onUp={aimer ? () => aimer.releaseAim() : undefined} />)}
             {ability('ultimate', '9', <Slot hotkey={ranks.ultimate ? 'F' : level < HERO.ultimate[0] ? `From level ${HERO.ultimate[0]}` : 'Learn it with 9'} name={ultimate.name} hint={ultimate.text(Math.max(1, ranks.ultimate))} wait={hero.ult.left > 0 ? 0 : hero.ult.wait} total={hero.ult.full}
               dim={!ranks.ultimate} active={hero.ult.left > 0} now={!!ranks.ultimate && !hero.ult.wait && !hero.calm} onDown={props.onUltimate} />)}
+            </>}
             {ability('rally', '', works ? <Slot hotkey={`R, ${works.priceOf('refinery')} crystal`} name="Refinery" hint={upgradeOf(setup, 'rally').text(ranks.rally)} wait={war.specialWait()} total={war.specialTotal()} note={costNote(war, 'refinery')} active={works.order?.kind === 'refinery'} dim={typeof works.siteFor('refinery') === 'string'} onDown={props.onRally} />
               : <Slot hotkey={ranks.rally ? `R, ${crew} ${crew === 1 ? 'ship' : 'ships'}` : 'From level 3'} now={crew >= LEAD.worth && !hero.rallyWait && !hero.calm} name="Rally" hint={upgradeOf(setup, 'rally').text(Math.max(1, ranks.rally))} wait={hero.rallyWait} total={war.rallyTotal()} dim={!ranks.rally || (!crew && !hero.rallyWait)} active={hero.rally > 0} onDown={props.onRally} />)}
           </div>

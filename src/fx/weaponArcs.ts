@@ -20,6 +20,8 @@ export interface ArcData {
   lane?: boolean;
   /** The number of its key. */
   number?: boolean;
+  /** One of two arcs of the same gun: 1 on the left, -1 on the right. */
+  side?: 1 | -1;
 }
 
 const AHEAD = (3 * Math.PI) / 2;
@@ -80,22 +82,24 @@ export function createWeaponArcs(weapons: Weapon[], shieldRadius = 5.5, numbers 
   const guns = gunsOf(weapons);
   let circles = 0;
   guns.forEach(({ weapon, index }, key) => {
-    const { id, firingArc: arcType, range = 88, guided } = weapon;
+    const { id, firingArc: arcType, range = 88, disables } = weapon;
     const data: ArcData = { arcType, baseColor: new THREE.Color(gunColor(key)).getHex(), gun: index, id };
     const sectors = sectorsOf(weapon);
+    const sideOf = (middle: number) => (sectors.length < 2 ? undefined : Math.cos(middle) > 0 ? 1 : -1);
     sectors.forEach(([start, length]) => {
       const whole = length > 6.28;
       // Circles of the same size lie inside each other, and inside the rims of the other guns
       const outer = whole ? range - 2 * ++circles : range;
-      lay(createSector(whole || guided ? outer - 1.6 : inner, outer, start, length, data.baseColor), { ...data, whole, rim: !!guided, wide: length > 2.2 }, guided ? 0.04 : -0.02);
+      lay(createSector(whole || disables ? outer - 1.6 : inner, outer, start, length, data.baseColor), { ...data, whole, rim: !!disables, wide: length > 2.2, side: sideOf(start + length / 2) }, disables ? 0.04 : -0.02);
     });
     if (!numbers || guns.length < 2 || !sectors.length) return;
-    const [start, length] = sectors[0];
-    const middle = length > 6.28 ? AHEAD + (circles % 2 ? 1.1 : -1.1) : start + length / 2;
-    const number = createNumber(key + 1, gunColor(key));
-    number.position.set(Math.cos(middle) * inner * 1.45, 0.3, -Math.sin(middle) * inner * 1.45);
-    number.userData = { ...data, number: true } satisfies ArcData;
-    arcs.add(number);
+    sectors.forEach(([start, length]) => {
+      const middle = length > 6.28 ? AHEAD + (circles % 2 ? 1.1 : -1.1) : start + length / 2;
+      const number = createNumber(key + 1, gunColor(key));
+      number.position.set(Math.cos(middle) * inner * 1.45, 0.3, -Math.sin(middle) * inner * 1.45);
+      number.userData = { ...data, number: true, side: sideOf(middle) } satisfies ArcData;
+      arcs.add(number);
+    });
   });
 
   // Weapons with keys of their own share one arc if they shoot the same way, and need none where a gun reaches as far

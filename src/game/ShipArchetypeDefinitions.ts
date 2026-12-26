@@ -397,6 +397,15 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
     },
   },
 
+  trial_halberd: {
+    id: 'trial_halberd', name: 'Halberd', faction: 'federation', modelType: 'halberd', assetModelPath: '',
+    description: 'Plain test ship with a cannon for shields on its sides and a torpedo for hulls in its bow.',
+    maxHull: 760, maxShieldPerArc: 170, mass: 1700, turnRate: 38, maxSpeed: 14.5, acceleration: 4.8,
+    defaultPower: { weapons: 50, shields: 70, engines: 70, auxiliary: 80 },
+    // Its two weapons are in war/halberd.ts
+    hardpoints: [], weaponSlots: [],
+  },
+
   carrier_osprey: {
     id: 'carrier_osprey', name: 'Osprey', faction: 'federation', modelType: 'osprey', assetModelPath: '',
     description: 'Light carrier with twin flight decks and defensive lasers.',

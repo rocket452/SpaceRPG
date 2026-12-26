@@ -2,7 +2,7 @@
 import { gunColor, gunsOf } from '../game/gunOrder';
 import { gunName } from '../game/shipGuns';
 import type { SpaceCombatEngine } from '../game/spaceCombatEngine';
-import { HERO, TRACKS, upgradeOf } from '../game/war/heroes';
+import { HERO, tracksOf, upgradeOf } from '../game/war/heroes';
 import { WarController } from '../game/war/WarController';
 import { SHIP_PART } from '../game/war/warShips';
 import { THROUGH_SHIELD } from '../game/zone/hulls';
@@ -12,7 +12,7 @@ import { ZONE_SHIPS } from '../game/zone/zoneData';
 import type { Weapon } from '../types';
 import { buttonsOf, isCarrier } from './fleet/controls';
 
-export interface GuideGun { key: string; color: string; name: string; arc: number; facing: number; damage: number; every: number; range: number; note?: string }
+export interface GuideGun { key: string; color: string; name: string; arc: number; facing: number; /** The same arc on both sides of the ship. */ both?: boolean; damage: number; every: number; range: number; note?: string }
 export interface GuideSkill { key: string; name: string; text: string; /** Why it does not work yet. */ later?: string }
 export interface Guide { name: string; role: string; about: string; guns: GuideGun[]; skills: GuideSkill[]; keys: [string, string][] }
 
@@ -21,18 +21,22 @@ const FLY: [string, string][] = [['W S', 'faster, slower'], ['A D', 'turn'], ['X
 const FIRE: [string, string][] = [['Space', 'fire everything that points at an enemy'], ['Tab', 'next target']];
 const SHIELD: [string, string] = ['Arrow keys', 'one shield side takes strength from the others for 10 s'];
 
+const percent = (share: number) => `${Math.round(share * 100)}%`;
+const about = ({ shield, hull }: { shield: number; hull: number }) =>
+  shield < hull ? `For bare hulls: a shield takes only ${percent(shield)} of it` : `For shields: a hull takes only ${percent(hull)} of it`;
+
 const gunsFor = (weapons: Weapon[], damage: (w: Weapon) => number = (w) => w.baseDamage): GuideGun[] =>
   gunsOf(weapons).map(({ weapon: w }, i) => ({
-    key: String(i + 1), color: gunColor(i), name: gunName(w), arc: w.arcAngleDegrees ?? 360, facing: w.localFacingAngle ?? 0,
+    key: String(i + 1), color: gunColor(i), name: gunName(w), arc: w.arcAngleDegrees ?? 360, facing: w.localFacingAngle ?? 0, both: w.firingArc === 'broadside',
     damage: Math.round(damage(w)), every: Math.round(w.cooldown * 10) / 10, range: Math.round(w.range),
-    note: w.disables ? `Knocks out ${w.disables} through an open side. A shield lets only ${Math.round(THROUGH_SHIELD * 100)}% through` : undefined,
+    note: w.disables ? `Knocks out ${w.disables} through an open side. A shield lets only ${Math.round(THROUGH_SHIELD * 100)}% through` : w.against ? about(w.against) : undefined,
   }));
 
 function inWar(war: WarController): Guide {
   const { setup, ranks, ship, level, damage } = war.player;
   const held = { vector_dragoon: ['Hold E', 'Q'], tactical_kestrel: ['E', 'Hold Q'], carrier_osprey: ['E', 'Hold Q'] }[setup.classId] ?? ['E', 'Q'];
   const keys = { passive: 'Always', skill: held[0], special: held[1], ultimate: 'F' };
-  const skills = TRACKS.map((track, i): GuideSkill => {
+  const skills = tracksOf(setup).map((track, i): GuideSkill => {
     const { name, text } = upgradeOf(setup, track);
     const from = track === 'ultimate' ? HERO.ultimate[0] : 1;
     return { key: keys[track], name, text: text(Math.max(1, ranks[track])), later: ranks[track] ? undefined : level < from ? `From level ${from}` : `Learn it with ${6 + i}` };
@@ -45,7 +49,7 @@ function inWar(war: WarController): Guide {
   skills.splice(-1, 0, { key: 'R', name: lead.name, text: lead.text(Math.max(1, ranks.rally)), later: ranks.rally ? undefined : `From level ${HERO.leads[0]}` });
   return {
     name: setup.title, role: setup.role, about: SHIP_PART[setup.classId], guns: gunsFor(ship.weapons, (w) => w.baseDamage * damage), skills,
-    keys: [...FLY, ...FIRE, ['6 to 9', 'spend a point'], ['J', 'join the fleet'], ['K', 'fly home'], ['B', 'items'], ['M', 'map'], SHIELD],
+    keys: [...FLY, ...FIRE, ...(setup.plain ? [] : [['6 to 9', 'spend a point'] as [string, string]]), ['J', 'join the fleet'], ['K', 'fly home'], ['B', 'items'], ['M', 'map'], SHIELD],
   };
 }
 

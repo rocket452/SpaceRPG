@@ -2,6 +2,7 @@
 import type { ShipEntity, ShieldArcKey } from '../../types';
 import { around, pointNose, steerTo } from '../helm';
 import { saveSide } from '../shieldRecharge';
+import { forHulls } from '../gunOrder';
 import { isHeal } from '../shipGuns';
 import { SpaceCombatEngine } from '../spaceCombatEngine';
 import { wayLength } from './belts';
@@ -26,6 +27,7 @@ const LISTS: Record<string, string[]> = {
   raider_magpie: ['optics', 'loot', 'dig', 'plating'],
   siege_harrow: ['siege', 'optics', 'phase', 'bank'],
   guard_rampart: ['bank', 'banner', 'mirror', 'plating'],
+  trial_halberd: ['optics', 'loader', 'bank', 'plating'],
 };
 /** Where its points go. An ultimate always comes first. */
 const ORDER: Record<string, Track[]> = {
@@ -315,8 +317,8 @@ export class Captain {
     }
     const left = health(ship);
     const course = flyTricks(war, hero, { foe, far, way, danger, friends, turn: this.turn, skill });
-    if (hero.tricks) {
-      // Its abilities are dealt with
+    if (hero.tricks || setup.plain) {
+      // Its abilities are dealt with, or it has none
     } else if (setup.classId === 'vanguard_brawler') {
       if (left < 0.75 && war.skillWait(hero) === 0) war.useSkill(engine, hero);
       if (near >= 2 && war.specialWait(hero) === 0) war.useSpecial(engine, hero);
@@ -357,8 +359,9 @@ export class Captain {
       steerTo(ship, foe.position, { stop: false, bend: this.bend });
       return;
     }
-    // A Wisp needs its nose on the target while it charges, the others show a broadside
-    const nose = setup.classId === 'vector_dragoon' && (ship.plasmaCharge?.isCharging || war.skillWait(hero) < 1.5);
+    // A Wisp needs its nose on the target while it charges, and a torpedo for an open side as well, the others show a broadside
+    const torpedo = ship.weapons.find(forHulls);
+    const nose = torpedo ? torpedo.currentCooldown < 1 && !war.barred(foe, ship, torpedo) : setup.classId === 'vector_dragoon' && (ship.plasmaCharge?.isCharging || war.skillWait(hero) < 1.5);
     const side = setup.classId === 'sanctuary_support' ? 0.6 : 1.35;
     const heading = way - this.turn * (nose ? 0.15 : far < reach * 0.4 ? 2.1 : side);
     pointNose(ship, heading + this.bend(heading, 30));

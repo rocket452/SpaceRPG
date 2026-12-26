@@ -96,6 +96,8 @@ export interface Weapon {
   guided?: { speed: number; turn: number; life: number };
   /** A torpedo that is aimed and fired like a gun, and knocks out this part when it hits the hull. */
   disables?: 'engines' | 'weapons' | 'shields';
+  /** What it does to a shield and to a bare hull, as shares of `baseDamage`. Everything in full if left out. */
+  against?: { shield: number; hull: number };
   /** Where a gun sits on the hull, and what is drawn there (weaponModels.ts). Other ships have theirs in the model already. */
   mountAt?: [number, number, number];
   model?: string;
@@ -110,6 +112,7 @@ export type ModelType =
   | 'dreadnought'
   | 'interceptor'
   | 'kestrel'
+  | 'halberd'
   | 'osprey'
   | 'mason'
   | 'magpie'

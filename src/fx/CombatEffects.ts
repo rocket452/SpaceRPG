@@ -44,6 +44,7 @@ const ENGINES: Partial<Record<ModelType, Engines>> = {
   harrow: { nozzles: [[0.82, 0.43, -5.6], [-0.82, 0.43, -5.6], [0, 0, -4.55]], width: 0.5 },
   rampart: { nozzles: [[2.53, 0.57, -4.6], [-2.53, 0.57, -4.6], [2.53, -0.5, -4.25], [-2.53, -0.5, -4.25]], width: 0.55 },
   kestrel: { nozzles: [[1.68, 0, -4.45], [-1.68, 0, -4.45]], width: 0.56 },
+  halberd: { nozzles: [[2.6, -0.25, -4.6], [-2.6, -0.25, -4.6]], width: 0.52 },
   osprey: { nozzles: [[2.25, -0.3, -4.6], [-2.25, -0.3, -4.6]], width: 0.56 },
   mason: { nozzles: [[2.4, -0.45, -4.3], [-2.4, -0.45, -4.3]], width: 0.55 },
   raid_bulwark: { nozzles: [[3.2, 0.1, -5.1], [-3.2, 0.1, -5.1]], width: 0.6 },

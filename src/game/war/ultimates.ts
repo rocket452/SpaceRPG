@@ -113,7 +113,7 @@ export function callUltimate(war: WarController, hero: Hero): boolean {
   const { ship, side, ult, ranks } = hero;
   const rank = ranks.ultimate;
   const mine = hero === war.player;
-  if (ship.isDestroyed) return false;
+  if (ship.isDestroyed || hero.setup.plain) return false;
   if (!rank || ult.wait > 0) {
     if (mine) soundManager.playAlertBeep();
     if (mine && !rank) war.say(ship.position, hero.level < 6 ? 'Your ultimate opens at level 6' : 'Press 9 to learn your ultimate', 'note');

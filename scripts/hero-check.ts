@@ -132,8 +132,9 @@ const own = (hero: Hero, id: string, grade = 1) => {
   while (TRACKS.some((t) => raise(top, t)));
   check('twelve levels are not enough for everything', top.points === 0 && TRACKS.reduce((sum, t) => sum + top.ranks[t], 0) < TRACKS.reduce((sum, t) => sum + MOST[t], 0) && top.ranks.rally === 3, top.ranks);
   check('no more after the last level', !learn(top, 99999) && top.level === HERO.maxLevel && !canRaise(top, 'skill'));
-  check('every ship has a passive and an ultimate of its own', new Set(WAR_SHIPS.map((s) => ULTIMATES[s.classId].name)).size === WAR_SHIPS.length && new Set(WAR_SHIPS.map((s) => PASSIVES[s.classId].name)).size === WAR_SHIPS.length);
-  const texts = WAR_SHIPS.flatMap((s) => TRACKS.flatMap((t) => Array.from({ length: MOST[t] }, (_, i) => upgradeOf(s, t).text(i + 1))));
+  const able = WAR_SHIPS.filter((s) => !s.plain);
+  check('every ship has a passive and an ultimate of its own', new Set(able.map((s) => ULTIMATES[s.classId].name)).size === able.length && new Set(able.map((s) => PASSIVES[s.classId].name)).size === able.length);
+  const texts = able.flatMap((s) => TRACKS.flatMap((t) => Array.from({ length: MOST[t] }, (_, i) => upgradeOf(s, t).text(i + 1))));
   check('every rank says what it does', texts.every((t) => t.length > 20 && !/undefined|NaN/.test(t)), texts.filter((t) => /undefined|NaN/.test(t)));
 }
 

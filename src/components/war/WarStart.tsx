@@ -27,13 +27,14 @@ const ABILITIES: Record<string, [string, string]> = {
   guard_rampart: ['A wall of light in front that stops enemy shots', 'Drags an enemy ship in front of your guns'],
   tactical_kestrel: ['Cycle weapons, shields and engines', 'Hold to aim with the bow, release to slow a group'],
   carrier_osprey: ['Interceptors orbit and attack', 'Hold to rotate the bombing run, release to attack'],
+  trial_halberd: ['Covers both sides of the ship. Breaks shields, does little to a hull', 'Covers 45° ahead. Breaks hulls, a shield stops nearly all of it'],
   works_mason: ['Digs crystal. Bring it to a refinery or a busy shipyard', 'Builds a turret in front of you'],
 };
 /** What each ship is good at, from 1 to 5. */
 const TRAITS = ['Mobility', 'Damage', 'Durability', 'Help for the fleet'];
 const GOOD_AT: Record<string, number[]> = {
   vanguard_brawler: [2, 4, 4, 2], vector_dragoon: [4, 4, 2, 1], sanctuary_support: [3, 2, 3, 5], raider_magpie: [5, 3, 1, 2], siege_harrow: [1, 5, 2, 2], guard_rampart: [2, 2, 5, 4], works_mason: [3, 1, 2, 5],
-  tactical_kestrel: [3, 4, 3, 3],
+  tactical_kestrel: [3, 4, 3, 3], trial_halberd: [3, 4, 3, 1],
   carrier_osprey: [3, 4, 2, 4],
 };
 const RULES: [string, string][] = [
@@ -51,6 +52,7 @@ const KEYS: [string, string][] = [
 ];
 
 export const WarStart: React.FC<{ twinFangs: boolean; onStart: (choice: WarChoice) => void; onLeave: () => void }> = ({ twinFangs, onStart, onLeave }) => {
+  const plainKeys = KEYS.filter(([key]) => key !== '6 to 9').map(([key, what]): [string, string] => (key === 'E Q R F' ? ['R', 'rally'] : key === '1 to 3' ? ['1 and 2', what] : [key, what]));
   const ships = twinFangs ? FIGHTERS : WAR_SHIPS;
   const rules: [string, string][] = twinFangs ? [
     ['One against two.', 'Your commander runs the fleet. You are its only hero. Destroy the shared Cinder command station.'],
@@ -121,10 +123,12 @@ export const WarStart: React.FC<{ twinFangs: boolean; onStart: (choice: WarChoic
               ))}
             </div>
             <div className="grid grid-cols-2 gap-x-5 gap-y-1.5 text-[13px]">
-            {ABILITIES[choice.classId].map((text, i) => <p key={text}><b className="text-white">{['E', 'Q'][i]} {i ? chosen.special.name : chosen.skill.name}.</b> {text}.</p>)}
+            {ABILITIES[choice.classId].map((text, i) => <p key={text}><b className="text-white">{chosen.plain ? `${i + 1} ${chosen.guns![i].name}` : `${['E', 'Q'][i]} ${i ? chosen.special.name : chosen.skill.name}`}.</b> {text}.</p>)}
             <p><b className="text-white">R {works ? 'Refinery' : 'Rally'}.</b> {works ? 'Builds a refinery beside a moon' : 'Warships near you go for your target and hit harder'}.</p>
+            {chosen.plain ? <p>Nothing on E, Q and F. Every level makes the ship itself stronger.</p> : <>
             <p><b className="text-amber-200">F {ULTIMATES[choice.classId].name}.</b> {ULTIMATES[choice.classId].hint}, from level 6.</p>
             <p className="col-span-2"><b className="text-white">Always: {PASSIVES[choice.classId].name}.</b> {PASSIVES[choice.classId].hint}.</p>
+            </>}
             </div>
           </div>
           <div className="grid grid-cols-2 content-start gap-x-5 gap-y-2 text-[13px]">
@@ -134,7 +138,7 @@ export const WarStart: React.FC<{ twinFangs: boolean; onStart: (choice: WarChoic
 
         <div className="flex items-end justify-between gap-6">
           <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-[13px] text-slate-300">
-            {KEYS.map(([key, what]) => <span key={key} className="whitespace-nowrap"><kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-sans font-semibold text-white">{key}</kbd> {what}</span>)}
+            {(chosen.plain ? plainKeys : KEYS).map(([key, what]) => <span key={key} className="whitespace-nowrap"><kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-sans font-semibold text-white">{key}</kbd> {what}</span>)}
           </div>
           <div className="flex shrink-0 items-end gap-3">
             <div>

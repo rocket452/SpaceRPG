@@ -15,6 +15,8 @@ export interface WarShip extends ZoneShip {
   sides?: Record<ShieldArcKey, number>;
   /** Seconds until E is ready again, for ships with tricks. */
   wait?: number;
+  /** Only weapons: nothing on E, Q and F and no passive, so its levels give no points and nobody but the player flies it. */
+  plain?: true;
 }
 
 /** How much sooner an ability is ready, by its rank. */

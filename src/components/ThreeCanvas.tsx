@@ -1019,9 +1019,11 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
             : Infinity;
 
           weaponArcVisualizer.children.forEach((child) => {
-            const { arcType, baseColor, gun: index, whole, rim, wide, lane, number } = child.userData as ArcData;
+            const { arcType, baseColor, gun: index, whole, rim, wide, lane, number, side } = child.userData as ArcData;
             const gun = guns.find((g) => g.index === index);
-            const lit = !!gun?.ready && !gun.held;
+            // A gun with two arcs only lights the one that its target is in
+            const here = !side || !gun?.mark || side * Math.sin(Math.atan2(gun.mark.position.x - ship.position.x, gun.mark.position.z - ship.position.z) - ship.rotation.y) > 0;
+            const lit = !!gun?.ready && !gun.held && here;
             if (number) {
               (child as THREE.Sprite).material.opacity = lit ? 1 : 0.75;
               return;
@@ -1030,7 +1032,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
             if (gun) {
               // The pilot fires: a lit arc means that a shot would hit. Light runs outwards when it is a good moment
               const [fill, line] = lit ? [whole ? 0.03 : combatEngine.duel ? 0.15 : wide ? 0.16 : 0.28, rim ? 1.4 : 0.8]
-                : gun.mark && combatEngine.duel ? [0.1, rim ? 0.8 : 0.34] // on target, but still loading
+                : gun.mark && here && combatEngine.duel ? [0.1, rim ? 0.8 : 0.34] // on target, but still loading
                 : [(wide ? 0.03 : 0.05) * rest, (rim ? 0.45 : 0.2) * rest];
               const open = lit && gun.open;
               lightZone(mesh, baseColor, open ? fill * 1.5 : fill, open ? line * 1.5 : line, open);

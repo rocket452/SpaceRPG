@@ -102,13 +102,13 @@ export const Ghost: React.FC<{ at: React.RefObject<HTMLDivElement | null>; child
 );
 
 /** How wide a gun can shoot, seen from above. */
-export const ArcIcon: React.FC<{ arc: number; color: string; size?: number; /** Where it points, like the facing of a gun. */ turn?: number }> = ({ arc, color, size = 32, turn = 0 }) => {
+export const ArcIcon: React.FC<{ arc: number; color: string; size?: number; /** Where it points, like the facing of a gun. */ turn?: number; /** To the left and to the right. */ both?: boolean }> = ({ arc, color, size = 32, turn = 0, both }) => {
   const half = (Math.min(arc, 359.9) * Math.PI) / 360;
   const [x, y] = [Math.sin(half) * 14, -Math.cos(half) * 14];
   return (
     <svg viewBox="-16 -16 32 32" width={size} height={size} className="shrink-0" aria-hidden>
       <circle r="14.5" fill="#000" fillOpacity="0.35" stroke="#5b7387" strokeOpacity="0.7" />
-      <path transform={`rotate(${(-turn * 180) / Math.PI})`} d={`M0 0L${-x} ${y}A14 14 0 ${arc > 180 ? 1 : 0} 1 ${x} ${y}Z`} fill={color} fillOpacity="0.75" />
+      {(both ? [90, -90] : [(-turn * 180) / Math.PI]).map((way) => <path key={way} transform={`rotate(${way})`} d={`M0 0L${-x} ${y}A14 14 0 ${arc > 180 ? 1 : 0} 1 ${x} ${y}Z`} fill={color} fillOpacity="0.75" />)}
       <circle r="2.4" fill="#fff" />
     </svg>
   );

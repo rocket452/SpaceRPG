@@ -41,6 +41,7 @@ const FIRST_FIGHT: Record<string, string> = {
   sanctuary_support: 'They fly at you from two sides. Arrow keys strengthen the shield they are about to hit, E and Q repair you.',
   raider_magpie: 'Q hides you. Come out behind one of them and fire: hits from behind are much harder for a few seconds.',
   siege_harrow: 'Point your nose at them and press E: the lance goes through all of them in one line. Q throws them back.',
+  trial_halberd: 'Turn a side to one of them and fire until its shield is gone. Then point your bow at it and fire the torpedo.',
   guard_rampart: 'E raises a wall in front of you that stops their shots, Q drags one of them in front of your guns.',
 };
 

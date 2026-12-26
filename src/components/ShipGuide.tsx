@@ -21,7 +21,7 @@ export const ShipGuide: React.FC<{ engine: SpaceCombatEngine }> = ({ engine }) =
             {guns.map((gun) => (
               <li key={gun.key} className="flex items-center gap-2.5">
                 {gun.key && <Key color={gun.color}>{gun.key}</Key>}
-                <ArcIcon arc={gun.arc} color={gun.color} size={34} turn={gun.facing} />
+                <ArcIcon arc={gun.arc} color={gun.color} size={34} turn={gun.facing} both={gun.both} />
                 <span className="min-w-0">
                   <b className="text-white">{gun.name}</b>
                   <span className="block text-slate-300">{gun.damage} damage every {gun.every} s{gun.range > 0 && `, ${gun.range} m`}</span>

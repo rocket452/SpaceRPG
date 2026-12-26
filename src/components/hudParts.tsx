@@ -1,7 +1,7 @@
 import React from 'react';
 import type { AimedGun } from '../game/gunnery';
 import { JUMP, type Jump } from '../game/jumpDrive';
-import { gunColor } from '../game/gunOrder';
+import { forHulls, gunColor } from '../game/gunOrder';
 import { gunName } from '../game/shipGuns';
 
 /** Look of all panels over the battle. */
@@ -63,7 +63,7 @@ export const FireSlot: React.FC<{ guns: AimedGun[]; hotkey?: string; wide?: stri
   if (!next) return null;
   return (
     <Slot hotkey={hotkey} wide={wide} name={guns.length > 1 ? 'Fire' : gunName(next.weapon)}
-      hint={`Fires every gun that points at an enemy. Without a target it picks the nearest enemy${guns.some((g) => g.weapon.disables) ? '. Torpedoes wait for a side without a shield' : ''}`}
+      hint={`Fires every gun that points at an enemy. Without a target it picks the nearest enemy${guns.some((g) => forHulls(g.weapon)) ? '. Torpedoes wait for a side without a shield' : ''}`}
       wait={Math.max(0, next.weapon.currentCooldown)} total={next.weapon.cooldown} dim={!aimed.length} active={next.ready} now={aimed.some((g) => g.ready && g.open)} onDown={onFire} />
   );
 };
