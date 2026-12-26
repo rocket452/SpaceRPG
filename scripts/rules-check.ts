@@ -1276,42 +1276,47 @@ const alone = (classId: string) => {
   }
 }
 
-// The Pivot always has a shot: its two beams overlap on both sides, its torpedo leaves ahead
+// The Pivot is the turret ship: both guns reach everywhere, and their shots leave from barrels that follow the target
 {
   const fresh = () => alone(PIVOT.classId);
+  const [beam, cannon] = PIVOT.guns!;
   const deg = Math.PI / 180;
-  const reach = [0, 20, 25, 57, 63, 90, 117, 123, 180, -20, -25, -57, -63, -90, -117, -123].map((way) => {
+  const ways = [0, 45, 90, 135, 180, -135, -90, -45];
+  const reach = ways.map((way) => {
     const { war, at } = fresh();
     at(way * deg);
-    return `${way}:${war.guns().map((g) => (g.mark ? g.weapon.name[0] : '')).join('')}`;
-  }).join(' ');
-  check('the Pivot: its beams cover 240 degrees each, its torpedo 45 ahead', reach === '0:FN 20:FN 25:F 57:F 63:FR 90:FR 117:FR 123:R 180:R -20:FN -25:F -57:F -63:FR -90:FR -117:FR -123:R', reach);
+    return war.guns().map((g) => (g.mark ? g.weapon.name[0] : '')).join('');
+  });
+  check('the Pivot: both turrets reach in every direction', reach.every((r) => r === 'BC'), reach);
+  check('but not as far as the guns of the other plain ships', [...HALBERD.guns!, ...CORONA.guns!].every((g) => g.range > Math.max(beam.range, cannon.range)));
+  check('it hits less hard than the Halberd, behind stronger shields', beam.baseDamage < 0.75 * HALBERD.guns![0].baseDamage && cannon.baseDamage < 0.75 * HALBERD.guns![1].baseDamage && [HALBERD, CORONA].every((s) => s.shield < PIVOT.shield));
   check('only the player flies the Pivot', !FIGHTERS.includes(PIVOT));
-  const broken = [0, 90, -90, 180].map((way) => {
+  for (const way of [0, 90, 180, -90]) {
     const { war, engine, at, run } = fresh();
     const foe = at(way * deg);
     const hull = foe.hull;
     foe.shields.back.current = foe.shields.back.max = 400;
     war.fire(engine);
-    const beams = engine.beamEffects.map((b) => b.sourcePos);
-    if (Math.abs(way) === 90) check('both beams leave from the side of the target, one behind the other', beams.length === 2 && beams.every((b) => Math.sign(b.x + 300) === Math.sign(way)) && beams[0].z > beams[1].z + 1.5, beams);
-    run(0.5);
-    if (Math.abs(way) === 90) check('and stay at their barrels while they burn', engine.beamEffects.length === 2 && engine.beamEffects.every((b, i) => Math.hypot(b.sourcePos.x - beams[i].x, b.sourcePos.z - beams[i].z) < 0.1), engine.beamEffects.map((b) => b.sourcePos));
-    run(1);
-    check('and none of it reaches the hull', foe.hull === hull);
-    return 400 - foe.shields.back.current;
-  });
-  check('a side breaks a shield twice as fast as the nose or the tail', [1, 2, 2, 1].every((beams, i) => Math.abs(broken[i] / PIVOT.guns![0].baseDamage - beams) < 0.15 * beams), broken);
-  for (const open of [true, false]) {
-    const { war, engine, at, reload, run } = fresh();
-    const foe = at(0);
-    foe.hull = foe.maxHull = 3000;
-    SIDES.forEach((s) => (foe.shields[s].current = foe.shields[s].max = open ? 0 : 200));
-    war.fire(engine);
-    check(open ? 'Space fires the front beam and the torpedo at an open side' : 'and saves the torpedo from a shield', reload().join() === `true,false,${open}`, reload());
-    run(2.6);
-    if (open) check('the torpedo breaks the hull', 3000 - foe.hull > 370, 3000 - foe.hull);
+    const from = engine.beamEffects[0]?.sourcePos;
+    const [x, z] = [from.x + 300 - Math.sin(way * deg) * beam.barrel!, from.z + 100 - beam.mountAt![2] - Math.cos(way * deg) * beam.barrel!];
+    check('the beam leaves from the end of its barrel', Math.hypot(x, z) < 0.15, [way, x, z]);
+    run(1.5);
+    check('it breaks the shield, not the hull, and Space saves the cannon', foe.hull === hull && 400 - foe.shields.back.current > 0.85 * beam.baseDamage && !(war.player.ship.weapons[1].currentCooldown > 0), foe.shields.back.current);
   }
+  for (const way of [0, 90, 180]) {
+    const { war, engine, at, reload, run } = fresh();
+    const foe = at(way * deg);
+    foe.hull = foe.maxHull = 3000;
+    SIDES.forEach((s) => (foe.shields[s].current = foe.shields[s].max = 0));
+    war.fire(engine);
+    check('Space fires both at an open side', reload().join() === 'true,true', reload());
+    run(1.5);
+    check('the cannon breaks the hull', 3000 - foe.hull > 0.85 * cannon.baseDamage, 3000 - foe.hull);
+  }
+  const { war, engine, at } = fresh();
+  at(0);
+  war.fire(engine, 1);
+  check('its own key fires the cannon into a shield as well', war.player.ship.weapons[1].currentCooldown > 0 && !(war.player.ship.weapons[0].currentCooldown > 0));
 }
 
 // The Mason mines and builds with the crystal of its whole fleet

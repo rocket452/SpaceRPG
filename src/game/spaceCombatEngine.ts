@@ -1273,9 +1273,15 @@ export class SpaceCombatEngine {
       const [out, y, z] = weapon.mountAt;
       const [sin, cos] = [Math.sin(shooter.rotation.y), Math.cos(shooter.rotation.y)];
       // With a barrel on each side, the one on the side of the target fires
-      const right = (weapon.mirrored || weapon.firingArc === 'broadside') && targetPos && (targetPos.x - shooter.position.x) * cos - (targetPos.z - shooter.position.z) * sin < 0;
+      const right = weapon.firingArc === 'broadside' && targetPos && (targetPos.x - shooter.position.x) * cos - (targetPos.z - shooter.position.z) * sin < 0;
       const x = right ? -out : out;
-      return { x: shooter.position.x + x * cos + z * sin, y: shooter.position.y + y + 0.25, z: shooter.position.z + z * cos - x * sin };
+      const at = { x: shooter.position.x + x * cos + z * sin, y: shooter.position.y + y + 0.25, z: shooter.position.z + z * cos - x * sin };
+      if (weapon.barrel) {
+        const way = targetPos ? Math.atan2(targetPos.x - at.x, targetPos.z - at.z) : shooter.rotation.y;
+        at.x += Math.sin(way) * weapon.barrel;
+        at.z += Math.cos(way) * weapon.barrel;
+      }
+      return at;
     }
     const shieldRadius = ShipModelBuilder.getShieldRadius(shooter.shipClass.modelType) || 4.5;
     const hullOffset = Math.max(1.8, shieldRadius * 0.45); // Emitter location on hull edge

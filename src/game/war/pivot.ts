@@ -1,29 +1,26 @@
 /**
- * The Pivot: a ship that always has a shot. It has three weapons and nothing on E, Q and F.
- * A beam at the front and a beam at the back reach most of the way round and overlap on both sides, so a side to the
- * enemy breaks the shield twice as fast. The torpedo in the nose does the work on the bare hull.
+ * The Pivot: the turret ship. It has two weapons and nothing on E, Q and F.
+ * Both turrets fire in every direction, so it never has to turn to shoot. It turns to protect itself instead: whenever
+ * a shield side is low, a fresh one goes to the enemy. For that its guns hit less hard and do not reach as far.
  */
 import type { Weapon } from '../../types';
 import type { WarShip } from './tricks';
 
 const none = { name: '', hint: '' };
 
-const beam = (id: string, name: string, facing: number, range: number, color: string, mountAt: [number, number, number]): Weapon => ({
-  id, name, type: 'phaser_beam', firingArc: facing ? 'mount_stern' : 'mount_bow', arcAngleDegrees: 240, localFacingAngle: facing,
-  baseDamage: 125, against: { shield: 1, hull: 0.25 }, cooldown: 3.5, currentCooldown: 0, energyCost: 0, range,
-  color, isTorpedo: false, thickness: 1.4, soundName: 'phaser', mountAt, mirrored: true,
-});
-const FRONT = beam('pivot_front', 'Front beam', 0, 60, '#3fb4ff', [1.14, 0.25, 1.65]);
-const REAR = beam('pivot_rear', 'Rear beam', Math.PI, 54, '#5be58c', [1.33, 0.25, -0.97]);
-const TORPEDO: Weapon = {
-  id: 'pivot_torpedo', name: 'Nose torpedo', type: 'photon_torpedo', firingArc: 'mount_bow', arcAngleDegrees: 45, localFacingAngle: 0,
-  baseDamage: 425, against: { shield: 0.1, hull: 1 }, cooldown: 5.5, currentCooldown: 0, energyCost: 0, range: 70,
-  color: '#ff86d0', isTorpedo: true, guided: { speed: 60, turn: 120, life: 1.6 }, soundName: 'torpedo', mountAt: [0, -0.25, 3],
+const turret = { firingArc: 'broadside_360', arcAngleDegrees: 360, currentCooldown: 0, energyCost: 0, range: 50, isTorpedo: false, soundName: 'phaser' } as const;
+const BEAM: Weapon = {
+  ...turret, id: 'pivot_beam', name: 'Beam turret', type: 'phaser_beam',
+  baseDamage: 135, against: { shield: 1, hull: 0.25 }, cooldown: 3.5, color: '#3fb4ff', thickness: 1.6, mountAt: [0, 0.53, 1.57], barrel: 2.1,
+};
+const CANNON: Weapon = {
+  ...turret, id: 'pivot_cannon', name: 'Cannon turret', type: 'heavy_cannon', isPulse: true, pulseCount: 2, pulseGap: 0.2,
+  baseDamage: 290, against: { shield: 0.1, hull: 1 }, cooldown: 5, color: '#5be58c', thickness: 1.8, mountAt: [0, 0.82, -1.19], barrel: 1.85,
 };
 
 export const PIVOT: WarShip = {
-  classId: 'twin_pivot', title: 'Pivot', role: 'Escort', plain: true,
-  pitch: 'Turn a side to the enemy and break its shield with both beams, then turn the nose to the gap and fire the torpedo.',
-  hull: 690, shield: 155, ranges: 60, weapons: {}, guns: [FRONT, REAR, TORPEDO],
+  classId: 'twin_pivot', title: 'Pivot', role: 'Turrets', plain: true,
+  pitch: 'Both turrets fire in every direction. Turn a fresh shield side to the enemy whenever one gets low, and keep shooting.',
+  hull: 640, shield: 200, ranges: 50, weapons: {}, guns: [BEAM, CANNON],
   skill: none, special: { ...none, ability: '', cooldown: 0 },
 };

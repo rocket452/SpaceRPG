@@ -30,7 +30,7 @@ export const SHIP_PART: Record<string, string> = {
   carrier_osprey: 'Tab selects. E and Q give separate orders within 160 m. Shift + E or Q recalls one wing. T recalls both. Drones return beyond 200 m.',
   trial_halberd: 'A simple ship for testing. Turn a side to an enemy to break its shield, then point your bow at it and fire the torpedo.',
   sunring_corona: 'Turns better than any other ship, but cannot take much. Fire from the nose on the way in, fly past, and send the torpedo out behind you.',
-  twin_pivot: 'A simple ship that can fire in every direction. Turn a side to an enemy to break its shield with both beams, then point your nose at it and fire the torpedo.',
+  twin_pivot: 'A simple ship that never has to turn to shoot. Turn to protect yourself: when a shield side gets low, show a fresh one and keep firing.',
   works_mason: 'The only hero of your fleet, and it leaves the fighting to its warships. You mine and build for them, and each of your levels makes them all stronger.',
 };
 

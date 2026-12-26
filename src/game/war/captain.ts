@@ -323,7 +323,9 @@ export class Captain {
     const far = gapTo(foe, ship.position);
     const way = bearing(ship.position, foe.position);
     const near = war.foesNear(hero.side, ship.position, 34).length;
-    this.turnIn -= dt;
+    // A turret ship never turns to shoot, so it can always look after its shields
+    const turrets = ship.weapons.some((w) => w.barrel);
+    this.turnIn -= dt * (turrets ? 2.5 : 1);
     if (this.turnIn <= 0) {
       this.turnIn = 3 + Math.random() * 3;
       this.turn = this.better();
@@ -367,7 +369,7 @@ export class Captain {
       ship.targetSpeed = top * course.pace;
       return;
     }
-    const torpedo = ship.weapons.find(forHulls);
+    const torpedo = ship.weapons.find((w) => forHulls(w) && !w.barrel);
     if (torpedo && Math.abs(torpedo.localFacingAngle ?? 0) > 2) {
       // Weapons ahead and behind: it flies at its target, past it, and turns round again
       if (far < 16) this.past = true;

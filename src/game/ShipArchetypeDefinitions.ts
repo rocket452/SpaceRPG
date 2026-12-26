@@ -417,10 +417,10 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
 
   twin_pivot: {
     id: 'twin_pivot', name: 'Pivot', faction: 'federation', modelType: 'skipjack', assetModelPath: '',
-    description: 'Always has a shot. Two beams that overlap on both sides, and a torpedo ahead.',
-    maxHull: 690, maxShieldPerArc: 155, mass: 1200, turnRate: 44, maxSpeed: 16.5, acceleration: 6.5,
+    description: 'Two turrets that fire in every direction. Turns to show a fresh shield side.',
+    maxHull: 640, maxShieldPerArc: 200, mass: 1200, turnRate: 48, maxSpeed: 16.5, acceleration: 6.5,
     defaultPower: { weapons: 60, shields: 60, engines: 70, auxiliary: 60 },
-    // Its three weapons are in war/pivot.ts
+    // Its two weapons are in war/pivot.ts
     hardpoints: [], weaponSlots: [],
   },
 

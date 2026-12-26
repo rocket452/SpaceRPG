@@ -138,6 +138,7 @@ export class WarView implements MapView {
     if (!craft) {
       const hero = this.war.heroOf(ship);
       if (hero) poseKestrel(this.war, hero, model);
+      if (hero?.setup.guns?.some((g) => g.barrel)) this.turnTurrets(ship, model);
       return !!hero && this.tricks.fade(hero, model);
     }
     if (ship.mob) {
@@ -176,6 +177,14 @@ export class WarView implements MapView {
       if (head) head.rotation.y += wrap(goal - head.rotation.y) * 0.06;
     }
     return true;
+  }
+
+  /** The turrets of a hero follow its target, and look ahead without one. */
+  private turnTurrets({ position, targetId }: ShipEntity, model: THREE.Group) {
+    const target = this.war.find(targetId);
+    const heads = (model.userData.turrets ??= [0, 1].map((i) => model.getObjectByName(`turret${i}`)).filter(Boolean)) as THREE.Object3D[];
+    const way = target ? Math.atan2(target.position.x - position.x, target.position.z - position.z) - model.rotation.y : 0;
+    heads.forEach((head) => (head.rotation.y += wrap(way - head.rotation.y) * (target ? 0.25 : 0.05)));
   }
 
   /** A ship grows between the halls of a yard while it is being built. */

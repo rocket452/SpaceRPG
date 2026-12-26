@@ -88,8 +88,8 @@ export function createWeaponArcs(weapons: Weapon[], shieldRadius = 5.5, numbers 
     const sideOf = (middle: number) => (sectors.length < 2 ? undefined : Math.cos(middle) > 0 ? 1 : -1);
     sectors.forEach(([start, length]) => {
       const whole = length > 6.28;
-      // Circles of the same size lie inside each other, and inside the rims of the other guns
-      const outer = whole ? range - 2 * ++circles : range;
+      // The first circle is as wide as its gun shoots, more of them lie just inside it
+      const outer = whole ? range - 2 * circles++ : range;
       lay(createSector(whole || disables ? outer - 1.6 : inner, outer, start, length, data.baseColor), { ...data, whole, rim: !!disables, wide: length > 2.2, side: sideOf(start + length / 2) }, disables ? 0.04 : -0.02);
     });
     if (!numbers || guns.length < 2 || !sectors.length) return;

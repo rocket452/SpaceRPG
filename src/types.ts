@@ -100,10 +100,10 @@ export interface Weapon {
   disables?: 'engines' | 'weapons' | 'shields';
   /** What it does to a shield and to a bare hull, as shares of `baseDamage`. Everything in full if left out. */
   against?: { shield: number; hull: number };
-  /** Where a gun sits on the hull, and what is drawn there (weaponModels.ts). Other ships have theirs in the model already. */
+  /** Where a gun sits on the hull, and what is drawn there (weaponModels.ts). A broadside has the same gun on the right side as well. Other ships have theirs in the model already. */
   mountAt?: [number, number, number];
-  /** The same gun sits on the right side as well, and the one closer to the target fires. A broadside always has two. */
-  mirrored?: true;
+  /** A turret on `mountAt` that turns to the target. Its shots leave this far from the middle of it. */
+  barrel?: number;
   model?: string;
 }
 
