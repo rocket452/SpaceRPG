@@ -29,14 +29,35 @@ export interface Plan {
   alarm: boolean;
 }
 
+/** Crystal is kept for the base, and for armed ships. */
+export type Purse = 'base' | 'fleet';
+/** Crystal that was spent, came back, or was brought in by the hero. */
+export interface Entry {
+  id: number;
+  /** Below zero when it was spent. */
+  amount: number;
+  what: string;
+  where?: string;
+  /** Hero for what the player did. */
+  from: Purse | 'hero';
+  at: number;
+}
+
 /** Crystal and seconds for each level of the laboratory. */
 const RESEARCH = [{ cost: 200, time: 40 }, { cost: 320, time: 50 }, { cost: 460, time: 60 }];
 export const MINERS = 4;
 
 export class Commander {
   /** Crystal for stations and miners, and for armed ships. */
-  purse = { base: WAR.crystal, fleet: 0 };
+  purse: Record<Purse, number> = { base: WAR.crystal, fleet: 0 };
   mined = 0;
+  /** Crystal that comes in, in a minute. */
+  rate = 0;
+  /** The latest changes, the newest last. */
+  readonly ledger: Entry[] = [];
+  /** What it buys next, or why it does not. */
+  saving: Record<Purse, { what: string; cost: number } | string> = { base: 'Nothing to build', fleet: 'No shipyard yet' };
+  private counted = 0;
   guns = 0;
   armour = 0;
   research: { what: 'guns' | 'armour'; left: number; total: number } | null = null;
@@ -106,6 +127,26 @@ export class Commander {
     this.purse.fleet += got * (1 - share);
   }
 
+  get crystal(): number {
+    return this.purse.base + this.purse.fleet;
+  }
+  /** Writes down what crystal was used for, and shows it where that happens. */
+  note(amount: number, what: string, from: Entry['from'], at: Spot, where?: string) {
+    const { war, side, ledger } = this;
+    ledger.push({ id: (ledger[ledger.length - 1]?.id ?? 0) + 1, amount, what, where, from, at: war.time });
+    if (ledger.length > 10) ledger.shift();
+    if (side !== 'tide' || gap(at, war.player.ship.position) > 220) return;
+    war.say({ x: at.x, y: 9, z: at.z }, `${amount < 0 ? '\u2212' : '+'}${Math.round(Math.abs(amount))} ${what}`, 'loot', amount < 0 ? '#ffc861' : '#8ff7e0');
+  }
+  private spend(purse: Purse, cost: number, what: string, at: Spot, where?: string) {
+    this.purse[purse] -= cost;
+    this.note(-cost, what, purse, at, where);
+  }
+  private refund({ kind, at }: Job) {
+    this.purse.base += CRAFT[kind].cost;
+    this.note(CRAFT[kind].cost, `${CRAFT[kind].name} given up`, 'base', at);
+  }
+
   update(dt: number) {
     // The station itself brings in a little, so that nobody is ever stuck without miners
     if (this.war.command[this.side]) this.earn(WAR.trickle * dt);
@@ -117,6 +158,8 @@ export class Commander {
     this.thinkIn -= dt;
     if (this.thinkIn > 0) return;
     this.thinkIn = 0.5;
+    this.rate += ((this.mined - this.counted) * 120 - this.rate) * 0.02;
+    this.counted = this.mined;
     if (!this.war.command[this.side]) return;
     this.watch();
     this.assignMiners();
@@ -166,13 +209,13 @@ export class Commander {
     const { builder, at, kind } = job;
     if (job.station?.isDestroyed) return this.leave(job);
     if (builder.isDestroyed) {
-      if (!job.station) this.purse.base += CRAFT[kind].cost; // nothing was used yet
+      if (!job.station) this.refund(job); // nothing was used yet
       return false; // an unfinished station waits for the next builder
     }
     if (gap(builder.position, at) > CRAFT[kind].room + 13) return true;
     if (!job.station) {
       if (job.moon && this.war.moon(job.moon).refinery) {
-        this.purse.base += CRAFT[kind].cost;
+        this.refund(job);
         return this.leave(job); // the others were faster
       }
       job.station = this.war.add(kind, this.side, at, this.facing);
@@ -326,11 +369,14 @@ export class Commander {
     if (!wish) {
       this.purse.fleet += this.purse.base;
       this.purse.base = 0;
+      this.saving.base = 'Nothing to build';
       return;
     }
+    const what = wish.what === 'craft' ? CRAFT[wish.kind!].name : `${wish.what === 'guns' ? 'Guns' : 'Armour'} level ${this[wish.what] + 2}`;
+    this.saving.base = { what, cost: wish.cost };
     if (this.purse.base < wish.cost) return;
     if (wish.what !== 'craft') {
-      this.purse.base -= wish.cost;
+      this.spend('base', wish.cost, what, this.ready('lab')[0].position);
       const { time } = RESEARCH[this[wish.what]];
       this.research = { what: wish.what, left: time, total: time };
       return;
@@ -343,26 +389,34 @@ export class Commander {
     }
     const builder = nearest(idle, wish.at!);
     if (!builder) return;
-    this.purse.base -= wish.cost;
+    this.spend('base', wish.cost, what, builder.position, this.war.placeOf(wish.at!));
     this.jobs.push({ kind, at: wish.at!, moon: wish.moon ?? null, builder, station: null });
     builder.craft!.order = { do: 'build' };
   }
 
-  private make(yard: ShipEntity, kind: ShipKind, purse: 'base' | 'fleet') {
-    const { cost, time } = CRAFT[kind];
-    this.purse[purse] -= cost;
+  private make(yard: ShipEntity, kind: ShipKind, purse: Purse) {
+    const { cost, time, name } = CRAFT[kind];
+    this.spend(purse, cost, name, yard.position);
     yard.craft!.making = { kind, left: time, total: time };
   }
 
   /** Every yard builds what the fleet needs. */
   private train() {
-    if (this.armed.length + this.own.filter((s) => s.craft!.making && CRAFT[s.craft!.making.kind].power > 0).length >= WAR.ships) return;
-    this.own.forEach((yard) => {
-      const { station, built, making, kind } = yard.craft!;
-      if (!station || built < 1 || making || kind === 'command' || !YARDS[kind]) return;
+    if (this.armed.length + this.own.filter((s) => s.craft!.making && CRAFT[s.craft!.making.kind].power > 0).length >= WAR.ships) {
+      this.saving.fleet = 'The fleet is full';
+      return;
+    }
+    const yards = this.own.filter((s) => s.craft!.built >= 1 && s.craft!.kind !== 'command' && YARDS[s.craft!.kind]);
+    this.saving.fleet = yards.length ? 'All yards are busy' : 'No shipyard yet';
+    yards.forEach((yard) => {
+      const { making, kind } = yard.craft!;
+      if (making) return;
       const wanted = this.next.get(yard.id) ?? this.choose(YARDS[kind]!);
       this.next.set(yard.id, wanted);
-      if (this.purse.fleet < CRAFT[wanted].cost) return;
+      if (this.purse.fleet < CRAFT[wanted].cost) {
+        if (typeof this.saving.fleet === 'string') this.saving.fleet = { what: CRAFT[wanted].name, cost: CRAFT[wanted].cost };
+        return;
+      }
       this.make(yard, wanted, 'fleet');
       this.next.delete(yard.id);
     });
@@ -455,7 +509,7 @@ export class Commander {
     if (!this.raid && !this.army && !threat && time > this.raidAt) {
       this.raidAt = time + roll(120, 190);
       const quick = guard.ships.filter((s) => s.craft!.kind === 'frigate').slice(0, 4);
-      const [prey] = war.crafts[foe].filter((s) => s.craft!.kind === 'refinery')
+      const [prey] = war.crafts[foe].filter((s) => s.craft!.kind === 'refinery' && war.might(foe, s.position, 110) < 1.3 * quick.reduce((sum, q) => sum + war.mightOf(q), 0))
         .sort((a, b) => war.might(foe, a.position, 100) - war.might(foe, b.position, 100));
       if (quick.length >= 3 && prey) {
         this.raid = new Fleet(war, side, 'raid', guard.centre());

@@ -8,11 +8,11 @@ export type WildKind = MobKind | 'colossus';
 export const WILD = {
   color: '#c9a8ff',
   /** What a mob pays, as a share of the experience that it gives in Haven Reach. A hero gets the same number of credits for the last hit. */
-  worth: 0.5,
+  worth: 0.62,
   /** Of the credits: for having hurt it, and for being close. */
   helped: 0.8, near: 0.35,
   /** Everybody comes back a level higher for every so many minutes of the war, up to so many levels. */
-  grow: 4, most: 4,
+  grow: 4, most: 3,
   /** Seconds until a camp is back: in the belts, and at a moon that nobody took. Never close to somebody. */
   back: { belt: 150, guard: 240 },
   clear: 95,

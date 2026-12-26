@@ -11,6 +11,7 @@ import { FLEETS, HOME, type Side, WAR } from '../../game/war/warData';
 import { FlightPanel } from '../FlightPanel';
 import { Bar, FireSlot, GunKeys, PANEL, percent, Slot } from '../hudParts';
 import { ShieldArcs, shieldColor } from '../ShieldArcs';
+import { CrystalBar } from './CrystalBar';
 import { WarMap } from './WarMap';
 
 export const minutes = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
@@ -139,10 +140,13 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
 
       {/* The war, and the target */}
       <div className="absolute left-1/2 top-3 flex -translate-x-1/2 flex-col items-center gap-2">
-        <div className={`${PANEL} flex items-center gap-3 px-3 py-2`}>
-          <Camp war={war} side="tide" />
-          <span className="w-11 text-center text-sm font-semibold tabular-nums text-slate-200" title="How long the war has lasted">{minutes(war.time)}</span>
-          <Camp war={war} side="cinder" />
+        <div className={`${PANEL} relative z-10 space-y-1.5 px-3 pb-1.5 pt-2`}>
+          <div className="flex items-center gap-3">
+            <Camp war={war} side="tide" />
+            <span className="w-11 text-center text-sm font-semibold tabular-nums text-slate-200" title="How long the war has lasted">{minutes(war.time)}</span>
+            <Camp war={war} side="cinder" />
+          </div>
+          <CrystalBar war={war} />
         </div>
         {target && (
           <div className={`${PANEL} flex w-80 items-center gap-3 p-2.5`}>

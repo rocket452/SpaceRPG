@@ -79,7 +79,7 @@ export class WarLabels extends MobLabels<FloatKind> {
   /** Behind the panels at the top nothing can be read. */
   private covered(x: number, y: number, target: boolean): boolean {
     const middle = Math.abs(x - this.width / 2);
-    return (middle < 250 && y < 95) || (target && middle < 215 && y < 240) || (x < 262 && y < 170) || (x > this.width - 225 && y < 365);
+    return (middle < 250 && y < 122) || (target && middle < 215 && y < 268) || (x < 262 && y < 170) || (x > this.width - 225 && y < 365);
   }
 
   private plate(

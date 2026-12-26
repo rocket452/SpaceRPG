@@ -12,7 +12,7 @@ import { canRaise, learn, raise, xpToNext } from '../src/game/war/heroes';
 import { ITEMS, ROOM } from '../src/game/war/items';
 import { COLOSSUS, WILD } from '../src/game/war/campData';
 import { WarController } from '../src/game/war/WarController';
-import { CRAFT, MOONS, SIDES_OF_WAR, WAR_SIZES } from '../src/game/war/warData';
+import { CRAFT, HOME, MOONS, SIDES_OF_WAR, WAR_SIZES } from '../src/game/war/warData';
 import { PART_TUNING, PARTS, POINTS, runParts } from '../src/game/zone/parts';
 import { AGAINST, ALL_WEAPONS, arcOn, type Build, fits, hullOf, HULLS, toWeapon, YARD_WEAPONS, type YardWeapon, yardWeapon } from '../src/game/zone/shipyard';
 import { buy, offers, SHOP, shopOf, whyNot } from '../src/game/zone/shop';
@@ -775,6 +775,42 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   const heart = war.command.cinder!;
   while (!war.result) hurt(heart);
   check('the war ends with the command station', war.result.won && heart.isDestroyed);
+}
+
+// The crystal of a fleet
+{
+  const war = new WarController('vanguard_brawler', 'even');
+  const engine = war.createEngine();
+  const fleet = war.commanders.tide;
+  let [last, changed, spent] = [0, 0, 0];
+  const start = fleet.crystal;
+  for (let t = 0; t < 240; t += 1 / 20) {
+    engine.update(1 / 20);
+    fleet.ledger.filter((e) => e.id > last).forEach((e) => {
+      last = e.id;
+      changed += e.amount;
+      spent += e.amount < 0 ? 1 : 0;
+    });
+  }
+  check('all crystal that a fleet spends is on the list', spent > 8 && Math.abs(start + fleet.mined + changed - fleet.crystal) < 0.01, [spent, start + fleet.mined + changed, fleet.crystal]);
+  check('every entry says what it was for', fleet.ledger.length > 0 && fleet.ledger.every((e) => e.what.length > 2));
+}
+
+// The enemy hero starts at the camps
+{
+  const war = new WarController('vanguard_brawler', 'hard');
+  const engine = war.createEngine();
+  const foe = war.heroes[1];
+  const captain = (war as unknown as { captains: { aim: string }[] }).captains[0];
+  let [rushed, camps, nearest] = [0, 0, 1e9];
+  for (let t = 0; t < 180; t += 1 / 20) {
+    engine.update(1 / 20);
+    if (foe.level >= 5) break;
+    if (['army', 'raid', 'hunt'].includes(captain.aim) && war.camps.sites.some((s) => s.mobs.length)) rushed += 1 / 20;
+    if (captain.aim === 'camp') camps += 1 / 20;
+    nearest = Math.min(nearest, Math.hypot(foe.ship.position.x - HOME.tide.x, foe.ship.position.z - HOME.tide.z));
+  }
+  check('the enemy hero clears camps first and stays away from the base', camps > 60 && rushed < 20 && nearest > 215, [camps, rushed, nearest]);
 }
 
 // Neutral camps in Glass Moons

@@ -229,7 +229,7 @@ export const SITES: Record<'shipyard' | 'drydock' | 'lab' | 'turret', [number, n
 export const RALLY: [number, number] = [0, 128];
 
 export const LEVELS = [
-  { id: 'calm', name: 'Easy', text: 'The enemy earns less, and its captain is slow.', income: 0.65, skill: 0.5 },
+  { id: 'calm', name: 'Easy', text: 'The enemy earns less, and its captain is slow.', income: 0.74, skill: 0.5 },
   { id: 'even', name: 'Normal', text: 'Both fleets are equal. You make the difference.', income: 1, skill: 0.8 },
   { id: 'hard', name: 'Hard', text: 'The enemy earns more, and its captain is good.', income: 1.18, skill: 1 },
 ] as const;

@@ -20,7 +20,10 @@ const LISTS: Record<string, string[]> = {
 const ORDER: Record<string, Track[]> = {
   vanguard_brawler: ['guns', 'skill', 'rally', 'special'], vector_dragoon: ['skill', 'guns', 'rally', 'special'], sanctuary_support: ['guns', 'special', 'rally', 'skill'],
 };
-/** Where a shot from ahead, from the left, from behind and from the right hits. */
+/** Until this level or time it stays with the camps and out of the attacks of its fleet. */
+const GROWN = { level: 5, minutes: 8 };
+/** This close to the enemy base it needs its fleet. */
+const DEEP = 215;
 
 type Aim = 'shop' | 'army' | 'defend' | 'hunt' | 'raid' | 'camp';
 
@@ -67,7 +70,9 @@ export class Captain {
     const danger = war.danger(hero.side, ship.position, 85, wild);
     const friends = war.might(hero.side, ship.position, 95);
     if (!this.fleeing && (left < bold || (left < 0.55 && danger > 2.2 * friends))) this.fleeing = true;
-    if (this.fleeing && left > 0.9) this.fleeing = false;
+    // Nobody dies for a base that the fleet cannot take
+    if (!this.fleeing && danger > 1.4 * friends && gap(ship.position, HOME[otherSide(hero.side)]) < DEEP) this.fleeing = true;
+    if (this.fleeing && left > 0.9 && gap(ship.position, HOME[otherSide(hero.side)]) > DEEP + 60) this.fleeing = false;
 
     this.shootAt(dt, engine, around);
     if (this.fleeing) return this.flee(engine, around);
@@ -129,7 +134,10 @@ export class Captain {
       this.goal = plan.at;
       return;
     }
-    if (army && army.mode !== 'home') {
+    // A young hero earns experience and credits at the camps, the war can wait
+    const grown = hero.level >= GROWN.level || war.time > GROWN.minutes * 60;
+    if (!grown && this.toCamp()) return;
+    if (grown && army && army.mode !== 'home') {
       this.aim = 'army';
       this.goal = army.centre();
       return;
@@ -141,20 +149,15 @@ export class Captain {
       this.goal = clear.prize?.position ?? clear.centre();
       return;
     }
-    if (raid && raid.mode !== 'home') {
+    if (grown && raid && raid.mode !== 'home') {
       this.aim = 'raid';
       this.goal = raid.centre();
       return;
     }
     // On its own: a camp, or whatever is badly guarded, a refinery and its miners first
-    this.site = this.camp();
-    if (this.site) {
-      this.aim = 'camp';
-      this.goal = this.site.mobs[0].position;
-      return;
-    }
+    if (this.toCamp()) return;
     const might = war.mightOf(ship);
-    const prey = war.crafts[foe].filter((s) => s.craft!.kind === 'refinery' || s.craft!.built < 1)
+    const prey = !grown ? undefined : war.crafts[foe].filter((s) => (s.craft!.kind === 'refinery' || s.craft!.built < 1) && gap(s.position, HOME[foe]) > DEEP)
       .map((s) => ({ s, guards: war.might(foe, s.position, 110) }))
       .filter(({ guards }) => guards < might * (0.9 + 0.5 * this.skill))
       .sort((a, b) => a.guards - b.guards || gap(a.s.position, ship.position) - gap(b.s.position, ship.position))[0];
@@ -167,6 +170,13 @@ export class Captain {
     }
   }
 
+  private toCamp(): boolean {
+    this.site = this.camp();
+    if (!this.site) return false;
+    this.aim = 'camp';
+    this.goal = this.site.mobs[0].position;
+    return true;
+  }
   /** The best camp to clear alone. The one that its commander wants gone counts as closer. */
   private camp(): Site | null {
     const { hero, war, skill } = this;
