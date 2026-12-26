@@ -174,7 +174,7 @@ export class WarController implements OpenMap {
         const { ship } = hero;
         const flank = hero === this.flanker;
         const destination = flank ? this.camps.sites.find(s => s.def.moon === 'onyx')! : site;
-        const { at, way } = Opening.place(side, destination.def, flank ? 0 : i);
+        const { at, way } = flank ? Opening.place(side, destination.def, 0, -8) : Opening.place(side, destination.def, i);
         Object.assign(ship.position, at);
         ship.rotation.y = way;
       });

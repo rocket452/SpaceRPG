@@ -23,7 +23,7 @@ import { RAMPART, type Rampart } from '../src/game/war/rampart';
 import { WAR_SHIPS } from '../src/game/war/warShips';
 import { HELP, patientFor } from '../src/game/war/support';
 import { WarController } from '../src/game/war/WarController';
-import { CRAFT, HOME, MOONS, SIDES_OF_WAR, WAR, WAR_SIZES } from '../src/game/war/warData';
+import { CRAFT, HOME, MOONS, SIDES_OF_WAR, SITES, WAR, WAR_SIZES } from '../src/game/war/warData';
 import { PART_TUNING, PARTS, POINTS, runParts } from '../src/game/zone/parts';
 import { AGAINST, ALL_WEAPONS, arcOn, type Build, fits, hullOf, HULLS, toWeapon, YARD_WEAPONS, type YardWeapon, yardWeapon } from '../src/game/zone/shipyard';
 import { buy, offers, SHOP, shopOf, whyNot } from '../src/game/zone/shop';
@@ -951,6 +951,19 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   check('the enemy keeps its plans to itself', !war.commanders.cinder.intents.length);
 }
 
+// Nobody starts where their own fleet is about to build
+for (const [shipId, twinFangs] of [['vanguard_brawler', false], ['works_mason', false], ['vanguard_brawler', true]] as const) {
+  const war = new WarController(shipId, 'even', { twinFangs });
+  war.createEngine();
+  const room = war.heroes.map(({ ship, side }) => Math.min(
+    ...Object.entries(SITES).flatMap(([kind, list]) => list.map((at) => {
+      const spot = war.commanders[side].spot(at);
+      return Math.hypot(spot.x - ship.position.x, spot.z - ship.position.z) - CRAFT[kind as keyof typeof SITES].room;
+    })),
+    ...war.crafts[side].map((s) => Math.hypot(s.position.x - ship.position.x, s.position.z - ship.position.z) - s.craft!.def.room),
+  ));
+  check(`${twinFangs ? 'Twin Fangs' : 'Glass Moons'}, ${war.player.setup.title}: every captain starts beside the building sites`, room[0] > 10 && room.every((r) => r > 7), room);
+}
 // How the war begins: the pirates at the second moon, then builder, refinery and miners
 for (const shipId of ['vanguard_brawler', 'works_mason']) {
   const war = new WarController(shipId, 'even');

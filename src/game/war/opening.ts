@@ -14,6 +14,8 @@ import { HOME, type Side } from './warData';
 export const OPENING = {
   /** Metres from the command station where the heroes start, on the way to the pirates. */
   start: 80,
+  /** And this far to the left of that way. */
+  aside: 22,
   /** Metres from the pirates where builder and miners wait. */
   wait: 76,
   miners: 2,
@@ -71,10 +73,13 @@ export class Opening {
     const way = bearing(from, to);
     return { x: from.x + Math.sin(way) * out, z: from.z + Math.cos(way) * out };
   }
-  static place(side: Side, camp: Spot, i = 0): { at: Spot; way: number } {
-    const at = Opening.between(HOME[side], camp, OPENING.start);
-    const way = bearing(HOME[side], camp);
-    return { at: { x: at.x + Math.cos(way) * 14 * i, z: at.z - Math.sin(way) * 14 * i }, way };
+  /** Where a hero begins: beside the straight way to its first pirates, because the first shipyard is built on it. A second one is ahead of it. */
+  static place(side: Side, camp: Spot, i = 0, left = OPENING.aside): { at: Spot; way: number } {
+    const { x, z } = Opening.between(HOME[side], camp, OPENING.start + 10 * i);
+    const out = bearing(HOME[side], camp);
+    const aside = left + 10 * i;
+    const at = { x: x + Math.cos(out) * aside, z: z - Math.sin(out) * aside };
+    return { at, way: bearing(at, camp) };
   }
 
   /** The ships that wait behind the hero. Called once the camps are there. */
