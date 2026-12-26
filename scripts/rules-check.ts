@@ -1082,13 +1082,13 @@ const alone = (classId: string) => {
     check('it leaves the barrel on that side', !!beam && Math.sign(beam.sourcePos.x + 300) === Math.sign(way) && Math.abs(beam.sourcePos.x + 300) > 2, beam?.sourcePos);
     run(1.5);
     const off = shield - foe.shields.back.current;
-    check('it takes a lot of the shield', off > 150 && off < 240 && foe.hull === hull, { off, hull: foe.hull });
+    check('it takes a lot of the shield', off > 200 && off < 290 && foe.hull === hull, { off, hull: foe.hull });
   }
   const shot = (way: number, open: boolean, which?: number) => {
     const { war, engine, at, reload, run } = fresh();
     const foe = at(way * deg);
     foe.hull = foe.maxHull = 3000;
-    if (open) SIDES.forEach((s) => (foe.shields[s].current = 0));
+    SIDES.forEach((s) => (foe.shields[s].current = foe.shields[s].max = open ? 0 : 200));
     const before = SIDES.reduce((sum, s) => sum + foe.shields[s].current, 0);
     war.fire(engine, which);
     const fired = reload();
@@ -1098,10 +1098,10 @@ const alone = (classId: string) => {
   const saved = shot(0, false);
   check('Space saves the torpedo from a shield', saved.fired === 'false,false' && !saved.hull, saved.fired);
   const forced = shot(0, false, 1);
-  check('2 fires it anyway, and the shield stops nearly all of it', forced.fired === 'false,true' && forced.hull === 0 && forced.shield > 20 && forced.shield < 60, [forced.fired, forced.hull, forced.shield]);
+  check('2 fires it anyway, and the shield stops nearly all of it', forced.fired === 'false,true' && forced.hull === 0 && forced.shield > 30 && forced.shield < 75, [forced.fired, forced.hull, forced.shield]);
   const bare = shot(0, true);
   check('its torpedo is quick', HALBERD.guns!.some((w) => w.guided?.speed === 60));
-  check('it breaks a bare hull', bare.fired === 'false,true' && bare.hull > 300, [bare.fired, bare.hull]);
+  check('it breaks a bare hull', bare.fired === 'false,true' && bare.hull > 420, [bare.fired, bare.hull]);
   {
     const { war, at } = fresh();
     const foe = at(0);
@@ -1109,7 +1109,7 @@ const alone = (classId: string) => {
     check('the last sparks of a shield do not hold the torpedo back', !held(3) && !!held(20));
   }
   const side = shot(90, true);
-  check('the beam hardly hurts a hull', side.hull > 30 && side.hull < 65, side.hull);
+  check('the beam hardly hurts a hull', side.hull > 45 && side.hull < 80, side.hull);
   {
     const { war, engine, me, run } = fresh();
     learn(me, 1000);
@@ -1145,7 +1145,7 @@ const alone = (classId: string) => {
       if (foe.shields.back.current < before - 5) seen.push(before - foe.shields.back.current);
       before = foe.shields.back.current;
     }
-    check('one press fires three rounds, one after the other', seen.length === 3 && seen.every((n) => Math.abs(n - seen[0]) < 2), seen);
+    check('one press fires three rounds, one after the other', seen.length === 3 && seen.every((n) => Math.abs(n - 60) < 60 * 0.12), seen);
   }
   for (const open of [true, false]) {
     const { war, engine, me, at, reload, run } = fresh();

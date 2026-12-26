@@ -10,12 +10,12 @@ const none = { name: '', hint: '' };
 /** One gun with one key and one reload, that shoots to the left and to the right. */
 const BEAM: Weapon = {
   id: 'halberd_beam', name: 'Side beam', type: 'phaser_beam', firingArc: 'broadside', arcAngleDegrees: 90,
-  baseDamage: 180, against: { shield: 1, hull: 0.25 }, cooldown: 4, currentCooldown: 0, energyCost: 0, range: 60,
+  baseDamage: 240, against: { shield: 1, hull: 0.25 }, cooldown: 3.5, currentCooldown: 0, energyCost: 0, range: 60,
   color: '#3fb4ff', isTorpedo: false, thickness: 2.2, soundName: 'phaser', mountAt: [2.4, 1, -0.5],
 };
 const TORPEDO: Weapon = {
   id: 'halberd_torpedo', name: 'Bow torpedo', type: 'photon_torpedo', firingArc: 'mount_bow', arcAngleDegrees: 45, localFacingAngle: 0,
-  baseDamage: 380, against: { shield: 0.1, hull: 1 }, cooldown: 7, currentCooldown: 0, energyCost: 0, range: 70,
+  baseDamage: 520, against: { shield: 0.1, hull: 1 }, cooldown: 5, currentCooldown: 0, energyCost: 0, range: 70,
   color: '#5be58c', isTorpedo: true, guided: { speed: 60, turn: 120, life: 1.6 }, soundName: 'torpedo', mountAt: [0, -0.1, 5],
 };
 
