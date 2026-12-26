@@ -8,6 +8,7 @@ import { RECHARGE, rechargeOf, SIDES } from '../shieldRecharge';
 import type { Part } from '../zone/parts';
 import { buildPilotShip } from '../zone/zoneShips';
 import { type Effects, effectsOf, NOTHING, type Owned } from './items';
+import { AEGIS, AEGIS_TEXTS } from './aegis';
 import { HARROW, HARROW_TEXTS } from './harrow';
 import { MAGPIE, MAGPIE_TEXTS } from './magpie';
 import { type Works, WORKS } from './mason';
@@ -167,7 +168,7 @@ export function upgradeOf(setup: WarShip, track: Track | 'rally'): Upgrade {
       r => `E cycles power every 3 s. +${ROUTE.reload[r]}% reload, +${ROUTE.recharge[r]}% shield regeneration or +${ROUTE.speed[r]}% speed. Shift + E reverses.`,
       r => `Aim with the bow. Deals ${MISSILE.damage[r]} and slows by 45% for ${MISSILE.slow[r]} s. Half damage and duration within 13 m.`,
     ],
-    [MAGPIE.classId]: MAGPIE_TEXTS, [HARROW.classId]: HARROW_TEXTS, [RAMPART.classId]: RAMPART_TEXTS,
+    [MAGPIE.classId]: MAGPIE_TEXTS, [HARROW.classId]: HARROW_TEXTS, [RAMPART.classId]: RAMPART_TEXTS, [AEGIS.classId]: AEGIS_TEXTS,
   };
   return { name: own.name, text: texts[setup.classId][track === 'skill' ? 0 : 1] };
 }

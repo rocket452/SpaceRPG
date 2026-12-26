@@ -7,6 +7,7 @@ import type { ShipEntity } from '../../types';
 import { SIDES } from '../shieldRecharge';
 import { isGun } from '../shipGuns';
 import { bearing, gap, gapTo, health, roll, type Spot } from './craft';
+import { Aegis, BLAST, DRONES } from './aegis';
 import { Kestrel, ROUTE } from './kestrel';
 import type { Hero } from './heroes';
 import { repairShip, reward } from './support';
@@ -80,6 +81,10 @@ export const ULTIMATES: Record<string, UltimateDef> = {
   carrier_osprey: {
     name: 'Swarm Protocol', cooldown: 120, hint: 'Four reserve interceptors and two bombers',
     text: (r) => `For ${deploy.time[r]} s add 4 interceptors and 2 bombers. Drones move 25% faster, fire 30% faster and gain 50% command range. Cooldown ${deploy.cooldown[r]} s`,
+  },
+  drone_tender: {
+    name: 'Detonation', cooldown: 95, hint: 'All drones fly into your target and blow up',
+    text: (r) => `Every drone flies into your target and blows up: ${BLAST.damage[r]} damage each to everything within ${BLAST.wide} m. All ${DRONES.charges} charges are full again at once`,
   },
 };
 
@@ -168,6 +173,9 @@ export function callUltimate(war: WarController, hero: Hero): boolean {
       if (!hero.air!.deploy()) return false;
       ult.left = deploy.time[rank];
       break;
+    case 'drone_tender':
+      if (!(hero.tricks instanceof Aegis) || !hero.tricks.detonate()) return false;
+      break;
     default:
       ult.left = draw.time[rank];
       SIDES.forEach((s) => (ship.shields[s].current = Math.min(ship.shields[s].max, ship.shields[s].current + ship.shields[s].max * draw.refill)));
@@ -193,7 +201,7 @@ export function callUltimate(war: WarController, hero: Hero): boolean {
 const ADVICE: Record<string, string> = {
   tactical_kestrel: 'Break contact until the reactor cools.',
   vanguard_brawler: 'Wait until the dome is gone, or pull their ships out of it.', vector_dragoon: 'Keep your strong side towards them.', sanctuary_support: 'Fight them outside of that field.',
-  raider_magpie: 'Stay away from them for a moment.', siege_harrow: 'Get out of the marked ground.', guard_rampart: 'Our ships cannot look away from them.', carrier_osprey: 'Stay close to our warships, they shoot fighters down.',
+  raider_magpie: 'Stay away from them for a moment.', siege_harrow: 'Get out of the marked ground.', guard_rampart: 'Our ships cannot look away from them.', carrier_osprey: 'Stay close to our warships, they shoot fighters down.', drone_tender: 'Keep moving, their drones fly into you.',
 };
 
 export const ultimateTotal = (hero: Hero) => (hero.tricks instanceof Kestrel ? ROUTE.cooldown[hero.ranks.ultimate] : hero.air ? deploy.cooldown[hero.ranks.ultimate] : ULTIMATES[kindOf(hero)].cooldown) * (1 - hero.effects.cool) * (1 - hero.effects.echo);
@@ -285,7 +293,10 @@ function land(war: WarController, hero: Hero, shell: Shell, rank: number) {
   war.flash({ kind: 'explosion', position: at, size: 5 });
   war.flash({ kind: 'bloom', position: { ...at, y: 2 }, color: '#ffb36a', size: 9 });
   war.heard(at, () => soundManager.playExplosion());
-  for (const other of war.heroes) if (other.side !== hero.side) other.air?.blast(at, barrage.wide, barrage.damage[rank]);
+  for (const other of war.heroes) if (other.side !== hero.side) {
+    other.air?.blast(at, barrage.wide, barrage.damage[rank]);
+    other.tricks?.blast(at, barrage.wide, barrage.damage[rank]);
+  }
   war.foesNear(hero.side, at, barrage.wide).forEach((s) => war.hit(hero, s, barrage.damage[rank] * (s.craft?.station ? barrage.station : 1), 'barrage', undefined, 0.4, undefined, at));
 }
 
@@ -356,6 +367,7 @@ export function wantsUltimate(war: WarController, hero: Hero, foe: ShipEntity | 
       const mark = war.find(ship.targetId);
       return !!foe && !!mark && gapTo(mark, ship.position) < hero.air!.reach && (danger > 250 || !!mark.craft?.station);
     }
+    case 'drone_tender': return hero.tricks instanceof Aegis && !!hero.tricks.foe && hero.tricks.crew.length >= 3 && (danger > 170 || !!hero.tricks.foe.craft?.station);
     default: return danger > 260 && left > 0.4 && near.length >= 2;
   }
 }

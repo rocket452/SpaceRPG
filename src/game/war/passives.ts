@@ -26,6 +26,8 @@ export const PASSIVE = {
   foreman: { reach: 90, work: [0, 0.25, 0.4, 0.55, 0.7] },
   /** Osprey: lost aircraft are replaced sooner, and all of them hit harder. */
   deck: { replace: [0, 0.15, 0.25, 0.35, 0.45], damage: [0, 0.1, 0.17, 0.24, 0.32] },
+  /** Aegis: charges are ready sooner, and drones take less damage. */
+  bays: { build: [0, 0.14, 0.22, 0.3, 0.4], tough: [0, 0.1, 0.17, 0.24, 0.32] },
 };
 
 export interface Passive {
@@ -43,6 +45,7 @@ export const PASSIVES: Record<string, Passive> = {
   guard_rampart: { name: 'Bulwark', hint: 'Warships near you take less damage', text: (r) => `You and the warships within ${PASSIVE.shared.reach} m take ${pc(PASSIVE.shared.shelter[r])} less damage` },
   tactical_kestrel: { name: 'Fire Control', hint: 'Keep firing at one target to build damage', text: r => `Each gun hit adds ${ROUTE.focus[r]}% damage against that enemy, up to five hits. Lost after 6 s or on switching targets.` },
   carrier_osprey: { name: 'Hangars', hint: 'Aircraft hit harder, and lost ones come back sooner', text: (r) => `Your aircraft do ${pc(PASSIVE.deck.damage[r])} more damage, and lost ones are replaced ${pc(PASSIVE.deck.replace[r])} sooner` },
+  drone_tender: { name: 'Drone Bays', hint: 'Drone charges are ready sooner, and drones last longer', text: (r) => `A drone charge is ready ${pc(PASSIVE.bays.build[r])} sooner, and your drones take ${pc(PASSIVE.bays.tough[r])} less damage` },
   works_mason: { name: 'Foreman', hint: 'Miners and builders near you work faster', text: (r) => `Miners and builders within ${PASSIVE.foreman.reach} m work ${pc(PASSIVE.foreman.work[r])} faster` },
 };
 

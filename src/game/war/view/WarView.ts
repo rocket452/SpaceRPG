@@ -1,6 +1,8 @@
 import { KestrelView, poseKestrel } from './KestrelView';
 import { Kestrel } from '../kestrel';
+import { Aegis } from '../aegis';
 import { AirView } from './AirView';
+import { DroneView, poseBays } from './DroneView';
 import * as THREE from 'three';
 import { JumpGates } from '../../../fx/JumpGates';
 import { createSector, lightZone } from '../../../fx/zones';
@@ -61,6 +63,7 @@ export class WarView implements MapView {
   private readonly seam: SeamMark | null;
   private readonly kestrels: KestrelView[] = [];
   private readonly aircraft: AirView[] = [];
+  private readonly drones: DroneView[] = [];
   /** Only for a ship with missiles that bend. */
   private readonly missiles?: MissileGuide;
   private readonly before: { fog: THREE.Scene['fog'] };
@@ -90,6 +93,11 @@ export class WarView implements MapView {
     for (const hero of war.heroes) if (hero.air) {
       const view = new AirView(hero.air);
       this.aircraft.push(view);
+      this.group.add(view.group);
+    }
+    for (const hero of war.heroes) if (hero.tricks instanceof Aegis) {
+      const view = new DroneView(war, hero);
+      this.drones.push(view);
       this.group.add(view.group);
     }
     [this.ring, this.care, ...this.rallies].forEach((mesh) => (mesh.rotation.x = -Math.PI / 2));
@@ -148,6 +156,7 @@ export class WarView implements MapView {
     if (!craft) {
       const hero = this.war.heroOf(ship);
       if (hero) poseKestrel(this.war, hero, model);
+      if (hero) poseBays(hero, model);
       const heavy = hero && missileOf(ship) && model.getObjectByName('heavy');
       if (heavy) heavy.visible = !ship.weapons.some((w) => w.bends && forHulls(w) && w.currentCooldown > 0.4);
       return !!hero && this.tricks.fade(hero, model);
@@ -220,6 +229,7 @@ export class WarView implements MapView {
     this.kestrels.forEach(view => view.update());
     this.missiles?.update(war);
     this.aircraft.forEach((view) => view.update());
+    this.drones.forEach((view) => view.update());
 
     const target = war.find(me.targetId);
     this.ring.visible = !!target;

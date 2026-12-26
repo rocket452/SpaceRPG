@@ -28,6 +28,7 @@ const ABILITIES: Record<string, string[]> = {
   guard_rampart: ['A wall of light in front that stops enemy shots', 'Drags an enemy ship in front of your guns'],
   tactical_kestrel: ['Cycle weapons, shields and engines', 'Hold to aim with the bow, release to slow a group'],
   carrier_osprey: ['Interceptors orbit and attack', 'Hold to rotate the bombing run, release to attack'],
+  drone_tender: ['Uses one of three charges. T calls the most damaged drone back for half a charge', 'Every drone fires one straight ahead, the way it faces'],
   trial_halberd: ['Covers both sides of the ship. Breaks shields, does little to a hull', 'Covers 45° ahead. Breaks hulls, a shield stops nearly all of it'],
   sunring_corona: ['Covers 45° ahead. Three rounds in a row, good against shields and hulls', 'Covers 45° behind you. Breaks hulls, a shield stops nearly all of it'],
   twin_pivot: ['Four small missiles that break shields and do little to a hull', 'Breaks hulls, a shield stops nearly all of it. Send it in where the swarm made a gap'],
@@ -38,7 +39,7 @@ const TRAITS = ['Mobility', 'Damage', 'Durability', 'Help for the fleet'];
 const GOOD_AT: Record<string, number[]> = {
   vanguard_brawler: [2, 4, 4, 2], vector_dragoon: [4, 4, 2, 1], sanctuary_support: [3, 2, 3, 5], raider_magpie: [5, 3, 1, 2], siege_harrow: [1, 5, 2, 2], guard_rampart: [2, 2, 5, 4], works_mason: [3, 1, 2, 5],
   tactical_kestrel: [3, 4, 3, 3], trial_halberd: [3, 4, 3, 1], sunring_corona: [5, 4, 2, 1], twin_pivot: [4, 4, 1, 1],
-  carrier_osprey: [3, 4, 2, 4],
+  carrier_osprey: [3, 4, 2, 4], drone_tender: [2, 4, 3, 2],
 };
 const RULES: [string, string][] = [
   ['Two computer commanders', 'mine crystal, build stations and send out fleets. You do not give orders.'],
@@ -82,6 +83,7 @@ export const WarStart: React.FC<{ twinFangs: boolean; onStart: (choice: WarChoic
   const level = LEVELS.find((l) => l.id === choice.level)!;
   const works = choice.classId === 'works_mason';
   const chosen = ships.find((z) => z.classId === choice.classId)!;
+  const carrierKeys = KEYS.map(([key, what]): [string, string] => (key === '1 to 3' ? ['T', 'recall a drone'] : [key, what]));
   const plainKeys = KEYS.filter(([key]) => key !== '6 to 9').map(([key, what]): [string, string] => (key === 'E Q R F' ? ['R', 'rally'] : key === '1 to 3' && chosen.guns?.length === 2 ? ['1 and 2', what] : [key, what]));
 
   return (
@@ -106,7 +108,7 @@ export const WarStart: React.FC<{ twinFangs: boolean; onStart: (choice: WarChoic
                 className={`rounded-2xl border text-left transition-colors ${on ? 'border-cyan-300 bg-[#0e2836]' : 'border-slate-700 bg-[#0a1b27] hover:border-slate-500'}`}>
                 <div ref={(el) => { stages.current[i] = el; }} className="h-40 w-full overflow-hidden rounded-t-2xl bg-[radial-gradient(ellipse_at_center,#15394a_0%,transparent_70%)] [@media(max-height:700px)]:h-24 [@media(max-height:630px)]:!h-16" />
                 <div className="px-2 pb-2 pt-0.5 [@media(max-width:1100px)]:px-1.5">
-                  <div className="text-[15px] font-bold leading-tight text-white [@media(max-width:1100px)]:text-sm">{ship.title}</div>
+                  <div className="text-[15px] font-bold leading-tight text-white [@media(max-width:1100px)]:text-[13px] [@media(max-width:1100px)]:tracking-tight">{ship.title}</div>
                   <div className="whitespace-nowrap text-sm leading-tight text-cyan-200 [@media(max-width:1100px)]:text-[13px]">{ship.role}</div>
                 </div>
               </button>
@@ -141,7 +143,7 @@ export const WarStart: React.FC<{ twinFangs: boolean; onStart: (choice: WarChoic
 
         <div className="flex items-end justify-between gap-6">
           <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-[13px] text-slate-300">
-            {(chosen.plain ? plainKeys : KEYS).map(([key, what]) => <span key={key} className="whitespace-nowrap"><kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-sans font-semibold text-white">{key}</kbd> {what}</span>)}
+            {(chosen.plain ? plainKeys : choice.classId === 'drone_tender' ? carrierKeys : KEYS).map(([key, what]) => <span key={key} className="whitespace-nowrap"><kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-sans font-semibold text-white">{key}</kbd> {what}</span>)}
           </div>
           <div className="flex shrink-0 items-end gap-3">
             <div>

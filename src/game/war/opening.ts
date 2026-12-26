@@ -36,6 +36,7 @@ const MOON: Record<Side, string> = { tide: 'thistle', cinder: 'coalbright' };
 const FIRST_FIGHT: Record<string, string> = {
   tactical_kestrel: 'Tab selects the leader. Face it and fire with Space. Hold Q to aim your missile, then release.',
   carrier_osprey: 'Pick the pack leader with Tab. E sends interceptors. Hold Q to aim bombers. T recalls both wings.',
+  drone_tender: 'Pick one with Tab and launch your drones with E. Q lets every drone fire a torpedo straight ahead.',
   vanguard_brawler: 'They fly at you from two sides. Arrow keys strengthen the shield they are about to hit, Q drops a gravity mine in their way.',
   vector_dragoon: 'They fly at you from two sides. Hold E and let go to fire plasma along your nose, Q pushes you out of their way.',
   sanctuary_support: 'They fly at you from two sides. Arrow keys strengthen the shield they are about to hit, E and Q repair you.',

@@ -3,6 +3,7 @@ import { soundManager } from '../../audio/soundManager';
 import { setCourse } from '../../game/helm';
 import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { raise, type Track, TRACKS } from '../../game/war/heroes';
+import { Aegis } from '../../game/war/aegis';
 import { Kestrel } from '../../game/war/kestrel';
 import { WarController } from '../../game/war/WarController';
 import { HOME } from '../../game/war/warData';
@@ -70,7 +71,7 @@ export const WarScreen: React.FC<WarScreenProps> = ({ mission, onSelectMission }
     reactor: war?.player.tricks instanceof Kestrel ? war.player.tricks : undefined,
     air: war?.player.air,
     keys: {
-      KeyM: map, KeyB: shop, KeyR: rally, KeyF: ultimate, KeyT: () => war?.player.air?.recall(), KeyJ: join, KeyK: home, KeyV: () => war && (war.watching = !war.watching), Escape: () => setShowMap(false),
+      KeyM: map, KeyB: shop, KeyR: rally, KeyF: ultimate, KeyT: () => { war?.player.air?.recall(); if (war?.player.tricks instanceof Aegis) war.player.tricks.recall(); }, KeyJ: join, KeyK: home, KeyV: () => war && (war.watching = !war.watching), Escape: () => setShowMap(false),
       ...Object.fromEntries(TRACKS.map((track, i) => [`Digit${6 + i}`, () => improve(track)])),
     },
     buttons: { [PAD.up]: map, [PAD.down]: shop, [PAD.b]: rally, [PAD.lt]: join, [PAD.rightStick]: ultimate, [PAD.start]: () => setLeaving(true) },

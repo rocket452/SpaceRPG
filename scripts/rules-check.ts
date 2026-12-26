@@ -885,7 +885,7 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
     };
     return { war, engine, hero, put, foe, run };
   };
-  check('the other maps know nothing of them', WAR_SHIPS.length === 12 && [MAGPIE, HARROW, RAMPART].every((s) => WAR_SHIPS.includes(s) && !ZONE_SHIPS.some((z) => z.classId === s.classId)));
+  check('the other maps know nothing of them', WAR_SHIPS.length === 13 && [MAGPIE, HARROW, RAMPART].every((s) => WAR_SHIPS.includes(s) && !ZONE_SHIPS.some((z) => z.classId === s.classId)));
   {
     const { war, hero, put, foe, run } = arena(MAGPIE.classId);
     const magpie = hero.tricks as Magpie;

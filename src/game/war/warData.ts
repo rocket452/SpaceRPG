@@ -19,7 +19,7 @@ export const RIVALS: Record<string, string> = {
   vanguard_brawler: 'Captain Bram Oduya', vector_dragoon: 'Captain Kessa Dray', sanctuary_support: 'Captain Iven Sorrel',
   raider_magpie: 'Captain Zofia Lind', siege_harrow: 'Captain Haldor Quill', guard_rampart: 'Captain Mirek Osei',
   tactical_kestrel: 'Captain Rei Solan',
-  carrier_osprey: 'Captain Mira Voss',
+  carrier_osprey: 'Captain Mira Voss', drone_tender: 'Captain Sefa Brandt',
 };
 
 export const WAR = {

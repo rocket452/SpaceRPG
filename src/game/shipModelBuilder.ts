@@ -7,6 +7,7 @@ import { buildHalberd, buildHarrow, buildMagpie, buildMason, buildKestrel, build
 import { buildSkipjack } from './skipjack';
 import { buildCorona } from './sunringFleet';
 import { SUN_MODELS } from './hollowSun/view/sunModels';
+import { buildAegis } from './aegisModel';
 import { CREW_MODELS } from './raid/view/crewModels';
 import { STORM_MODELS } from './singingStorm/view/stormModels';
 import { buildColossus } from './war/view/colossusModel';
@@ -14,7 +15,7 @@ import { buildWarModel, inCinder } from './war/view/warModels';
 import { isWarModel, WAR_SIZES } from './war/warData';
 import { buildHauler, buildJelly, buildMender, buildRay, buildSkiff, buildLeader, rockGeometry } from './zone/view/mobModels';
 
-const AURORA = { dreadnought: buildMeridian, interceptor: buildWisp, support: buildSolace, kestrel: buildKestrel, halberd: buildHalberd, corona: buildCorona, skipjack: buildSkipjack, osprey: buildOsprey, mason: buildMason, magpie: buildMagpie, harrow: buildHarrow, rampart: buildRampart };
+const AURORA = { dreadnought: buildMeridian, interceptor: buildWisp, support: buildSolace, kestrel: buildKestrel, halberd: buildHalberd, corona: buildCorona, skipjack: buildSkipjack, osprey: buildOsprey, mason: buildMason, magpie: buildMagpie, harrow: buildHarrow, rampart: buildRampart, aegis: buildAegis };
 const MOB_MODELS = { mob_ray: buildRay, mob_skiff: buildSkiff, mob_leader: buildLeader, mob_hauler: buildHauler, mob_mender: buildMender, mob_jelly: buildJelly, mob_colossus: buildColossus };
 
 export class ShipModelBuilder {
@@ -310,6 +311,7 @@ export class ShipModelBuilder {
       case 'magpie':
       case 'harrow':
       case 'rampart':
+      case 'aegis':
         group.add(faction === 'cinder' ? inCinder(AURORA[modelType]) : AURORA[modelType]());
         this.addVoxelNavLights(group, modelType);
         return group;
@@ -1257,6 +1259,7 @@ export class ShipModelBuilder {
       magpie: [3.75, 0.12, -1.7],
       harrow: [2.8, -0.5, -0.7],
       rampart: [2.98, 0.57, -1.4],
+      aegis: [3.98, 0.1, -1.6],
     };
     const [x, y, z] = spots[modelType] ?? [1.8, 0.2, 1.0];
 
@@ -1307,7 +1310,8 @@ export class ShipModelBuilder {
         return 8.0;
       case 'magpie': return 6.2;
       case 'harrow': return 7.6;
-      case 'rampart': return 7.4;
+      case 'rampart':
+      case 'aegis': return 7.4;
       case 'carrier':
       case 'cruiser':
       case 'escort':
@@ -1368,7 +1372,8 @@ export class ShipModelBuilder {
         return 4.5;
       case 'magpie': return 3.2;
       case 'harrow': return 4.4;
-      case 'rampart': return 4.4;
+      case 'rampart':
+      case 'aegis': return 4.4;
       case 'carrier':
       case 'cruiser':
       case 'escort':

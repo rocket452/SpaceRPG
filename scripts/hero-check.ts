@@ -16,6 +16,7 @@ import { PASSIVE, PASSIVES } from '../src/game/war/passives';
 import { RELIC, RELICS } from '../src/game/war/relics';
 import { bountyOn, prizeFor, REWARD, worthFor } from '../src/game/war/rewards';
 import { SIEGE } from '../src/game/war/siege';
+import { Aegis, BLAST, DRONES, VOLLEY } from '../src/game/war/aegis';
 import { Kestrel } from '../src/game/war/kestrel';
 import { stepUltimate, ULTIMATE, ULTIMATES } from '../src/game/war/ultimates';
 import { WarController } from '../src/game/war/WarController';
@@ -57,11 +58,155 @@ function arena(classId: string, level = 1, rival = 'vector_dragoon') {
   };
   return { war, engine, me, rival: war.heroes[1], put, add, run };
 }
+const letGo = (war: WarController) => (war.player.ship.targetId = null);
 const strength = (s: ShipEntity) => s.hull + SIDES.reduce((sum, k) => sum + s.shields[k].current, 0);
 const own = (hero: Hero, id: string, grade = 1) => {
   hero.items.push({ id, grade });
   tune(hero);
 };
+
+// ---------------------------------------------------------------- Aegis
+{
+  const scene = (foeAt?: [number, number], level = 1) => {
+    const all = arena('drone_tender', level);
+    const aegis = all.me.tricks as Aegis;
+    const foe = foeAt && all.add('cinder', 'cruiser', ...foeAt);
+    if (foe) {
+      foe.hull = foe.maxHull = 9000;
+      foe.craft!.muted = 1e9;
+      all.me.ship.targetId = foe.id;
+    }
+    /** As many drones as wanted, in their places. */
+    const crew = (many: number, seconds = 5) => {
+      for (let i = 0; i < many; i++) {
+        Object.assign(aegis, { stock: 3, skillLeft: 0 });
+        all.war.useSkill(all.engine);
+      }
+      all.run(seconds);
+      aegis.specialLeft = 0;
+    };
+    const shots = () => all.engine.projectiles.filter((p) => p.straight);
+    return { ...all, aegis, foe: foe!, crew, shots };
+  };
+  {
+    const { war, engine, aegis, run } = scene();
+    check('three charges at the start', aegis.stock === DRONES.charges && !aegis.drones.length);
+    check('one drone for each press', war.useSkill(engine) && aegis.drones.length === 1 && aegis.stock === 2);
+    war.useSkill(engine);
+    check('and a short wait before the next', aegis.drones.length === 1 && aegis.skillLeft > 1 && aegis.skillLeft < 4, aegis.skillLeft);
+    run(2.1);
+    war.useSkill(engine);
+    run(2.1);
+    war.useSkill(engine);
+    check('three in a row', aegis.drones.length === 3 && aegis.stock < 1, [aegis.drones.length, aegis.stock]);
+    run(2.1);
+    war.useSkill(engine);
+    check('then none is ready', aegis.drones.length === 3);
+    run(DRONES.build - 6);
+    check('until the next one is built', aegis.stock >= 1 && war.useSkill(engine) && aegis.drones.length === 4, aegis.stock);
+    run(DRONES.build * 3 + 3);
+    check('it never holds more than three', aegis.stock === DRONES.charges);
+    for (let i = 0; i < 4; i++) {
+      war.useSkill(engine);
+      run(2.1);
+    }
+    check('and no more than six fly', aegis.drones.length === DRONES.most, aegis.drones.length);
+  }
+  {
+    const { aegis, crew, run } = scene();
+    crew(4);
+    aegis.stock = 3;
+    check('nobody comes back while all charges are full', !aegis.recall() && aegis.crew.length === 4);
+    aegis.stock = 1;
+    aegis.drones[2].hp *= 0.3;
+    aegis.drones[1].hp *= 0.6;
+    const hurt = aegis.drones[2];
+    check('T calls the most damaged drone back', aegis.recall() && hurt.job === 'home' && aegis.crew.length === 3);
+    const before = aegis.stock;
+    run(1.5);
+    check('which gives back part of a charge', !aegis.drones.includes(hurt) && near(aegis.stock - before, DRONES.back + 1.5 / aegis.buildTime, 0.03), aegis.stock - before);
+    aegis.recall();
+    check('then the next one', aegis.drones[1].job === 'home');
+  }
+  {
+    // Without a target: a row ahead that looks where the ship looks
+    const { war, engine, me, aegis, crew, shots, run, add } = scene();
+    me.ship.rotation.y = 0.8;
+    crew(5);
+    const turn = (d: { x: number; z: number }) => Math.atan2(d.x - me.ship.position.x, d.z - me.ship.position.z) - 0.8;
+    check('without a target they fly in a row ahead', aegis.drones.every((d) => Math.abs(turn(d)) < 1.1 && near(d.heading, 0.8, 0.03)), aegis.drones.map((d) => [turn(d), d.heading]));
+    const friend = add('tide', 'cruiser', Math.sin(0.8) * 35, Math.cos(0.8) * 35);
+    const lone = add('cinder', 'cruiser', Math.sin(0.8) * 62, Math.cos(0.8) * 62);
+    friend.craft!.muted = lone.craft!.muted = 1e9;
+    const [mine, theirs] = [strength(friend), strength(lone)];
+    me.ship.targetId = null;
+    check('Q fires one torpedo for each drone', war.useSpecial(engine) && shots().length === 5);
+    check('straight ahead', shots().every((p) => near(Math.atan2(p.velocity.x, p.velocity.z), 0.8, 0.03)));
+    const ways = shots().map((p) => Math.atan2(p.velocity.x, p.velocity.z));
+    run(0.7);
+    check('and they never turn', shots().every((p) => ways.some((w) => near(w, Math.atan2(p.velocity.x, p.velocity.z), 1e-6))));
+    run(1.2);
+    check('they hit an enemy who is no target, and no friend', strength(lone) < theirs && strength(friend) >= mine, [theirs - strength(lone), mine - strength(friend)]);
+    check('the rest is gone after its way', !shots().length);
+    check('and Q takes a while', !war.useSpecial(engine) && aegis.specialLeft > 5);
+  }
+  {
+    // Around a target: close together, with their noses at it
+    const { war, engine, aegis, foe, crew, run } = scene([0, 60]);
+    crew(5, 8);
+    const ways = aegis.drones.map((d) => Math.atan2(d.x - foe.position.x, d.z - foe.position.z));
+    check('they look at their target', aegis.drones.every((d) => d.mark === foe), aegis.drones.map((d) => d.mark?.id));
+    check('from about the same side', Math.max(...ways.map((w) => Math.abs(Math.atan2(Math.sin(w - ways[2]), Math.cos(w - ways[2]))))) < 0.8, ways);
+    const volley = (open: boolean) => {
+      SIDES.forEach((s) => (foe.shields[s].current = foe.shields[s].max = open ? 0 : 5000));
+      foe.hull = 9000;
+      aegis.specialLeft = 0;
+      aegis.drones.forEach((d) => (d.reload = 9));
+      const before = strength(foe);
+      war.useSpecial(engine);
+      run(1.2);
+      return before - strength(foe);
+    };
+    const [closed, open] = [volley(false), volley(true)];
+    check('a shield stops most of a torpedo', near(closed / open, VOLLEY.on.shield, 0.12), [closed, open]);
+    check('all of them hit', near(open, VOLLEY.damage[1] * 5 * aegis['hero'].damage, 0.08), open);
+    const start = ways[2];
+    run(4);
+    const now = Math.atan2(aegis.drones[2].x - foe.position.x, aegis.drones[2].z - foe.position.z);
+    check('they go round it', Math.abs(Math.atan2(Math.sin(now - start), Math.cos(now - start))) > 0.8);
+    letGo(war);
+    run(4);
+    check('and come back once the target is let go', aegis.drones.every((d) => Math.hypot(d.x - war.player.ship.position.x, d.z - war.player.ship.position.z) < 30));
+  }
+  {
+    const { war, me, aegis, foe, crew, run } = scene([0, 60], 6);
+    raise(me, 'ultimate');
+    crew(4, 6);
+    SIDES.forEach((s) => (foe.shields[s].current = 0));
+    aegis.stock = 0;
+    aegis.drones.forEach((d) => (d.reload = 9));
+    const before = foe.hull;
+    check('F sends them into the target', war.useUltimate() && aegis.stock === DRONES.charges);
+    run(2);
+    check('where they blow up', !aegis.drones.length && before - foe.hull > 3.5 * BLAST.damage[1], [aegis.drones.length, before - foe.hull]);
+    me.ult.wait = 0;
+    check('it needs drones', !war.useUltimate() && !me.ult.wait);
+  }
+  {
+    // Armed enemies shoot at the drone closest to them
+    const { aegis, foe, crew, run, me, war, put } = scene([0, 60]);
+    crew(3, 5);
+    foe.craft!.muted = 0;
+    run(3);
+    check('enemies shoot at them, one at a time', new Set(aegis.drones.map((d) => Math.round(d.hp))).size > 1 && aegis.drones.some((d) => d.hp < d.most), aegis.drones.map((d) => d.hp));
+    letGo(war);
+    put(me.ship, 0, -260);
+    run(6);
+    check('they keep up with a ship that jumps', aegis.drones.every((d) => Math.hypot(d.x - me.ship.position.x, d.z - me.ship.position.z) < 40));
+    aegis.lose();
+    check('and are lost with it, but the next ship has all charges', !aegis.drones.length && aegis.stock === DRONES.charges);
+  }
+}
 
 // ---------------------------------------------------------------- Kestrel
 {
@@ -270,7 +415,7 @@ const own = (hero: Hero, id: string, grade = 1) => {
   for (let i = 0; i < 110; i++) air.update(0.05);
   check('Bravo can hit the back while the carrier faces the front', target.shields.back.current < target.shields.back.max && target.shields.front.current === target.shields.front.max);
   const modules = itemsFor(me.setup.classId).filter(i => i.only?.includes(me.setup.classId));
-  check('all eight drone modules are exclusive to Osprey', modules.length === 8 && modules.every(i => i.only?.length === 1));
+  check('all eight drone modules are for Osprey, and two of them for the Aegis as well', modules.length === 8 && modules.filter(i => i.only?.length === 1).length === 6 && itemsFor('drone_tender').filter(i => i.only).length === 2);
 }
 
 for (const [rank, level, time, wait] of [[2, 9, 20, 105], [3, 12, 25, 90]]) {

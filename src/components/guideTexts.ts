@@ -50,7 +50,7 @@ function inWar(war: WarController): Guide {
   skills.splice(-1, 0, { key: 'R', name: lead.name, text: lead.text(Math.max(1, ranks.rally)), later: ranks.rally ? undefined : `From level ${HERO.leads[0]}` });
   return {
     name: setup.title, role: setup.role, about: SHIP_PART[setup.classId], guns: gunsFor(ship.weapons, (w) => w.baseDamage * damage), skills,
-    keys: [...FLY, ...FIRE, ...(setup.plain ? [] : [['6 to 9', 'spend a point'] as [string, string]]), ['J', 'join the fleet'], ['K', 'fly home'], ['B', 'items'], ['M', 'map'], ...(missileOf(ship) ? [['V', 'camera follows the target or the ship'] as [string, string]] : []), SHIELD],
+    keys: [...FLY, ...FIRE, ...(setup.plain ? [] : [['6 to 9', 'spend a point'] as [string, string]]), ['J', 'join the fleet'], ['K', 'fly home'], ['B', 'items'], ['M', 'map'], ...(setup.classId === 'drone_tender' ? [['T', 'recall the most damaged drone'] as [string, string]] : []), ...(missileOf(ship) ? [['V', 'camera follows the target or the ship'] as [string, string]] : []), SHIELD],
   };
 }
 

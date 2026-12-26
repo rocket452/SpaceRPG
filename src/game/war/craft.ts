@@ -141,6 +141,13 @@ export const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angl
 export const clamp = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
 export const roll = (low: number, high: number) => low + Math.random() * (high - low);
 export const bearing = (from: Spot, to: Spot) => Math.atan2(to.x - from.x, to.z - from.z);
+/** Whether the line between two spots comes this close to a third. */
+export function crosses(from: Spot, to: Spot, by: Spot, reach: number): boolean {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const t = clamp(((by.x - from.x) * dx + (by.z - from.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+  return Math.hypot(from.x + dx * t - by.x, from.z + dz * t - by.z) < reach;
+}
 /** Hull and shields together, as a share of the most that it can have. */
 export function health(ship: ShipEntity): number {
   let now = ship.hull;

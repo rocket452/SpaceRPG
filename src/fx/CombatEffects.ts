@@ -47,6 +47,7 @@ const ENGINES: Partial<Record<ModelType, Engines>> = {
   corona: { nozzles: [[0, 0.02, -2.76], [1.77, 0.05, -1.9], [-1.77, 0.05, -1.9]], width: 0.34 },
   skipjack: { nozzles: [[0, 0, -2.62]], width: 0.66 },
   halberd: { nozzles: [[2.6, -0.25, -4.6], [-2.6, -0.25, -4.6]], width: 0.52 },
+  aegis: { nozzles: [[3.55, -0.2, -4.05], [-3.55, -0.2, -4.05], [0, -0.1, -4.2]], width: 0.5 },
   osprey: { nozzles: [[2.25, -0.3, -4.6], [-2.25, -0.3, -4.6]], width: 0.56 },
   mason: { nozzles: [[2.4, -0.45, -4.3], [-2.4, -0.45, -4.3]], width: 0.55 },
   raid_bulwark: { nozzles: [[3.2, 0.1, -5.1], [-3.2, 0.1, -5.1]], width: 0.6 },

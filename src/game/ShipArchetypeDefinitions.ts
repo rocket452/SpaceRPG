@@ -424,6 +424,15 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
     hardpoints: [], weaponSlots: [],
   },
 
+  drone_tender: {
+    id: 'drone_tender', name: 'Aegis', faction: 'federation', modelType: 'aegis', assetModelPath: '',
+    description: 'Launches drones one by one, and lets all of them fire torpedoes at once.',
+    maxHull: 580, maxShieldPerArc: 130, mass: 2100, turnRate: 29, maxSpeed: 12.5, acceleration: 5,
+    defaultPower: { weapons: 50, shields: 70, engines: 70, auxiliary: 80 },
+    // Its cannons and drones are in war/aegis.ts
+    hardpoints: [], weaponSlots: [],
+  },
+
   carrier_osprey: {
     id: 'carrier_osprey', name: 'Osprey', faction: 'federation', modelType: 'osprey', assetModelPath: '',
     description: 'Light carrier with twin flight decks and defensive lasers.',

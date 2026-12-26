@@ -22,6 +22,7 @@ import { HOME, otherSide } from './warData';
 const LISTS: Record<string, string[]> = {
   tactical_kestrel: ['optics', 'loader', 'bank', 'plating'],
   carrier_osprey: ['hangars', 'matrix', 'optics', 'fabricator'],
+  drone_tender: ['optics', 'fabricator', 'network', 'plating'],
   vanguard_brawler: ['bank', 'optics', 'mirror', 'plating'],
   vector_dragoon: ['optics', 'core', 'loader', 'rescue'],
   sanctuary_support: ['banner', 'optics', 'plating', 'core'],
@@ -36,6 +37,7 @@ const LISTS: Record<string, string[]> = {
 const ORDER: Record<string, Track[]> = {
   tactical_kestrel: ['passive', 'skill', 'special'],
   carrier_osprey: ['skill', 'passive', 'special'],
+  drone_tender: ['special', 'passive', 'skill'],
   vanguard_brawler: ['passive', 'skill', 'special'], vector_dragoon: ['skill', 'passive', 'special'], sanctuary_support: ['passive', 'special', 'skill'],
   raider_magpie: ['passive', 'special', 'skill'], siege_harrow: ['skill', 'passive', 'special'], guard_rampart: ['skill', 'passive', 'special'],
 };

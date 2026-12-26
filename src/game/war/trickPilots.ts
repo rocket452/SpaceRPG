@@ -1,6 +1,7 @@
 /** How the computer flies the ships with tricks: when it uses E and Q, and where it points while it does. */
 import type { ShipEntity } from '../../types';
 import { bearing, gap, gapTo, health, type Spot, wrap } from './craft';
+import { Aegis, DRONES } from './aegis';
 import { Kestrel } from './kestrel';
 import { Harrow, LANCE, SHOVE } from './harrow';
 import type { Hero } from './heroes';
@@ -30,6 +31,7 @@ export function flyTricks(war: WarController, hero: Hero, m: Moment): Course | n
   if (tricks instanceof Magpie) return flyMagpie(tricks, ship, m);
   if (tricks instanceof Harrow) return flyHarrow(war, hero, tricks, m);
   if (tricks instanceof Rampart) return flyRampart(war, hero, tricks, m);
+  if (tricks instanceof Aegis) return flyAegis(hero, tricks, m);
   return null;
 }
 
@@ -76,6 +78,21 @@ function flyRampart(war: WarController, hero: Hero, rampart: Rampart, { foe, far
   return far < hero.setup.ranges * 0.8 ? { heading: way + turn * 0.25, pace: rampart.wall ? 0.35 : 0.25 } : null;
 }
 
+function flyAegis(hero: Hero, aegis: Aegis, { foe, far, way, turn, skill }: Moment): Course | null {
+  const { crew, worst, stock } = aegis;
+  if (aegis.skillLeft === 0 && stock >= 1 && aegis.drones.length < DRONES.most && far < DRONES.reach) aegis.skill();
+  if (worst && worst.hp < worst.most * 0.3 && stock < DRONES.charges - 1 && Math.random() < 0.02 + 0.08 * skill) aegis.recall();
+  if (aegis.specialLeft === 0 && crew.length) {
+    // At the open side if they pass one, and otherwise not for ever
+    const aimed = crew.filter((d) => d.mark && (d.mark === foe || d.open));
+    const open = aimed.filter((d) => d.open).length;
+    if (open >= Math.max(1, crew.length * 0.4) || (aimed.length > crew.length / 2 && Math.random() < 0.004)) aegis.special();
+  }
+  // Its cannons point ahead, and it has nothing to win from close by
+  if (far < 26) return { heading: way + turn * 1.9, pace: 0.7 };
+  return far < hero.setup.ranges * 0.9 ? { heading: way + turn * 0.4, pace: far < 40 ? 0.12 : 0.3 } : null;
+}
+
 /** Robs a refinery: hidden on the way in, then close to it until the hold is full. Fights nobody unless it has to. */
 export function flyRobber(war: WarController, hero: Hero, goal: Spot, danger: number): Course | null {
   const { tricks, ship } = hero;
@@ -93,6 +110,11 @@ export function fleeTricks(war: WarController, hero: Hero, hunted: boolean) {
   const { tricks, ship } = hero;
   if (tricks instanceof Kestrel) {
     tricks.route('Engines');
+    return;
+  }
+  if (tricks instanceof Aegis) {
+    // They cover it
+    if (hunted && tricks.skillLeft === 0 && tricks.stock >= 1 && tricks.drones.length < DRONES.most) tricks.skill();
     return;
   }
   if (tricks instanceof Harrow && tricks.charging) tricks.skill();

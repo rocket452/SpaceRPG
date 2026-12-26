@@ -1,5 +1,5 @@
 /**
- * What E and Q do on the ships that only this war has. Each of them has a file of its own: magpie.ts, harrow.ts and rampart.ts.
+ * What E and Q do on the ships that only this war has. Each of them has a file of its own: magpie.ts, harrow.ts, rampart.ts and aegis.ts.
  * Everything here works for heroes of both sides.
  */
 import { soundManager } from '../../audio/soundManager';
@@ -66,6 +66,9 @@ export abstract class Tricks {
   power(_target: ShipEntity): number {
     return 1;
   }
+
+  /** Something blows up. For ships that have drones out there. */
+  blast(_at: Spot, _wide: number, _damage: number) {}
 
   step(dt: number) {
     this.skillLeft = Math.max(0, this.skillLeft - dt);

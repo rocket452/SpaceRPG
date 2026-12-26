@@ -1,4 +1,5 @@
 import { Kestrel, MODES, ROUTE } from '../../game/war/kestrel';
+import { Aegis, DRONES } from '../../game/war/aegis';
 import { AIR, type Hangar } from '../../game/war/osprey';
 import React from 'react';
 import { Crosshair, Map as MapIcon, Navigation, ShoppingBag, Volume2, VolumeX, X } from 'lucide-react';
@@ -345,6 +346,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
             <GunKeys guns={guns} keys onFire={props.onFire} />
             {reactor && <Reactor system={reactor} hero={hero} />}
             {hero.air && <FlightDeck air={hero.air} face={face} />}
+            {tricks instanceof Aegis && <DroneDeck aegis={tricks} />}
           </div>
           <div className="pointer-events-auto flex gap-2">
             {setup.plain ? <div className="flex w-28 flex-col justify-end"><FireSlot guns={guns} onFire={props.onFire} /></div> : <>
@@ -356,7 +358,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
               })()
               : <Slot hotkey={isWisp ? 'Hold E' : isSolace ? patientName : 'E'} dim={grounded || (isSolace && !patient)} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={war.skillWait()} total={war.skillTotal()} charge={charge} active={charge > 0} onDown={props.onSkillDown} onUp={props.onSkillUp} />)}
             {ability('special', '8', works ? <Slot hotkey={`Q, ${works.priceOf('turret')} crystal`} name={`Turret ${works.turrets}/${works.mostTurrets}`} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} note={costNote(war, 'turret')} active={works.order?.kind === 'turret'} dim={typeof works.siteFor('turret') === 'string'} onDown={props.onSpecial} />
-              : <Slot hotkey={reactor ? "Hold Q" : "Q"} dim={grounded} name={setup.special.name} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} onDown={aimer ? () => aimer.beginAim() : props.onSpecial} onUp={aimer ? () => aimer.releaseAim() : undefined} />)}
+              : <Slot hotkey={reactor ? "Hold Q" : "Q"} dim={grounded || (tricks instanceof Aegis && !tricks.crew.length)} name={setup.special.name} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} onDown={aimer ? () => aimer.beginAim() : props.onSpecial} onUp={aimer ? () => aimer.releaseAim() : undefined} />)}
             {ability('ultimate', '9', <Slot hotkey={ranks.ultimate ? 'F' : level < HERO.ultimate[0] ? `From level ${HERO.ultimate[0]}` : 'Learn it with 9'} name={ultimate.name} hint={ultimate.text(Math.max(1, ranks.ultimate))} wait={hero.ult.left > 0 ? 0 : hero.ult.wait} total={hero.ult.full}
               dim={!ranks.ultimate} active={hero.ult.left > 0} now={!!ranks.ultimate && !hero.ult.wait && !hero.calm} onDown={props.onUltimate} />)}
             </>}
@@ -491,6 +493,40 @@ function Reactor({ system, hero }: { system: Kestrel; hero: Hero }) {
       <span>{hero.ranks.passive ? `+${system.bonus}% · ${Math.ceil(system.focusLeft)}s` : 'Learn 6'}</span>
     </div>
   </div>;
+}
+
+/** The three charges of an Aegis, its drones in space, and the button that calls the most damaged one back. */
+function DroneDeck({ aegis }: { aegis: Aegis }) {
+  const { stock, drones, worst } = aegis;
+  const back = !!worst && stock < DRONES.charges;
+  const box = 'relative h-4 overflow-hidden rounded-[3px] bg-black/50';
+  return (
+    <div className="pointer-events-auto flex h-11 items-center gap-3 rounded-lg border border-cyan-200/25 bg-[#061823]/95 px-2.5 text-[11px] text-slate-300">
+      <div title={`Drone charges. A new one takes ${Math.round(aegis.buildTime)} s`}>
+        <div className="mb-0.5 leading-none">Charges</div>
+        <div className="flex gap-1">
+          {Array.from({ length: DRONES.charges }, (_, i) => {
+            const part = Math.min(1, Math.max(0, stock - i));
+            return <span key={i} className={`${box} w-7`}><i className={`absolute inset-y-0 left-0 ${part >= 1 ? 'bg-cyan-300' : 'bg-cyan-700'}`} style={{ width: percent(part, 1) }} /></span>;
+          })}
+        </div>
+      </div>
+      <div title="Your drones in space and their hulls">
+        <div className="mb-0.5 leading-none">Drones</div>
+        <div className="flex gap-1">
+          {Array.from({ length: DRONES.most }, (_, i) => {
+            const d = drones[i];
+            const left = d ? d.hp / d.most : 0;
+            return <span key={i} className={`${box} w-4 ${d && d === worst && back ? 'ring-1 ring-white/80' : ''}`}><i className={`absolute inset-x-0 bottom-0 ${left > 0.66 ? 'bg-emerald-400' : left > 0.33 ? 'bg-amber-300' : 'bg-red-500'} ${d?.job === 'home' ? 'opacity-40' : ''}`} style={{ height: percent(left, 1) }} /></span>;
+          })}
+        </div>
+      </div>
+      <button onClick={() => aegis.recall()} title={`Calls your most damaged drone back. When it lands you get ${DRONES.back * 100}% of a charge`}
+        className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold ${back ? 'bg-[#1f6a72] text-white hover:bg-[#2a8590]' : 'bg-[#12384a] text-slate-400'}`}>
+        <b className="text-amber-200">T</b>Recall
+      </button>
+    </div>
+  );
 }
 
 function FlightDeck({ air, face }: { air: Hangar; face?: string }) {

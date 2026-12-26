@@ -26,9 +26,10 @@ import { awayFromRock, beltAt, nearRock, nextTurn, rockGap, walled } from './bel
 import { Camps } from './Camps';
 import { Captain } from './captain';
 import { Commander } from './Commander';
-import { bearing, buildCraft, clamp, gap, gapTo, health, roll, type Spot, wrap } from './craft';
+import { bearing, buildCraft, clamp, crosses, gap, gapTo, health, roll, type Spot, wrap } from './craft';
 import type { Fleet } from './Fleet';
 import { buildHero, HERO, type Hero, learn, SKILL, tune } from './heroes';
+import { flyStraight, VOLLEY } from './aegis';
 import { type Item, priceOf } from './items';
 import { Siege } from './siege';
 import { forHulls } from '../gunOrder';
@@ -524,6 +525,12 @@ export class WarController implements OpenMap {
   fly(shot: Projectile, dt: number): boolean {
     const target = this.find(shot.targetId);
     if (shot.bow) return this.flyBow(shot, dt, target);
+    const by = shot.straight && this.heroOf(shot.ownerId);
+    if (by) return flyStraight(this, shot, dt, by.side, (mark, from) => {
+      const impact = SpaceCombatEngine.getTargetImpactPoint(mark, { ...from, y: 0 });
+      this.engine.createImpactSparks(impact, shot.color, 10);
+      this.hit(by, mark, shot.damage, 'drone_shot', impact, 0.4, undefined, from);
+    });
     const v = shot.velocity;
     const from = { ...shot.position };
     if (shot.homing && target) {
@@ -558,6 +565,10 @@ export class WarController implements OpenMap {
   /** The missiles of a hero. They only hit the ship that they were meant for. */
   launch(shooter: ShipEntity, weapon: Weapon, damage: number, target: ShipEntity) {
     this.engine.projectiles.push(...salvo(shooter, weapon, target, damage, `war_${++this.serial}`));
+  }
+  /** A torpedo that a hero sends off without a target. It flies straight on, see `flyStraight`. */
+  shoot(shot: Pick<Projectile, 'ownerId' | 'position' | 'velocity' | 'damage' | 'launchDelay' | 'lifetime'>) {
+    this.engine.projectiles.push({ ...shot, id: `war_${++this.serial}`, targetId: null, weaponType: 'photon_torpedo', isTorpedo: true, hasLaunched: false, color: '#5be58c', scale: 0.7, own: true, straight: true });
   }
   private flyBow(shot: Projectile, dt: number, target: ShipEntity | undefined): boolean {
     if (!shot.hasLaunched && (shot.launchDelay = (shot.launchDelay ?? 0) - dt) > 0) return false;
@@ -608,7 +619,7 @@ export class WarController implements OpenMap {
       const side = hero?.side ?? (shot.ownerId.startsWith('tide') ? 'tide' : shot.ownerId.startsWith('cinder') ? 'cinder' : 'wild');
       const wall = this.wallBetween(side, before, shot.position);
       if (!wall) return true;
-      const plasma = hero && shot.isTorpedo;
+      const plasma = hero && shot.isTorpedo && !shot.straight;
       wall.by.take(shot.damage * (hero?.damage ?? 1) * (plasma ? PLASMA : 1), wall.spot, this.find(shot.ownerId));
       return false;
     });
@@ -847,6 +858,7 @@ export class WarController implements OpenMap {
     if (battery) [shield, hull] = weapon === 'heavy_cannon' ? [0.65, 1.4] : [1.15, 0.9];
     if (against) ({ shield, hull } = against);
     if (weapon === 'piercing_bomb') hull = 1.5;
+    if (weapon === 'drone_shot') ({ shield, hull } = VOLLEY.on);
     let amount = raw * hero.damage * roll(0.95, 1.05) * (plasma ? PLASMA : 1);
     if (hero.surge > 0) amount *= 1 + SKILL.surge[hero.ranks.special];
     if (hero.rally > 0) amount *= 1 + HERO.rally.damage[hero.ranks.rally - 1];
@@ -890,7 +902,10 @@ export class WarController implements OpenMap {
     if (plasma) {
       const burst = 11 + raw / 90;
       this.engine.emitEffect({ kind: 'bloom', position: { ...impact }, color: '#ffb84d', size: burst * 0.55 });
-      for (const enemy of this.heroesOf(otherSide(hero.side))) enemy.air?.blast(target.position, burst, raw * PLASMA * 0.5);
+      for (const enemy of this.heroesOf(otherSide(hero.side))) {
+        enemy.air?.blast(target.position, burst, raw * PLASMA * 0.5);
+        enemy.tricks?.blast(target.position, burst, raw * PLASMA * 0.5);
+      }
       this.foesNear(hero.side, target.position, burst).filter((s) => s !== target).forEach((s) => this.hit(hero, s, raw * PLASMA * 0.5, 'splash'));
     }
     if (hero.setup.classId === 'sanctuary_support' && weapon === 'phaser_beam') this.drain(hero, target, raw, dealt);
@@ -1703,14 +1718,6 @@ export class WarController implements OpenMap {
 const ONCE = new Set(['twin', 'splash', 'chain', 'barrage', 'lance', 'shove', 'mirror', 'torpedo_photon']);
 const CELL = 40;
 const NONE: Asteroid[] = [];
-
-/** Whether the line between two spots comes this close to a third. */
-export function crosses(from: Spot, to: Spot, by: Spot, reach: number): boolean {
-  const dx = to.x - from.x;
-  const dz = to.z - from.z;
-  const t = clamp(((by.x - from.x) * dx + (by.z - from.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
-  return Math.hypot(from.x + dx * t - by.x, from.z + dz * t - by.z) < reach;
-}
 
 /** What the shots of heroes stop at. The belts are no rocks but walls, see belts.ts. */
 const layoutRocks = (moons: Moon[]): Asteroid[] =>

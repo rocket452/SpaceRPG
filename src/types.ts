@@ -125,6 +125,7 @@ export type ModelType =
   | 'magpie'
   | 'harrow'
   | 'rampart'
+  | 'aegis'
   | 'shield_breaker'
   | 'carrier'
   | 'micro_recon'
@@ -385,6 +386,8 @@ export interface Projectile {
   seeksGap?: boolean;
   /** The map moves it and says whom it hits. */
   own?: boolean;
+  /** Flies straight on and hits the first enemy in its way, whoever that is. */
+  straight?: boolean;
   /** The way of a missile, how much of it is done, and where its target was last. */
   bow?: Bow & { at: number; goal: { x: number; z: number }; edge: number };
 }

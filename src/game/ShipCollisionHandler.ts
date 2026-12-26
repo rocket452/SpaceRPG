@@ -75,7 +75,8 @@ export class ShipCollisionHandler {
       case 'mason': return 6.5;
       case 'magpie': return 5.0;
       case 'harrow':
-      case 'rampart': return 7.2;
+      case 'rampart':
+      case 'aegis': return 7.2;
       case 'escort': return 6.0;
       case 'interceptor':
       case 'corona':
