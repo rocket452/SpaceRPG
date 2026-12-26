@@ -168,7 +168,7 @@ export class ZoneScenery {
 
 /** Three culls an InstancedMesh as a whole. These fields cover the entire map, so keep
  * just the visible copies at the front of each buffer, without splitting the draw call. */
-class Field {
+export class Field {
   private readonly bounds: THREE.Sphere[];
   private readonly matrices: THREE.Matrix4[];
   private readonly colours: THREE.Color[];
@@ -215,8 +215,8 @@ class Field {
   }
 }
 
-function copies(
-  geometry: THREE.BufferGeometry, material: THREE.Material, list: Placed[], colour: (p: Placed) => string, random: () => number, tumble: number
+export function copies<T extends { x: number; y: number; z: number; size: number }>(
+  geometry: THREE.BufferGeometry, material: THREE.Material, list: T[], colour: (p: T) => string, random: () => number, tumble: number
 ): Field {
   const mesh = new THREE.InstancedMesh(geometry, material, list.length);
   const matrix = new THREE.Matrix4();

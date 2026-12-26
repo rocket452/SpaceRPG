@@ -110,6 +110,8 @@ void main() {
   vec2 e = hit(vH0, cell.xyz, at, side) + hit(vH1, cell.xyz, at, side) + hit(vH2, cell.xyz, at, side) + hit(vH3, cell.xyz, at, side);
   // Ondrith itself should be seen, so its plates hardly show until they are hit
   if (vKind.x > 2.5) idle *= 0.3;
+  // Ships of a fleet only show theirs in a fight
+  if (vKind.x < 0.0) idle *= 1.0 + vKind.x;
   float flash = struck * (0.06 + 0.22 * rim + line * 0.32 + frame * 0.6) * (gl_FrontFacing ? 1.0 : 0.5);
   vec3 bright = mix(c, vec3(1.0), 0.35);
   vec3 col = c * (idle * 1.5 + flash * 1.6) + c * e.y * 1.3 + mix(c, bright, 0.5) * e.x * (0.6 + line * 1.9) + bright * fresh * (0.5 + line * 1.6);
@@ -157,6 +159,9 @@ interface Hit {
 }
 
 interface Bubble {
+  /** How much of the glass shows while nothing hits it, and seconds since the last hit. Only fleets hide theirs. */
+  shown: number;
+  since: number;
   ship: ShipEntity;
   shares: number[];
   struck: number[];
@@ -181,6 +186,9 @@ export class Shields {
     );
   }
 
+  /** The target of the player. */
+  chosen: string | null = null;
+
   /** `onCollapse` and `onReturn` are called when a side goes down or comes back. */
   update(
     dt: number,
@@ -196,11 +204,14 @@ export class Shields {
       const shares = ARCS.map((key) => (ship.shields[key].max > 0 ? ship.shields[key].current / ship.shields[key].max : 0));
       let bubble = this.bubbles.get(ship.id);
       if (!bubble) {
-        bubble = { ship, shares, struck: [0, 0, 0, 0], standing: shares.map((s) => +(s > GONE)), hits: [], seed: Math.random() };
+        bubble = { ship, shares, shown: 0, since: 99, struck: [0, 0, 0, 0], standing: shares.map((s) => +(s > GONE)), hits: [], seed: Math.random() };
         this.bubbles.set(ship.id, bubble);
       }
       bubble.ship = ship;
       const own = impacts.filter((impact) => impact.shipId === ship.id);
+      bubble.since = own.length ? 0 : bubble.since + dt;
+      const goal = !ship.craft || ship.id === this.chosen ? 1 : bubble.since < 3 ? 0.5 : 0;
+      bubble.shown += (goal - bubble.shown) * approach(goal > bubble.shown ? 9 : 1.6, dt);
 
       shares.forEach((share, side) => {
         const was = bubble.shares[side] > GONE;
@@ -226,7 +237,7 @@ export class Shields {
     this.pool.begin();
     for (const bubble of this.bubbles.values()) {
       const { ship } = bubble;
-      if (!models.get(ship.id)?.visible) continue;
+      if (!models.get(ship.id)?.visible || (ship.craft && (bubble.shown < 0.02 || ship.craft.built < 1))) continue;
       this.bounds.center.copy(ship.position);
       this.bounds.radius = ShipModelBuilder.getShieldRadius(ship.shipClass.modelType);
       if (view.intersectsSphere(this.bounds)) this.write(ship, bubble);
@@ -273,7 +284,7 @@ export class Shields {
     let i = this.pool.next();
     const put = (...values: number[]) => values.forEach((value) => (d[i++] = value));
     put(ship.position.x, ship.position.y, ship.position.z, ShipModelBuilder.getShieldRadius(ship.shipClass.modelType));
-    put(Math.sin(ship.rotation.y), Math.cos(ship.rotation.y), kindOf(ship), bubble.seed);
+    put(Math.sin(ship.rotation.y), Math.cos(ship.rotation.y), ship.craft ? bubble.shown - 1 : kindOf(ship), bubble.seed);
     put(...bubble.shares);
     put(...bubble.struck);
     put(...bubble.standing);

@@ -9,6 +9,8 @@ import { createLane, createSector } from '../fx/zones';
 import { SUN_MODELS } from './hollowSun/view/sunModels';
 import { CREW_MODELS } from './raid/view/crewModels';
 import { STORM_MODELS } from './singingStorm/view/stormModels';
+import { buildWarModel, inCinder } from './war/view/warModels';
+import { isWarModel, WAR_SIZES } from './war/warData';
 import { buildHauler, buildJelly, buildMender, buildRay, buildSkiff, buildLeader, rockGeometry } from './zone/view/mobModels';
 
 const AURORA = { dreadnought: buildMeridian, interceptor: buildWisp, support: buildSolace };
@@ -259,6 +261,10 @@ export class ShipModelBuilder {
   ): THREE.Group {
     const group = new THREE.Group();
     group.name = `ship_${modelType}_${faction}`;
+    if (isWarModel(modelType)) {
+      group.add(buildWarModel(modelType, faction === 'cinder' ? 'cinder' : 'tide'));
+      return group;
+    }
 
     switch (modelType) {
       case 'mob_ray':
@@ -293,7 +299,7 @@ export class ShipModelBuilder {
       case 'dreadnought':
       case 'interceptor':
       case 'support':
-        group.add(AURORA[modelType]());
+        group.add(faction === 'cinder' ? inCinder(AURORA[modelType]) : AURORA[modelType]());
         this.addVoxelNavLights(group, modelType);
         return group;
     }
@@ -1254,6 +1260,7 @@ export class ShipModelBuilder {
    * to ensure no geometric intersection between ship 3D models, shield arcs, and weapon arcs.
    */
   public static getShieldRadius(modelType?: ModelType): number {
+    if (isWarModel(modelType)) return WAR_SIZES[modelType][0];
     switch (modelType) {
       case 'raid_bulwark': return 7.2;
       case 'raid_vesper': return 6.4;
@@ -1304,6 +1311,7 @@ export class ShipModelBuilder {
    * Returns physical hull radius for each ship class model when shields are depleted
    */
   public static getHullRadius(modelType?: ModelType): number {
+    if (isWarModel(modelType)) return WAR_SIZES[modelType][1];
     switch (modelType) {
       case 'raid_bulwark': return 4.8;
       case 'raid_vesper': return 3.8;

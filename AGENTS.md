@@ -187,6 +187,22 @@ No weapon should be the only good choice, and every sensible build should win at
 
     npx tsx scripts/yard-sim.ts 40 hauler 1 Wisp     # fights, enemies of the combat test, how many, hull
 
+## Glass Moons
+
+`?war` opens the war (`src/game/war/`, screen in `components/war/`): two computer commanders mine crystal moons, build stations and ships and attack each other, and the player flies one hero ship of the Tide Fleet. The Cinder Fleet has a hero too. The war ends when a command station falls, usually after 15 to 25 minutes. Nothing is saved but the last choice of ship and difficulty.
+
+- `warData.ts` holds the numbers of the war: ships, stations, moons, belts, difficulty and `WAR`. `heroes.ts` has levels and abilities, `items.ts` the shop at the base.
+- Both sides play by the same rules. Difficulty only changes what the enemy earns and how well its captain flies. The map is the same when turned round, so a new moon or belt needs its partner.
+- `Commander.ts` spends the crystal and decides when to attack, `Fleet.ts` moves a group, `unitAi.ts` flies one ship or station, `captain.ts` flies a hero. The player gives no orders: Rally (R) makes ships nearby follow for a few seconds.
+- `WarController` is an `OpenMap` (`src/game/openMap.ts`), like Haven Reach. The engine flies heroes, their shots and effects. Ships of the fleets carry a `craft`, and the war moves them, fires for them and keeps them apart. Heroes fly by `flight.ts` as on every map.
+- From minute 16 command stations take more damage and fleets turn back later, from minute 25 the stations wear out (`WAR.weary`, `last`, `wear`). Without that some wars never end.
+- Ships of the fleets show their shields only while they are hit or picked, otherwise the picture is too full. In a crowd only the target, heroes and damaged ships have labels.
+- `view/warModels.ts` builds every ship and station of both fleets from shared parts, so forty ships cost few draw calls. Names and shapes are our own; keep it that way.
+
+After changing numbers play some wars without graphics. On Normal a good pilot (0.8) should win about half, on Easy a clumsy one (0.35) most, and somebody who stays at home (`idle`) none:
+
+    npx tsx scripts/war-sim.ts 5 even 0.8 vector_dragoon     # wars, calm/even/hard, pilot, ship
+
 ## Combat effects
 
 `src/fx/` draws beams, shields, explosions, trails and glow. The engine never draws: it reports one-off events with `emitEffect`, and `CombatEffects` reads the rest from its state each frame. Each kind of effect is one instanced draw call, so add new looks as styles of an existing batch where possible. Colours above 1 glow. Below 50 frames per second `PostFx` lowers the resolution in small steps, and keeps it if that does not help; add `?fullfx` to the address to keep it at full quality while comparing pictures.

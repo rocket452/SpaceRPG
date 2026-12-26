@@ -18,6 +18,9 @@ import { SingingStormRaid } from '../game/singingStorm/SingingStormRaid';
 import { StormView } from '../game/singingStorm/view/StormView';
 import { playerGuns } from '../game/gunnery';
 import { setCourse } from '../game/helm';
+import { WarController } from '../game/war/WarController';
+import { WarView } from '../game/war/view/WarView';
+import type { HuntingZoneController } from '../game/zone/HuntingZoneController';
 import type { MapView } from '../game/mapView';
 import { isCarrier } from './fleet/controls';
 import { ZoneView } from '../game/zone/view/ZoneView';
@@ -113,7 +116,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
   // Helper to dispose geometries and materials recursively
   const disposeObject3D = (obj: THREE.Object3D) => {
     obj.traverse((child) => {
-      if (child instanceof THREE.Mesh) {
+      if (child instanceof THREE.Mesh && !child.userData.shared) {
         if (child.geometry) child.geometry.dispose();
         if (child.material) {
           if (Array.isArray(child.material)) {
@@ -616,13 +619,15 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       activeEngine.update(delta);
 
       // Render Scene Updates
-      const { huntingZone, raid } = activeEngine;
-      if (huntingZone && !mapViewRef.current) mapViewRef.current = new ZoneView(scene, container, huntingZone, activeEngine);
+      const { openMap, raid } = activeEngine;
+      if (openMap && !mapViewRef.current) {
+        mapViewRef.current = openMap instanceof WarController ? new WarView(scene, container, openMap) : new ZoneView(scene, container, openMap as HuntingZoneController, activeEngine);
+      }
       if (raid instanceof HollowSunRaid && !mapViewRef.current) mapViewRef.current = new SunView(scene, container, raid);
       if (raid instanceof SingingStormRaid && !mapViewRef.current) mapViewRef.current = new StormView(scene, container, raid);
       const mapView = mapViewRef.current;
       sky.group.visible = !raid;
-      if (sky.group.visible) sky.update(renderer, !!huntingZone);
+      if (sky.group.visible) sky.update(renderer, !!openMap);
 
       updateSceneFromEngine(
         scene,
@@ -794,7 +799,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
         scene.add(shipGroup);
         shipMeshesRef.current.set(ship.id, shipGroup);
-        if (ship.mob || combatEngine.raid) {
+        if (ship.mob || ship.craft || combatEngine.raid) {
           // Pose immediately, including the first frame after a reset.
           mapView?.pose(ship, shipGroup);
           return;
@@ -991,8 +996,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
         if (showArcs) {
           // Out of combat the ranges stay in sight, only fainter
-          const zone = combatEngine.huntingZone;
-          const wanted = !zone ? 1 : zone.player.calm ? ZONE_RANGES.calm : ZONE_RANGES.combat;
+          const map = combatEngine.openMap;
+          const wanted = !map ? 1 : map.calm ? ZONE_RANGES.calm : ZONE_RANGES.combat;
           const shown: number = weaponArcVisualizer.userData.shown ?? wanted;
           const rest = shown + (wanted - shown) * Math.min(1, delta * 4);
           weaponArcVisualizer.userData.shown = rest;
@@ -1584,7 +1589,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
       engine.generateAsteroids(!!engine.siegeController);
     }
 
-    if (!engine.huntingZone) engine.asteroids.forEach((ast) => {
+    if (!engine.openMap) engine.asteroids.forEach((ast) => {
       const mesh = ShipModelBuilder.createAsteroidMesh(ast.radius, ast.position.x + ast.position.z * 3);
       mesh.position.set(ast.position.x, ast.position.y, ast.position.z);
       asteroidGroup.add(mesh);

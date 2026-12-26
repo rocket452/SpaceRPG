@@ -1,0 +1,507 @@
+/** The computer that runs one of the two fleets: it mines, builds, researches and sends its ships to war. Both sides think alike. */
+import type { ShipEntity } from '../../types';
+import { bearing, type Craft, gap, health, plate, roll, type Spot } from './craft';
+import { Fleet } from './Fleet';
+import type { Moon, WarController } from './WarController';
+import { CRAFT, CraftKind, FLEETS, HOME, isStation, otherSide, RALLY, ShipKind, Side, SITES, StationKind, WAR, YARDS } from './warData';
+
+/** A station that somebody is on the way to build, or is building. */
+interface Job {
+  kind: StationKind;
+  at: Spot;
+  moon: string | null;
+  builder: ShipEntity;
+  station: ShipEntity | null;
+}
+interface Wish {
+  what: 'craft' | 'guns' | 'armour';
+  kind?: CraftKind;
+  at?: Spot;
+  moon?: string;
+  cost: number;
+}
+/** What the commander is up to, for the player on the same side. */
+export interface Plan {
+  text: string;
+  at: Spot | null;
+  /** Something of ours is under attack. */
+  alarm: boolean;
+}
+
+/** Crystal and seconds for each level of the laboratory. */
+const RESEARCH = [{ cost: 200, time: 40 }, { cost: 320, time: 50 }, { cost: 460, time: 60 }];
+export const MINERS = 4;
+
+export class Commander {
+  /** Crystal for stations and miners, and for armed ships. */
+  purse = { base: WAR.crystal, fleet: 0 };
+  mined = 0;
+  guns = 0;
+  armour = 0;
+  research: { what: 'guns' | 'armour'; left: number; total: number } | null = null;
+  jobs: Job[] = [];
+  /** Ships at home, and those that were sent out. */
+  readonly guard: Fleet;
+  army: Fleet | null = null;
+  raid: Fleet | null = null;
+  plan: Plan = { text: 'Setting up the base', at: null, alarm: false };
+  built: Partial<Record<CraftKind, number>> = {};
+  lost: Partial<Record<CraftKind, number>> = {};
+  /** What this one likes better: more moons, more ships, or better ones. */
+  readonly mood = { greed: roll(-1, 1), nerve: roll(-1, 1), craft: roll(-1, 1) };
+  private thinkIn = Math.random();
+  private raidAt = roll(190, 260);
+  private rest = 0;
+  private threat: { at: ShipEntity; until: number } | null = null;
+  /** What each yard is saving for. */
+  private readonly next = new Map<string, ShipKind>();
+  private told = 0;
+
+  constructor(private readonly war: WarController, readonly side: Side, readonly income: number) {
+    this.guard = new Fleet(war, side, 'guard', this.spot(RALLY));
+  }
+
+  /** A place seen from the command station, with the enemy ahead. */
+  spot([left, ahead]: [number, number]): Spot {
+    const { x, z } = HOME[this.side];
+    const front = this.side === 'tide' ? 1 : -1;
+    return { x: x + left * front, z: z + ahead * front };
+  }
+  get facing() {
+    return this.side === 'tide' ? 0 : Math.PI;
+  }
+  private get own() {
+    return this.war.crafts[this.side];
+  }
+  get gunsUp() {
+    return 1 + WAR.guns * this.guns;
+  }
+  get armourUp() {
+    return 1 + WAR.armour * this.armour;
+  }
+  all(kind: CraftKind): ShipEntity[] {
+    return this.own.filter((s) => s.craft!.kind === kind);
+  }
+  ready(kind: CraftKind): ShipEntity[] {
+    return this.own.filter((s) => s.craft!.kind === kind && s.craft!.built >= 1);
+  }
+  get armed(): ShipEntity[] {
+    return this.own.filter((s) => !s.craft!.station && s.craft!.def.power > 0);
+  }
+
+  earn(crystal: number) {
+    const got = crystal * this.income;
+    this.mined += got;
+    const minutes = this.war.time / 60;
+    // First the base, then more and more ships
+    const early = minutes < 2 ? 0.8 : minutes < 5 ? 0.58 : minutes < 10 ? 0.45 : 0.3;
+    const share = this.threat ? 0.15 : Math.min(0.9, early + 0.08 * this.mood.greed);
+    this.purse.base += got * share;
+    this.purse.fleet += got * (1 - share);
+  }
+
+  update(dt: number) {
+    // The station itself brings in a little, so that nobody is ever stuck without miners
+    if (this.war.command[this.side]) this.earn(WAR.trickle * dt);
+    this.work(dt);
+    this.guard.update(dt);
+    this.army?.update(dt);
+    this.raid?.update(dt);
+    this.thinkIn -= dt;
+    if (this.thinkIn > 0) return;
+    this.thinkIn = 0.5;
+    if (!this.war.command[this.side]) return;
+    this.watch();
+    this.assignMiners();
+    this.buy();
+    this.train();
+    this.lead();
+    this.explain();
+  }
+
+  // ---------------------------------------------------------------- Building
+
+  /** What is under construction goes on. */
+  private work(dt: number) {
+    if (this.research && this.ready('lab').length) {
+      this.research.left -= dt;
+      if (this.research.left <= 0) {
+        const { what } = this.research;
+        this[what]++;
+        if (what === 'armour') this.own.forEach((s) => plate(s, this.armourUp));
+        this.war.tell(this.side, what === 'guns' ? `Our guns are at level ${this.guns + 1} now.` : `Our armour is at level ${this.armour + 1} now.`);
+        this.research = null;
+      }
+    }
+    this.own.forEach((yard) => {
+      const { making, station, built } = yard.craft!;
+      if (!making || !station || built < 1) return;
+      making.left -= dt;
+      if (making.left > 0) return;
+      yard.craft!.making = null;
+      this.launch(yard, making.kind as ShipKind);
+    });
+    this.jobs = this.jobs.filter((job) => this.construct(job, dt));
+  }
+
+  private launch(yard: ShipEntity, kind: ShipKind) {
+    const out = yard.craft!.def.room + 5;
+    const way = this.facing + roll(-0.7, 0.7);
+    const at = { x: yard.position.x + Math.sin(way) * out, z: yard.position.z + Math.cos(way) * out };
+    const ship = this.war.add(kind, this.side, at, way);
+    this.built[kind] = (this.built[kind] ?? 0) + 1;
+    if (kind === 'miner') ship.craft!.order = { do: 'mine' };
+    else if (kind !== 'builder') this.guard.join(ship);
+  }
+
+  /** Returns false once the job is over. */
+  private construct(job: Job, dt: number): boolean {
+    const { builder, at, kind } = job;
+    if (job.station?.isDestroyed) return this.leave(job);
+    if (builder.isDestroyed) {
+      if (!job.station) this.purse.base += CRAFT[kind].cost; // nothing was used yet
+      return false; // an unfinished station waits for the next builder
+    }
+    if (gap(builder.position, at) > CRAFT[kind].room + 13) return true;
+    if (!job.station) {
+      if (job.moon && this.war.moon(job.moon).refinery) {
+        this.purse.base += CRAFT[kind].cost;
+        return this.leave(job); // the others were faster
+      }
+      job.station = this.war.add(kind, this.side, at, this.facing);
+      const { craft } = job.station;
+      craft!.built = 0;
+      craft!.moon = job.moon;
+      job.station.hull = job.station.maxHull * 0.1;
+      Object.values(job.station.shields).forEach((arc) => (arc.current = 0));
+      if (job.moon) this.war.moon(job.moon).refinery = job.station;
+    }
+    const { station } = job;
+    const craft = station.craft!;
+    craft.built = Math.min(1, craft.built + dt / craft.def.time);
+    station.hull = Math.min(station.maxHull, station.hull + (station.maxHull * 0.9 * dt) / craft.def.time);
+    this.war.weld(builder, station);
+    if (craft.built < 1) return true;
+    Object.values(station.shields).forEach((arc) => (arc.current = arc.max));
+    this.built[kind] = (this.built[kind] ?? 0) + 1;
+    this.war.tell(this.side, kind === 'refinery' ? `The refinery at ${this.war.moon(craft.moon!).def.name} is working.` : `A ${craft.def.name.toLowerCase()} is ready.`);
+    return this.leave(job);
+  }
+
+  private leave({ builder }: Job) {
+    if (!builder.isDestroyed) builder.craft!.order = { do: 'wait', at: this.spot([roll(-30, 30), roll(38, 52)]) };
+    return false;
+  }
+
+  jobOf(builder: ShipEntity): Job | undefined {
+    return this.jobs.find((j) => j.builder === builder);
+  }
+
+  /** Every miner goes to a refinery that still has a moon with crystal and room for it. */
+  private assignMiners() {
+    const works = this.ready('refinery').filter((r) => this.war.moon(r.craft!.moon!).left > 0);
+    const count = new Map(works.map((r) => [r, 0]));
+    const free: Craft[] = [];
+    this.all('miner').forEach(({ craft }) => {
+      if (craft!.works && count.has(craft!.works) && count.get(craft!.works)! < MINERS) count.set(craft!.works, count.get(craft!.works)! + 1);
+      else free.push(craft!);
+    });
+    free.forEach((craft) => {
+      const [best] = works.filter((r) => count.get(r)! < MINERS).sort((a, b) => count.get(a)! - count.get(b)!);
+      craft.works = best ?? null;
+      if (!best) return;
+      count.set(best, count.get(best)! + 1);
+      craft.step = craft.load ? 'back' : 'out';
+    });
+  }
+
+  private number(kind: CraftKind): number {
+    return this.all(kind).length + this.jobs.filter((j) => j.kind === kind && !j.station).length + this.own.filter((s) => s.craft!.making?.kind === kind).length;
+  }
+
+  /** The most important thing that the base lacks. */
+  private wish(): Wish | null {
+    const minutes = this.war.time / 60 + 0.5 * this.mood.greed;
+    const craft = (kind: CraftKind, at?: Spot, moon?: string): Wish => ({ what: 'craft', kind, at, moon, cost: CRAFT[kind].cost });
+    const works = this.all('refinery').filter((r) => this.war.moon(r.craft!.moon!).left > 0);
+    const mining = works.filter((r) => r.craft!.built > 0.6).length;
+    if (this.number('builder') < 1) return craft('builder');
+    if (this.number('miner') < Math.min(14, MINERS * mining)) return craft('miner');
+    const site = (kind: keyof typeof SITES, most: number): Wish | null => {
+      if (this.number(kind) >= most) return null;
+      const at = SITES[kind].slice(0, kind === 'turret' ? undefined : most).map((s) => this.spot(s)).find((s) => this.isFree(s, CRAFT[kind].room));
+      return at ? craft(kind, at) : null;
+    };
+    const claims = works.length + this.jobs.filter((j) => j.kind === 'refinery' && !j.station).length;
+    const more = (most: number): Wish | null => {
+      if (claims >= most) return null;
+      const moon = this.nextMoon();
+      return moon ? craft('refinery', this.besides(moon), moon.def.id) : null;
+    };
+    // A turret at every refinery outside of the home base
+    const outpost = (each: number): Wish | null => {
+      for (const works of this.ready('refinery')) {
+        if (gap(works.position, HOME[this.side]) < 180) continue; // the base looks after it
+        const spots = [0.5, -0.5, 1.1].slice(0, each).map((turn) => {
+          const way = bearing(works.position, HOME[otherSide(this.side)]) + turn;
+          return { x: works.position.x + Math.sin(way) * 27, z: works.position.z + Math.cos(way) * 27 };
+        });
+        const near = this.all('turret').filter((t) => gap(t.position, works.position) < 45).length + this.jobs.filter((j) => j.kind === 'turret' && !j.station && gap(j.at, works.position) < 45).length;
+        if (near >= each) continue;
+        const at = spots.find((s) => this.isFree(s, 5));
+        if (at) return craft('turret', at);
+      }
+      return null;
+    };
+    const study = (what: 'guns' | 'armour', level: number): Wish | null =>
+      this[what] < level && !this.research && this.ready('lab').length ? { what, cost: RESEARCH[this[what]].cost } : null;
+    const from = (minute: number, wish: () => Wish | null) => (minutes >= minute ? wish() : null);
+    return site('shipyard', 1)
+      ?? from(1.2, () => more(2))
+      ?? from(2.4, () => outpost(1))
+      ?? from(3.2 - 0.6 * this.mood.craft, () => site('lab', 1))
+      ?? from(3.8, () => site('shipyard', 2))
+      ?? from(4.2, () => study(this.mood.nerve > 0 ? 'guns' : 'armour', 1))
+      ?? from(5, () => more(3))
+      ?? from(5.4, () => site('drydock', 1))
+      ?? from(4.5, () => (this.number('builder') < 2 ? craft('builder') : null))
+      ?? from(6, () => study(this.mood.nerve > 0 ? 'armour' : 'guns', 1))
+      ?? from(6.5, () => site('turret', 4))
+      ?? from(8, () => outpost(2))
+      ?? from(8, () => study('guns', 2))
+      ?? from(9, () => study('armour', 2))
+      ?? from(9.5, () => more(4))
+      ?? from(10, () => site('drydock', 2))
+      ?? from(11, () => site('shipyard', 3))
+      ?? from(12, () => study('guns', 3))
+      ?? from(12, () => site('turret', 6))
+      ?? from(13, () => study('armour', 3));
+  }
+
+  private isFree(at: Spot, room: number): boolean {
+    return SIDES_FREE(this.war.crafts.tide, at, room) && SIDES_FREE(this.war.crafts.cinder, at, room)
+      && !this.jobs.some((j) => gap(j.at, at) < CRAFT[j.kind].room + room);
+  }
+
+  /** The nearest moon that nobody mines, not behind the enemy. */
+  private nextMoon(): Moon | undefined {
+    const [home, foe] = [HOME[this.side], HOME[otherSide(this.side)]];
+    const late = this.war.time > 330;
+    return this.war.moons
+      .filter((m) => m.left > 200 && (!m.refinery || m.refinery.isDestroyed) && !this.jobs.some((j) => j.moon === m.def.id))
+      .filter((m) => gap(m.def, home) < gap(m.def, foe) * (late ? 1.35 : 0.8))
+      .filter((m) => this.war.might(otherSide(this.side), m.def, 120) < 60)
+      .sort((a, b) => gap(a.def, home) - gap(b.def, home))[0];
+  }
+
+  /** Next to a moon, on the side of the home base. */
+  private besides({ def }: Moon): Spot {
+    const way = bearing(def, HOME[this.side]);
+    const out = def.radius + 27;
+    return { x: def.x + Math.sin(way) * out, z: def.z + Math.cos(way) * out };
+  }
+
+  private buy() {
+    // Unfinished stations first
+    const idle = this.all('builder').filter((b) => !this.jobOf(b));
+    const open = this.own.find((s) => s.craft!.station && s.craft!.built < 1 && !this.jobs.some((j) => j.station === s));
+    if (open && idle.length) {
+      const builder = nearest(idle, open.position)!;
+      this.jobs.push({ kind: open.craft!.kind as StationKind, at: { ...open.position }, moon: open.craft!.moon, builder, station: open });
+      builder.craft!.order = { do: 'build' };
+      return;
+    }
+    const wish = this.wish();
+    if (!wish) {
+      this.purse.fleet += this.purse.base;
+      this.purse.base = 0;
+      return;
+    }
+    if (this.purse.base < wish.cost) return;
+    if (wish.what !== 'craft') {
+      this.purse.base -= wish.cost;
+      const { time } = RESEARCH[this[wish.what]];
+      this.research = { what: wish.what, left: time, total: time };
+      return;
+    }
+    const kind = wish.kind!;
+    if (!isStation(kind)) {
+      const yard = this.ready('command').find((s) => !s.craft!.making);
+      if (yard) this.make(yard, kind, 'base');
+      return;
+    }
+    const builder = nearest(idle, wish.at!);
+    if (!builder) return;
+    this.purse.base -= wish.cost;
+    this.jobs.push({ kind, at: wish.at!, moon: wish.moon ?? null, builder, station: null });
+    builder.craft!.order = { do: 'build' };
+  }
+
+  private make(yard: ShipEntity, kind: ShipKind, purse: 'base' | 'fleet') {
+    const { cost, time } = CRAFT[kind];
+    this.purse[purse] -= cost;
+    yard.craft!.making = { kind, left: time, total: time };
+  }
+
+  /** Every yard builds what the fleet needs. */
+  private train() {
+    if (this.armed.length + this.own.filter((s) => s.craft!.making && CRAFT[s.craft!.making.kind].power > 0).length >= WAR.ships) return;
+    this.own.forEach((yard) => {
+      const { station, built, making, kind } = yard.craft!;
+      if (!station || built < 1 || making || kind === 'command' || !YARDS[kind]) return;
+      const wanted = this.next.get(yard.id) ?? this.choose(YARDS[kind]!);
+      this.next.set(yard.id, wanted);
+      if (this.purse.fleet < CRAFT[wanted].cost) return;
+      this.make(yard, wanted, 'fleet');
+      this.next.delete(yard.id);
+    });
+  }
+
+  /** What is good against the ships that the enemy has. */
+  private choose(kinds: ShipKind[]): ShipKind {
+    const theirs = this.war.crafts[otherSide(this.side)].filter((s) => !s.craft!.station && s.craft!.def.power);
+    const share = (kind: ShipKind) => theirs.filter((s) => s.craft!.kind === kind).length / (theirs.length || 1);
+    const { armed } = this;
+    const weight: Record<ShipKind, number> = {
+      miner: 0, builder: 0, battleship: 1,
+      frigate: 2.6 + 4 * share('bombard') + 2 * share('tender') + (this.war.time < 200 ? 3 : 0),
+      cruiser: 3.4 + 4 * share('frigate') + this.mood.craft,
+      bombard: 1.6 + 5 * share('battleship') + (this.war.time > 300 ? 1.4 : 0) + this.mood.nerve * 0.5,
+      tender: this.all('tender').length < armed.length / 8 ? 1.8 : 0,
+    };
+    let left = Math.random() * kinds.reduce((sum, k) => sum + weight[k], 0);
+    return kinds.find((k) => (left -= weight[k]) <= 0) ?? kinds[0];
+  }
+
+  // ---------------------------------------------------------------- War
+
+  /** Whether anything of ours is under attack. */
+  private watch() {
+    const { time } = this.war;
+    if (this.threat && (this.threat.until < time || this.threat.at.isDestroyed)) this.threat = null;
+    const worth = (s: ShipEntity) => (s.craft!.kind === 'command' ? 3 : s.craft!.station ? 2 : 1);
+    const [hit] = this.own
+      .filter((s) => (s.craft!.station || s.craft!.kind === 'miner') && time - s.craft!.lastHit < 3)
+      .sort((a, b) => worth(b) - worth(a));
+    if (!hit) return;
+    if (!this.threat || worth(hit) >= worth(this.threat.at)) this.threat = { at: hit, until: time + 7 };
+  }
+
+  private lead() {
+    const { war, side } = this;
+    const { time } = war;
+    const minutes = time / 60;
+    const foe = otherSide(side);
+    [this.army, this.raid].forEach((fleet) => {
+      if (!fleet) return;
+      if (fleet.mode === 'home' && gap(fleet.at, this.spot(RALLY)) < 60) {
+        fleet.ships.forEach((s) => this.guard.join(s));
+        fleet.ships = [];
+      }
+      if (fleet.ships.length) return;
+      if (fleet === this.army) {
+        this.army = null;
+        this.rest = time + 14;
+      } else this.raid = null;
+    });
+
+    // Those at home stand up for everything that is ours, unless there is no hope
+    const home = this.spot(RALLY);
+    const { guard, threat } = this;
+    if (threat) {
+      const against = war.might(foe, threat.at.position, 150);
+      const near = gap(threat.at.position, HOME[side]) < 230;
+      if (near || guard.might > 0.7 * against) guard.go(threat.at.position, null);
+      else guard.go(home, null);
+      // The army turns round if the base itself is in danger and it is not about to win
+      if (this.army && near && this.army.mode !== 'home' && against > guard.might * 1.2 + 200 && gap(this.army.at, HOME[foe]) > 300) this.army.goHome();
+    } else guard.go(home, null);
+
+    const strong = 230 + 62 * minutes - 60 * this.mood.nerve;
+    const against = war.fleetMight(foe);
+    const full = this.armed.length >= WAR.ships - 2;
+    // Later on a smaller fleet will do, above all while the enemy has hardly any ships left
+    const enough = Math.min(strong, minutes > WAR.last ? 650 : minutes > WAR.weary ? 1000 : 1500);
+    const chance = minutes > 9 && guard.might > 1.6 * against + 380;
+    if (!this.army && !threat && time > this.rest && minutes > 2.6
+      && (chance || (guard.might > enough && (guard.might > 0.72 * against || full || minutes > WAR.weary)))) {
+      const target = this.target(guard.might);
+      if (target) {
+        this.army = new Fleet(war, side, 'army', guard.centre());
+        guard.ships.forEach((s) => this.army!.join(s));
+        guard.ships = [];
+        this.army.attack(target);
+        war.tell(side, `All ships, we attack the ${war.describe(target)}.`, true);
+      }
+    }
+
+    // A few frigates after the miners
+    if (!this.raid && !this.army && !threat && time > this.raidAt) {
+      this.raidAt = time + roll(120, 190);
+      const quick = guard.ships.filter((s) => s.craft!.kind === 'frigate').slice(0, 4);
+      const [prey] = war.crafts[foe].filter((s) => s.craft!.kind === 'refinery')
+        .sort((a, b) => war.might(foe, a.position, 100) - war.might(foe, b.position, 100));
+      if (quick.length >= 3 && prey) {
+        this.raid = new Fleet(war, side, 'raid', guard.centre());
+        quick.forEach((s) => { guard.leave(s); this.raid!.join(s); });
+        this.raid.attack(prey);
+      }
+    }
+  }
+
+  /** What to attack: whatever is worth it and not too well defended. With enough ships, the command station itself. */
+  target(might: number, from: Spot = this.guard.at): ShipEntity | null {
+    const { war } = this;
+    const foe = otherSide(this.side);
+    const command = war.command[foe];
+    if (!command) return null;
+    const worth: Partial<Record<CraftKind, number>> = { refinery: 260, shipyard: 170, drydock: 210, lab: 120, turret: 60 };
+    const minutes = war.time / 60;
+    const bold = might > 1.9 * war.fleetMight(foe) + 420 || minutes > WAR.weary + 3;
+    const list = war.crafts[foe].filter((s) => s.craft!.station).map((station) => {
+      const { kind } = station.craft!;
+      const guarded = war.stationMight(foe, station.position, 85);
+      const value = kind === 'command' ? (bold ? 900 : -500) : worth[kind] ?? 0;
+      return { station, score: value - 0.55 * gap(station.position, from) - (0.5 * guarded * 600) / Math.max(200, might) };
+    });
+    list.sort((a, b) => b.score - a.score);
+    return list[0]?.station ?? null;
+  }
+
+  // ---------------------------------------------------------------- For the player
+
+  private explain() {
+    const { war, army, threat, raid } = this;
+    const { time } = war;
+    if (threat) {
+      const what = war.describe(threat.at);
+      this.plan = { text: threat.at.craft!.kind === 'command' ? 'Our command station is under attack' : `Our ${what} is under attack`, at: { ...threat.at.position }, alarm: true };
+      if (time - this.told > 25) {
+        this.told = time;
+        war.tell(this.side, `The ${what} is under attack!`, true);
+      }
+      return;
+    }
+    if (army?.prize) {
+      const what = war.describe(army.prize);
+      const text = army.mode === 'home' ? 'The fleet falls back' : army.mode === 'fight' ? `The fleet fights at the ${what}` : `The fleet is on its way to the ${what}`;
+      this.plan = { text, at: { ...army.at }, alarm: false };
+    } else if (army) this.plan = { text: 'The fleet falls back', at: { ...army.at }, alarm: false };
+    else if (raid?.prize && raid.mode !== 'home') this.plan = { text: `Frigates hunt miners at the ${war.describe(raid.prize)}`, at: { ...raid.at }, alarm: false };
+    else {
+      const { length } = this.guard.ships;
+      this.plan = { text: length ? `The fleet gathers at home, ${length} ${length === 1 ? 'ship' : 'ships'} so far` : 'The base is being set up', at: this.spot(RALLY), alarm: false };
+    }
+  }
+
+  /** The state of the war in one number: ships, stations and savings. */
+  get worth() {
+    return this.own.reduce((sum, s) => sum + CRAFT[s.craft!.kind].cost * health(s) * s.craft!.built, 0) + this.purse.base + this.purse.fleet;
+  }
+  get name() {
+    return FLEETS[this.side].commander;
+  }
+}
+
+const SIDES_FREE = (list: ShipEntity[], at: Spot, room: number) => list.every((s) => !s.craft!.station || gap(s.position, at) > s.craft!.def.room + room);
+const nearest = (list: ShipEntity[], at: Spot): ShipEntity | undefined => [...list].sort((a, b) => gap(a.position, at) - gap(b.position, at))[0];

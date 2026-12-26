@@ -10,8 +10,6 @@ export const ZONE_TUNING = {
   safeRadius: 62,             // around the outpost: nothing attacks, everything is repaired
   edge: 520,                  // ships are turned back here
   calmAfter: 4,               // seconds without a hit before repairs start and the jump drive works
-  /** A course longer than `least` is jumped after `wind` seconds. The jump ends `short` of the goal, or `wary` metres from a hostile mob. */
-  jump: { wind: 2.5, speed: 90, least: 90, short: 42, wary: 58 },
   calmRepair: 0.03,           // share of hull and shields per second. Slow, so that the damage of one fight is still felt in the next
   safeRepair: 0.22,
   respawn: 4,                 // seconds until a lost ship is back at the outpost

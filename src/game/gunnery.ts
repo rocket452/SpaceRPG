@@ -91,7 +91,7 @@ const isForShields = (w: Weapon) => w.type.includes('disruptor') || w.id === 'dr
 
 /** Whom the player's guns hit from here: the target, or somebody else if there are many. Haven Reach has its own rules. */
 export function playerGuns(engine: SpaceCombatEngine): AimedGun[] {
-  if (engine.huntingZone) return engine.huntingZone.guns();
+  if (engine.openMap) return engine.openMap.guns();
   const { player, enemies, bossRaidController: raid, duel } = engine;
   const picked = enemies.find((e) => e.id === player.targetId && !e.isDestroyed && teamOf(e) !== teamOf(player));
   // The healer may have picked a friend, and shoots at the Leviathan all the same
@@ -114,7 +114,7 @@ export function playerGuns(engine: SpaceCombatEngine): AimedGun[] {
 
 /** One press: the gun with this number, or every gun that points at an enemy. Without a target it also picks the nearest. */
 export function fireGuns(engine: SpaceCombatEngine, which?: number) {
-  const { player, huntingZone: zone } = engine;
+  const { player, openMap: zone } = engine;
   if (engine.still || player.isDestroyed) return;
   if (zone) return zone.fire(engine, which);
   if (!engine.enemies.some((e) => e.id === player.targetId && !e.isDestroyed)) player.targetId = engine.getSortedTargets(player)[0]?.id ?? null;

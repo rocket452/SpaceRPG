@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Crosshair, Gauge, Map as MapIcon, Package, Rocket, Shield, Volume2, VolumeX, X } from 'lucide-react';
 import { setCourse } from '../../game/helm';
+import { JUMP } from '../../game/jumpDrive';
 import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import type { ShipEntity } from '../../types';
 import { HuntingZoneController, threatColor } from '../../game/zone/HuntingZoneController';
@@ -244,7 +245,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
         </div>}
         </div>
         <div className={`${PANEL} pointer-events-auto h-[196px] w-[154px] shrink-0 p-3`}>
-          <FlightPanel engine={engine} status={jump.running ? 'Jump' : jump.wound > 0.1 ? `Jump in ${Math.max(0, ZONE_TUNING.jump.wind - jump.wound).toFixed(1)} s` : undefined} />
+          <FlightPanel engine={engine} status={jump.running ? 'Jump' : jump.wound > 0.1 ? `Jump in ${Math.max(0, JUMP.wind - jump.wound).toFixed(1)} s` : undefined} />
         </div>
       </div>
 

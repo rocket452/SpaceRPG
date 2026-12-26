@@ -1,0 +1,153 @@
+import * as THREE from 'three';
+import { createSector, lightZone } from '../../../fx/zones';
+import type { ShipEntity } from '../../../types';
+import { ChaseCamera } from '../../chaseCamera';
+import type { MapView } from '../../mapView';
+import { ShipModelBuilder } from '../../shipModelBuilder';
+import { zoneFog, ZoneSky } from '../../zone/view/ZoneSky';
+import { type Craft, gap, wrap } from '../craft';
+import { HERO } from '../heroes';
+import { LOAD } from '../unitAi';
+import type { WarController } from '../WarController';
+import { CRAFT, type CraftKind, FLEETS, HOME } from '../warData';
+import { buildWarModel } from './warModels';
+import { WarLabels } from './WarLabels';
+import { WarScenery } from './WarScenery';
+
+const SIGHT = 340;
+/** Blue and white bands, like ice. */
+const ICE = { dark: '0.05, 0.10, 0.21', light: '0.30, 0.56, 0.74', pale: '0.86, 0.96, 1.0', rim: '0.42, 0.85, 1.05', rings: '0.36, 0.45, 0.60' };
+
+/** Draws what only the war has: moons, belts and bases, stations that grow, the target ring and names. */
+export class WarView implements MapView {
+  hovered: string | null = null;
+  private readonly group = new THREE.Group();
+  private readonly sky: ZoneSky;
+  private readonly scenery: WarScenery;
+  private readonly labels = new WarLabels();
+  private readonly chase = new ChaseCamera();
+  private readonly lamp = new THREE.HemisphereLight(0xb4d8ee, 0x2f4766, 1.5);
+  private readonly ring = createSector(4, 4.7, 0, Math.PI * 2, 0xffffff);
+  /** Around heroes who lead the ships near them. */
+  private readonly rallies = [0, 1].map(() => createSector(HERO.rally.reach - 0.8, HERO.rally.reach, 0, Math.PI * 2, 0xffffff));
+  private readonly before: { fog: THREE.Scene['fog'] };
+
+  constructor(private readonly scene: THREE.Scene, container: HTMLElement, private readonly war: WarController) {
+    this.sky = new ZoneSky([
+      ...war.moons.map(({ def }) => ({ x: def.x, z: def.z, radius: 130, color: def.color })),
+      { ...HOME.tide, radius: 190, color: '#2fb7c9' }, { ...HOME.cinder, radius: 190, color: '#d2583a' },
+    ], ICE);
+    this.scenery = new WarScenery(war);
+    [this.ring, ...this.rallies].forEach((mesh) => (mesh.rotation.x = -Math.PI / 2));
+    this.group.add(this.sky.group, this.scenery.group, this.lamp, this.ring, ...this.rallies);
+    scene.add(this.group);
+    this.before = { fog: scene.fog };
+    scene.fog = zoneFog();
+    container.appendChild(this.labels.canvas);
+  }
+
+  dispose() {
+    this.scene.remove(this.group);
+    this.scene.fog = this.before.fog;
+    this.labels.canvas.remove();
+    this.sky.dispose();
+    this.group.traverse((child) => {
+      if (child instanceof THREE.InstancedMesh) child.dispose();
+      if (child instanceof THREE.Mesh || child instanceof THREE.Points) {
+        child.geometry.dispose();
+        (child.material as THREE.Material).dispose();
+      }
+    });
+  }
+
+  pick(x: number, y: number): string | null {
+    return this.labels.pick(x, y);
+  }
+  cull(view: THREE.Frustum) {
+    this.scenery.cull(view);
+  }
+  moveCamera(dt: number, camera: THREE.PerspectiveCamera, orbit: { theta: number; phi: number }, zoom: number) {
+    this.chase.move(dt, camera, this.war.player.ship, orbit, zoom);
+  }
+
+  /** Poses the ships and stations of the fleets. Heroes are left to the usual code. */
+  pose(ship: ShipEntity, model: THREE.Group): boolean {
+    const { craft } = ship;
+    if (!craft) return false;
+    model.visible = !ship.isDestroyed && gap(ship.position, this.war.player.ship.position) < SIGHT;
+    if (!model.visible) return true;
+    const { time } = this.war;
+    const phase = (model.userData.phase ??= Math.random() * 6) as number;
+    if (craft.station) {
+      const grown = Math.min(1, craft.built);
+      model.position.set(ship.position.x, -5 * (1 - grown), ship.position.z);
+      model.scale.setScalar(0.4 + 0.6 * grown);
+      model.rotation.y = ship.rotation.y + (craft.kind === 'command' ? time * 0.03 : 0);
+      this.yard(craft, model);
+    } else {
+      const { angularVelocity = 0 } = (ship as { flightState?: { angularVelocity: number } }).flightState ?? {};
+      model.position.set(ship.position.x, ship.position.y + Math.sin(time * 0.8 + phase) * 0.2, ship.position.z);
+      model.rotation.y = ship.rotation.y;
+      model.rotation.z = THREE.MathUtils.lerp(model.rotation.z, craft.stalled > 0 ? 0.3 * Math.sin(phase) : -angularVelocity * (craft.def.size === 'large' ? 0.14 : 0.3), 0.08);
+      model.scale.setScalar(Math.min(1, 0.05 + craft.age * 1.2));
+    }
+    if (craft.kind === 'miner') {
+      const cargo = (model.userData.cargo ??= model.getObjectByName('cargo')) as THREE.Object3D | undefined;
+      if (cargo) {
+        cargo.visible = craft.load > 0;
+        cargo.scale.setScalar(0.35 + 0.65 * Math.min(1, craft.load / LOAD));
+      }
+    }
+    if (craft.kind === 'turret') {
+      const head = (model.userData.head ??= model.getObjectByName('head')) as THREE.Object3D | undefined;
+      const { foe } = craft;
+      const goal = foe && !foe.isDestroyed ? Math.atan2(foe.position.x - ship.position.x, foe.position.z - ship.position.z) - model.rotation.y : Math.sin(time * 0.2 + phase) * 0.8;
+      if (head) head.rotation.y += wrap(goal - head.rotation.y) * 0.06;
+    }
+    return true;
+  }
+
+  /** A ship grows between the halls of a yard while it is being built. */
+  private yard({ kind, side, making }: Craft, model: THREE.Group) {
+    if (kind !== 'shipyard' && kind !== 'drydock') return;
+    const shown = model.userData.making as { kind: CraftKind; ship: THREE.Group } | undefined;
+    if (shown && shown.kind !== making?.kind) {
+      model.remove(shown.ship);
+      model.userData.making = undefined;
+    }
+    if (!making) return;
+    const now = (model.userData.making ??= { kind: making.kind, ship: buildWarModel(CRAFT[making.kind].model, side) }) as { kind: CraftKind; ship: THREE.Group };
+    if (!now.ship.parent) model.add(now.ship);
+    const part = 1 - making.left / making.total;
+    now.ship.position.y = -1;
+    now.ship.scale.set(0.3 + 0.7 * part, 0.3 + 0.7 * part, 0.15 + 0.85 * part);
+  }
+
+  update(dt: number, camera: THREE.PerspectiveCamera) {
+    const { war } = this;
+    const me = war.player.ship;
+    this.sky.update(dt, camera.position, me.position);
+    this.scenery.update(war);
+
+    const target = war.find(me.targetId);
+    this.ring.visible = !!target;
+    if (target) {
+      const size = (ShipModelBuilder.getShieldRadius(target.shipClass.modelType) + 1.4) / 4.35;
+      this.ring.position.set(target.position.x, -0.4, target.position.z);
+      this.ring.scale.setScalar(size * (1 + 0.03 * Math.sin(war.time * 5)));
+      // Bright once a shot would hit it, amber when it would go straight into the hull
+      const aimed = war.guns().filter((g) => g.ready && !g.held && g.mark === target);
+      const open = aimed.some((g) => g.open);
+      const color = target.team === me.team ? FLEETS.tide.color : FLEETS.cinder.color;
+      lightZone(this.ring, open ? 0xffb52e : new THREE.Color(color).getHex(), aimed.length ? 0.4 : 0.06, aimed.length ? 1.2 : 0.5, false);
+    }
+    this.rallies.forEach((mesh, i) => {
+      const hero = war.heroes[i];
+      mesh.visible = hero.rally > 0 && !hero.ship.isDestroyed;
+      if (!mesh.visible) return;
+      mesh.position.set(hero.ship.position.x, -0.5, hero.ship.position.z);
+      lightZone(mesh, new THREE.Color(FLEETS[hero.side].color).getHex(), 0.05, 0.5 * Math.min(1, hero.rally), false);
+    });
+    this.labels.update(dt, camera, war, this.hovered);
+  }
+}

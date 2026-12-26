@@ -1,0 +1,194 @@
+import React, { useEffect, useRef } from 'react';
+import type { ShipEntity } from '../../types';
+import type { WarController } from '../../game/war/WarController';
+import { BELTS, FLEETS, HOME, SIDES_OF_WAR, WAR } from '../../game/war/warData';
+
+interface WarMapProps {
+  war: WarController;
+  size: number;
+  /** The whole map with the enemy at the top, instead of the surroundings with the nose up. */
+  whole?: boolean;
+  onFly: (x: number, z: number) => void;
+}
+const NEAR = 215;
+const TINT = { tide: '#5fe0d0', cinder: '#ff7a5c' };
+
+/** Draws itself every time the display does. Forward is up, and left on the map is left in the view. */
+export const WarMap: React.FC<WarMapProps> = ({ war, size, whole = false, onFly }) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const me = war.player.ship;
+  const scale = size / 2 / (whole ? WAR.edge + 14 : NEAR);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const pen = canvas?.getContext('2d');
+    if (!canvas || !pen) return;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    if (canvas.width !== size * ratio) canvas.width = canvas.height = size * ratio;
+    pen.setTransform(ratio, 0, 0, ratio, 0, 0);
+    pen.clearRect(0, 0, size, size);
+    const middle = size / 2;
+    const [sin, cos] = [Math.sin(me.rotation.y), Math.cos(me.rotation.y)];
+    const at = (x: number, z: number): [number, number] => {
+      if (whole) return [middle - x * scale, middle - z * scale];
+      const [dx, dz] = [x - me.position.x, z - me.position.z];
+      return [middle - (dx * cos - dz * sin) * scale, middle - (dx * sin + dz * cos) * scale];
+    };
+    const circle = (x: number, z: number, r: number) => {
+      const [px, py] = at(x, z);
+      pen.beginPath();
+      pen.arc(px, py, r, 0, Math.PI * 2);
+    };
+    const dot = (x: number, z: number, r: number, color: string) => {
+      circle(x, z, r);
+      pen.fillStyle = color;
+      pen.fill();
+    };
+    const text = (label: string, px: number, py: number, color: string, weight = 600, high = 12) => {
+      pen.font = `${weight} ${high}px ui-sans-serif, system-ui, sans-serif`;
+      pen.textAlign = 'center';
+      pen.lineWidth = 3;
+      pen.strokeStyle = '#04101a';
+      pen.strokeText(label, px, py);
+      pen.fillStyle = color;
+      pen.fillText(label, px, py);
+    };
+
+    pen.save();
+    pen.beginPath();
+    if (whole) pen.roundRect(0, 0, size, size, 14);
+    else pen.arc(middle, middle, middle - 1, 0, Math.PI * 2);
+    pen.clip();
+    pen.fillStyle = '#071420';
+    pen.fillRect(0, 0, size, size);
+
+    // Belts, with the turn of the map in them
+    const [ox, oy] = at(0, 0);
+    const turned = whole ? 0 : me.rotation.y;
+    BELTS.forEach((belt) => {
+      const way = (degrees: number) => -Math.PI / 2 - (degrees * Math.PI) / 180 + turned;
+      pen.beginPath();
+      pen.arc(ox, oy, belt.radius * scale, way(belt.from), way(belt.to), true);
+      pen.lineWidth = belt.wide * 2 * scale;
+      pen.strokeStyle = 'rgba(126, 142, 166, 0.2)';
+      pen.stroke();
+    });
+    if (!whole) {
+      war.rocks.forEach((r) => !r.cover && Math.hypot(r.position.x - me.position.x, r.position.z - me.position.z) < NEAR + 10 && dot(r.position.x, r.position.z, Math.max(1.2, r.radius * scale), '#66758a'));
+    }
+    pen.lineWidth = 1.5;
+    SIDES_OF_WAR.forEach((side) => {
+      if (!war.command[side]) return;
+      circle(HOME[side].x, HOME[side].z, WAR.dock * scale);
+      pen.strokeStyle = `${TINT[side]}99`;
+      pen.stroke();
+    });
+    war.moons.forEach(({ def, refinery, left }) => {
+      dot(def.x, def.z, def.radius * scale, '#33415a');
+      circle(def.x, def.z, def.radius * scale);
+      pen.fillStyle = `${def.color}${left > 0 ? '66' : '18'}`;
+      pen.fill();
+      if (!whole) return;
+      // The ring says whose moon it is
+      if (refinery) {
+        circle(def.x, def.z, (def.radius + 9) * scale);
+        pen.strokeStyle = TINT[refinery.craft!.side];
+        pen.lineWidth = 2.5;
+        pen.stroke();
+      }
+      const [px, py] = at(def.x, def.z);
+      text(def.name, px, py - (def.radius + 14) * scale - 4, def.color, 700, 12.5);
+    });
+
+    const mark = (ship: ShipEntity) => {
+      const { side, station, def, kind } = ship.craft!;
+      if (side === 'cinder' && !ship.craft!.seen) return;
+      const color = ship.id === me.targetId ? '#ffffff' : TINT[side];
+      if (!station) return dot(ship.position.x, ship.position.z, def.size === 'large' ? 3.6 : kind === 'miner' || kind === 'builder' ? 1.5 : 2.3, color);
+      const [px, py] = at(ship.position.x, ship.position.z);
+      const r = kind === 'command' ? 7 : kind === 'turret' ? 2.6 : 4;
+      pen.fillStyle = color;
+      pen.globalAlpha = ship.craft!.built < 1 ? 0.5 : 1;
+      pen.save();
+      pen.translate(px, py);
+      pen.rotate(Math.PI / 4);
+      pen.fillRect(-r * 0.75, -r * 0.75, r * 1.5, r * 1.5);
+      pen.restore();
+      pen.globalAlpha = 1;
+    };
+    war.all.forEach(mark);
+    const { plan } = war.commanders.tide;
+    if (plan.at) {
+      const [px, py] = at(plan.at.x, plan.at.z);
+      const beat = 0.5 + 0.5 * Math.sin(war.time * 4);
+      pen.beginPath();
+      pen.arc(px, py, 9 + 3 * beat, 0, Math.PI * 2);
+      pen.strokeStyle = plan.alarm ? '#ff6a5a' : '#ffe08a';
+      pen.lineWidth = 2;
+      pen.stroke();
+    }
+    const rival = war.heroes[1].ship;
+    if (war.rivalSeen()) {
+      dot(rival.position.x, rival.position.z, 5, '#ffffff');
+      dot(rival.position.x, rival.position.z, 3.6, '#ff4a3a');
+    }
+    if (whole) SIDES_OF_WAR.forEach((side) => {
+      const [px, py] = at(HOME[side].x, HOME[side].z);
+      text(side === 'tide' ? 'Your base' : 'Enemy base', px, py + (side === 'tide' ? WAR.dock * scale + 15 : -WAR.dock * scale - 6), TINT[side], 700, 13);
+    });
+    const course = me.waypoint;
+    if (course) dot(course.x, course.z, 3, '#ffffff');
+
+    if (!me.isDestroyed) {
+      const [px, py] = at(me.position.x, me.position.z);
+      pen.translate(px, py);
+      if (whole) pen.rotate(-me.rotation.y);
+      pen.fillStyle = '#ffffff';
+      pen.beginPath();
+      pen.moveTo(0, -8);
+      pen.lineTo(5.5, 6);
+      pen.lineTo(0, 3);
+      pen.lineTo(-5.5, 6);
+      pen.fill();
+    }
+    pen.restore();
+
+    if (whole) return;
+    // On the rim: the way home and to the goal of the fleet
+    const pointer = (x: number, z: number, color: string) => {
+      const [tx, ty] = at(x, z);
+      const angle = Math.atan2(ty - middle, tx - middle);
+      if (Math.hypot(tx - middle, ty - middle) < middle - 8) return;
+      pen.save();
+      pen.translate(middle + Math.cos(angle) * (middle - 7), middle + Math.sin(angle) * (middle - 7));
+      pen.rotate(angle);
+      pen.fillStyle = color;
+      pen.strokeStyle = '#04101a';
+      pen.lineWidth = 2;
+      pen.beginPath();
+      pen.moveTo(6, 0);
+      pen.lineTo(-4, -5.5);
+      pen.lineTo(-4, 5.5);
+      pen.closePath();
+      pen.stroke();
+      pen.fill();
+      pen.restore();
+    };
+    pointer(HOME.tide.x, HOME.tide.z, TINT.tide);
+    if (plan.at) pointer(plan.at.x, plan.at.z, plan.alarm ? '#ff6a5a' : '#ffe08a');
+  });
+
+  const click = (e: React.MouseEvent) => {
+    const box = canvasRef.current!.getBoundingClientRect();
+    const x = (size / 2 - (e.clientX - box.left)) / scale;
+    const y = (size / 2 - (e.clientY - box.top)) / scale;
+    if (whole) return onFly(x, y);
+    const [sin, cos] = [Math.sin(me.rotation.y), Math.cos(me.rotation.y)];
+    onFly(me.position.x + x * cos + y * sin, me.position.z - x * sin + y * cos);
+  };
+
+  return (
+    <canvas ref={canvasRef} onClick={click} style={{ width: size, height: size }} className="cursor-pointer" role="img"
+      aria-label={whole ? `Map of the war between the ${FLEETS.tide.name} and the ${FLEETS.cinder.name}. Click to fly there.` : 'Surroundings of your ship. Click to fly there.'} />
+  );
+};

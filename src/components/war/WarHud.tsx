@@ -1,0 +1,292 @@
+import React from 'react';
+import { Crosshair, Map as MapIcon, Navigation, ShoppingBag, Volume2, VolumeX, X } from 'lucide-react';
+import { setCourse } from '../../game/helm';
+import { JUMP } from '../../game/jumpDrive';
+import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
+import { canRaise, HERO, MOST, type Track, upgradeOf, xpToNext } from '../../game/war/heroes';
+import { GRADES, itemById, ITEMS, priceOf, ROOM } from '../../game/war/items';
+import type { WarController } from '../../game/war/WarController';
+import { FLEETS, HOME, type Side, WAR } from '../../game/war/warData';
+import { FlightPanel } from '../FlightPanel';
+import { Bar, FireSlot, GunKeys, PANEL, percent, Slot } from '../hudParts';
+import { ShieldArcs, shieldColor } from '../ShieldArcs';
+import { WarMap } from './WarMap';
+
+export const minutes = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+const nf = (n: number) => Math.floor(n).toLocaleString('en-US');
+
+interface WarHudProps {
+  war: WarController;
+  engine: SpaceCombatEngine;
+  isMuted: boolean;
+  showMap: boolean;
+  onToggleMap: () => void;
+  onToggleMute: () => void;
+  onShop: () => void;
+  onLeave: () => void;
+  onFire: (gun?: number) => void;
+  onSkillDown: () => void;
+  onSkillUp: () => void;
+  onSpecial: () => void;
+  onRally: () => void;
+  onRaise: (track: Track) => void;
+}
+
+/** One side of the war: how much is left of its command station, and what it has. */
+const Camp: React.FC<{ war: WarController; side: Side }> = ({ war, side }) => {
+  const base = war.command[side];
+  const { name, color } = FLEETS[side];
+  const ours = side === 'tide';
+  const ships = war.commanders[side].armed.length;
+  const moons = war.moons.filter((m) => m.refinery?.craft!.side === side && m.left > 0).length;
+  return (
+    <div className={`w-48 ${ours ? '' : 'text-right'}`} title={`Command station of the ${name}. The war is over when it falls.`}>
+      <div className="flex justify-between text-[13px] font-bold" style={{ color, flexDirection: ours ? 'row' : 'row-reverse' }}>
+        {name}<span className="tabular-nums text-white">{base ? `${Math.max(1, Math.ceil((base.hull / base.maxHull) * 100))}%` : 'Lost'}</span>
+      </div>
+      <div className="mt-1 flex h-2 overflow-hidden rounded bg-black/60" style={{ justifyContent: ours ? 'flex-end' : 'flex-start' }}>
+        <div style={{ width: percent(base?.hull ?? 0, base?.maxHull ?? 1), background: color }} />
+      </div>
+      <div className="mt-1 text-xs tabular-nums text-slate-300">{ships} {ships === 1 ? 'warship' : 'warships'}, {moons} {moons === 1 ? 'moon' : 'moons'}</div>
+    </div>
+  );
+};
+
+/** What the player should do next, until they know their way around. */
+function hintOf(war: WarController): string | null {
+  const hero = war.player;
+  if (hero.ship.isDestroyed || war.time > 600) return null;
+  if (hero.points > 0 && hero.level === 1) return 'You have an upgrade to spend: press 6, 7 or 8.';
+  if (!hero.items.length && war.canBuy()) return `You have ${nf(hero.credits)} credits: press B to buy an item.`;
+  if (war.time < 90 && hero.level === 1) return 'Press J to join your fleet. Enemies lost near you give experience.';
+  if (hero.points > 0) return 'You have an upgrade to spend: press 6 to 9.';
+  if (hero.calm && !hero.docked && hero.items.length < ROOM && ITEMS.some((i) => (priceOf(hero.items, i) ?? 1e9) <= hero.credits - 150)) return 'You can afford a new item: press K to fly home, then B.';
+  return null;
+}
+
+export const WarHud: React.FC<WarHudProps> = (props) => {
+  const { war, engine, showMap } = props;
+  const hero = war.player;
+  const { ship, setup, level, ranks, jump } = hero;
+  const target = war.find(ship.targetId);
+  const foe = target && war.heroOf(target);
+  const craft = target?.craft;
+  const enemy = !!target && target.team !== ship.team;
+  const facing = target && SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, ship.position);
+  const range = target && Math.hypot(target.position.x - ship.position.x, target.position.z - ship.position.z);
+  const guns = war.guns();
+  const charge = ship.plasmaCharge?.isCharging ? ship.plasmaCharge.chargeTime / ship.plasmaCharge.maxChargeTime : 0;
+  const { plan } = war.commanders.tide;
+  const atTop = level >= HERO.maxLevel;
+  const hint = hintOf(war);
+  const messages = war.messages.filter((m) => war.time - m.at < 14).slice(-4);
+  const status = ship.isDestroyed ? 'Lost' : jump.running ? 'Jumping' : hero.docked ? (war.time - hero.lastHit > 1.5 ? 'At your base, repairing' : 'At your base') : !hero.calm ? 'In combat' : hero.hidden ? 'Hidden in the belt' : 'All quiet';
+  const icon = 'rounded-lg bg-[#071621]/80 p-2 text-slate-200 hover:bg-[#12384a]';
+  const map = window.innerHeight < 660 ? 150 : 184;
+  const isWisp = setup.classId === 'vector_dragoon';
+
+  /** An ability with its upgrades above it. */
+  const ability = (track: Track, key: string, button: React.ReactNode) => {
+    const can = canRaise(hero, track);
+    const upgrade = upgradeOf(setup, track);
+    const rank = ranks[track];
+    return (
+      <div className="flex w-28 flex-col items-stretch gap-1">
+        {can ? (
+          <button onClick={() => props.onRaise(track)} title={`${upgrade.name}, level ${rank + 1}: ${upgrade.text(rank + 1)}`}
+            className="h-[22px] rounded-md bg-amber-300 text-xs font-bold text-slate-950 hover:bg-amber-200">+ {upgrade.name} ({key})</button>
+        ) : (
+          <div className="flex h-[22px] items-center justify-center gap-1" title={rank ? `${upgrade.name}, level ${rank}: ${upgrade.text(rank)}` : undefined}>
+            {Array.from({ length: MOST[track] }, (_, i) => <i key={i} className={`h-1.5 w-4 rounded-full ${i < rank ? 'bg-amber-300' : 'bg-white/20'}`} />)}
+          </div>
+        )}
+        {button}
+      </div>
+    );
+  };
+
+  return (
+    <div className="pointer-events-none absolute inset-0 z-20 select-none font-sans">
+      {/* Your ship */}
+      <div className={`${PANEL} absolute left-3 top-3 w-60 px-3 py-2.5`}>
+        <div className="flex items-baseline justify-between">
+          <span className="font-bold text-white">{setup.title}</span>
+          <span className="text-sm text-amber-200">Level {level}</span>
+        </div>
+        <div className="flex items-center justify-between text-xs text-slate-300">
+          <span>{status}</span>
+          <span className="font-semibold tabular-nums text-amber-100">{nf(hero.credits)} credits</span>
+        </div>
+        <button onClick={props.onShop} title="Items for your ship (B)" className="pointer-events-auto mt-2 grid w-full grid-cols-2 gap-1 rounded-md hover:brightness-125">
+          {Array.from({ length: ROOM }, (_, i) => {
+            const own = hero.items[i];
+            return <span key={i} className={`overflow-hidden whitespace-nowrap rounded bg-black/40 px-1.5 py-0.5 text-left text-[11px] ${own ? 'font-semibold text-cyan-200' : 'text-slate-400'}`}>{own ? `${itemById(own.id).name} ${GRADES[own.grade - 1]}` : 'Empty'}</span>;
+          })}
+        </button>
+        <button onClick={props.onShop} className={`pointer-events-auto mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-md py-1 text-xs font-semibold ${war.canBuy() ? 'bg-cyan-300 text-slate-950 hover:bg-cyan-200' : 'bg-[#12384a] text-slate-200 hover:bg-[#1b4f66]'}`}>
+          <ShoppingBag size={13} /> {war.canBuy() ? 'Shop (B)' : 'Items (B), sold at your base'}
+        </button>
+      </div>
+
+      {/* The war, and the target */}
+      <div className="absolute left-1/2 top-3 flex -translate-x-1/2 flex-col items-center gap-2">
+        <div className={`${PANEL} flex items-center gap-3 px-3 py-2`}>
+          <Camp war={war} side="tide" />
+          <span className="w-11 text-center text-sm font-semibold tabular-nums text-slate-200" title="How long the war has lasted">{minutes(war.time)}</span>
+          <Camp war={war} side="cinder" />
+        </div>
+        {target && (
+          <div className={`${PANEL} flex w-80 items-center gap-3 p-2.5`}>
+            <ShieldArcs ship={target} small className="h-14 w-14 shrink-0" marked={facing} />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="truncate font-bold" style={{ color: FLEETS[enemy ? 'cinder' : 'tide'].color }}>{foe ? target.name.replace('Captain ', '') : craft!.def.name}</span>
+                <span className="whitespace-nowrap text-sm tabular-nums text-slate-200">{foe && `Level ${foe.level}, `}{Math.round(range!)} m</span>
+              </div>
+              <div className="mt-1 space-y-1">
+                <Bar part={target.shields[facing!].current} whole={target.shields[facing!].max} color={shieldColor(target.shields[facing!].current / (target.shields[facing!].max || 1))} high="h-1.5" />
+                <Bar part={target.hull} whole={target.maxHull} color={enemy ? '#d2564a' : '#3fb979'} high="h-3.5" label={`${nf(Math.ceil(target.hull))} / ${nf(target.maxHull)}`} />
+              </div>
+              <div className="mt-1 text-xs leading-snug text-slate-300">
+                {foe ? 'The enemy hero. It fights by the same rules as you.' : craft!.built < 1 ? 'Under construction: it takes more damage and cannot do anything yet.'
+                  : !enemy && setup.classId === 'sanctuary_support' && !craft!.station ? 'On your side. E mends it.' : craft!.def.tip}
+              </div>
+            </div>
+          </div>
+        )}
+        {hint && !war.banner && (
+          <div className={`${PANEL} flex w-max max-w-[27rem] items-center gap-2.5 px-3 py-1.5 text-sm`}>
+            <Crosshair size={17} className="shrink-0 text-amber-300" />{hint}
+          </div>
+        )}
+      </div>
+
+      {/* Map and the plan of the fleet */}
+      <div className="absolute right-3 top-3 flex w-52 flex-col items-end gap-2">
+        <div className="flex w-max min-w-full items-center justify-between gap-2">
+          <span className="rounded-lg bg-[#071621]/80 px-2.5 py-1.5 text-sm font-semibold text-white">{war.placeOf(ship.position)}</span>
+          <div className="pointer-events-auto flex gap-1">
+            <button onClick={props.onToggleMap} title="Map (M)" aria-label="Map" className={icon}><MapIcon size={16} /></button>
+            <button onClick={props.onToggleMute} title={props.isMuted ? 'Sound on' : 'Sound off'} aria-label={props.isMuted ? 'Sound on' : 'Sound off'} className={icon}>
+              {props.isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+            </button>
+            <button onClick={props.onLeave} title="Leave the war" aria-label="Leave the war" className={icon}><X size={16} /></button>
+          </div>
+        </div>
+        <div className="pointer-events-auto rounded-full border border-slate-500/70">
+          <WarMap war={war} size={map} onFly={(x, z) => setCourse(ship, x, z)} />
+        </div>
+        <div className={`${PANEL} w-full p-2.5 ${plan.alarm ? '!bg-[#3a1210]/90' : ''}`}>
+          <div className={`text-xs ${plan.alarm ? 'font-semibold text-red-200' : 'text-slate-300'}`}>{plan.alarm ? 'Under attack' : 'Your fleet'}</div>
+          <div className="text-sm font-semibold leading-snug text-white">{plan.text}</div>
+          <div className="pointer-events-auto mt-1.5 grid grid-cols-2 gap-1.5 text-xs font-semibold">
+            <button disabled={!plan.at} onClick={() => plan.at && setCourse(ship, plan.at.x, plan.at.z)} className="flex items-center justify-center gap-1 rounded-md bg-[#12384a] py-1.5 text-white hover:bg-[#1b4f66] disabled:opacity-50"><Navigation size={12} /> Join (J)</button>
+            <button onClick={() => setCourse(ship, HOME.tide.x, HOME.tide.z + 60)} className="rounded-md bg-[#12384a] py-1.5 text-white hover:bg-[#1b4f66]">Home (K)</button>
+          </div>
+        </div>
+      </div>
+
+      {/* What the commander says */}
+      <div className="absolute bottom-3 left-3 flex w-[250px] flex-col gap-1 text-[13px] leading-snug [text-shadow:0_1px_2px_#000,0_0_3px_#000] max-[1500px]:bottom-[232px]" aria-live="off">
+        {messages.map((m) => (
+          <div key={m.id} style={{ color: m.important ? '#ffb4a4' : '#d5e6ef', opacity: Math.min(1, (14 - (war.time - m.at)) / 3) }}><span className="text-[#7ce9dc]">{m.who}: </span>{m.text}</div>
+        ))}
+      </div>
+
+      {/* Shields, abilities and engines */}
+      <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-end gap-2.5">
+        <div className={`${PANEL} h-[196px] w-[172px] shrink-0 p-2.5`}>
+          <ShieldArcs ship={ship} filling={ship.recharge?.to} className="mx-auto h-[152px] w-[152px]" />
+          <div className="mt-1.5">
+            <Bar part={ship.hull} whole={ship.maxHull} color={ship.hull / ship.maxHull > 0.3 ? '#2f9a63' : '#d2564a'} label={`Hull ${nf(Math.ceil(ship.hull))} / ${nf(ship.maxHull)}`} />
+          </div>
+        </div>
+        <div className="flex flex-col items-center gap-2">
+          {hero.rally > 0 ? <div className="rounded-md bg-[#062b28]/85 px-2.5 py-1 text-sm font-semibold text-[#8ff7e0]">Your fleet follows you for {Math.ceil(hero.rally)} s</div>
+            : war.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{war.aim}</div>}
+          <GunKeys guns={guns} keys onFire={props.onFire} />
+          <div className="pointer-events-auto flex gap-2">
+            {ability('guns', '6', <FireSlot guns={guns} onFire={props.onFire} />)}
+            {ability('skill', '7', <Slot hotkey={isWisp ? 'Hold E' : 'E'} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={war.skillWait()} total={war.skillTotal()} charge={charge} active={charge > 0} onDown={props.onSkillDown} onUp={props.onSkillUp} />)}
+            {ability('special', '8', <Slot hotkey="Q" name={setup.special.name} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} onDown={props.onSpecial} />)}
+            {ability('rally', '9', <Slot hotkey={ranks.rally ? 'R' : 'From level 3'} name="Rally" hint={upgradeOf(setup, 'rally').text(Math.max(1, ranks.rally))} wait={hero.rallyWait} total={war.rallyTotal()} dim={!ranks.rally} active={hero.rally > 0} onDown={props.onRally} />)}
+          </div>
+          <div className="w-full">
+            <Bar part={atTop ? 1 : hero.xp} whole={atTop ? 1 : xpToNext(level)} color="#8d6bd6" high="h-3.5" label={atTop ? `Level ${level}, the highest` : `${hero.xp} / ${xpToNext(level)} XP to level ${level + 1}`} />
+          </div>
+        </div>
+        <div className={`${PANEL} pointer-events-auto h-[196px] w-[154px] shrink-0 p-3`}>
+          <FlightPanel engine={engine} status={jump.running ? 'Jump' : jump.wound > 0.1 ? `Jump in ${Math.max(0, JUMP.wind - jump.wound).toFixed(1)} s` : undefined} />
+        </div>
+      </div>
+
+      {/* News */}
+      {war.banner && !ship.isDestroyed && !war.result && (
+        <div key={war.banner.id} className="absolute left-1/2 top-[max(27%,13rem)] -translate-x-1/2 text-center [text-shadow:0_2px_8px_#000,0_0_3px_#000]">
+          <div className="text-3xl font-bold" style={{ color: war.banner.color }}>{war.banner.title}</div>
+          <div className="mt-1 text-lg text-white">{war.banner.detail}</div>
+        </div>
+      )}
+      {ship.isDestroyed && !war.result && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#10060a]/45 text-center">
+          <div className="text-3xl font-bold text-white">Your ship was lost</div>
+          <div className="mt-2 text-lg text-slate-200">You launch again in {Math.max(1, Math.ceil(war.respawnTime(hero) - hero.gone))}. You keep your level and your items.</div>
+          <button onClick={props.onShop} className="pointer-events-auto mt-4 rounded-lg bg-cyan-300 px-5 py-2 font-bold text-slate-950 hover:bg-cyan-200">Shop (B)</button>
+        </div>
+      )}
+
+      {showMap && <BigMap war={war} onClose={props.onToggleMap} />}
+    </div>
+  );
+};
+
+/** The whole war at a glance: the map and what both fleets have. */
+const BigMap: React.FC<{ war: WarController; onClose: () => void }> = ({ war, onClose }) => {
+  const size = Math.min(640, window.innerHeight - 90, window.innerWidth - 300);
+  const count = (side: Side, kind: 'miner') => war.commanders[side].all(kind).length;
+  const rows: [string, (side: Side) => React.ReactNode][] = [
+    ['Warships', (s) => war.commanders[s].armed.length],
+    ['Moons', (s) => war.moons.filter((m) => m.refinery?.craft!.side === s && m.left > 0).length],
+    ['Miners', (s) => count(s, 'miner')],
+    ['Crystal mined', (s) => nf(war.commanders[s].mined)],
+    ['Gun level', (s) => war.commanders[s].guns + 1],
+    ['Armour level', (s) => war.commanders[s].armour + 1],
+    ['Hero level', (s) => war.heroes.find((h) => h.side === s)!.level],
+    ['Hero victories', (s) => war.heroes.find((h) => h.side === s)!.kills],
+  ];
+  return (
+    <div className="pointer-events-auto absolute inset-0 flex items-center justify-center bg-black/50" onClick={onClose}>
+      <div className={`${PANEL} !bg-[#071621]/95 p-3`} onClick={(e) => e.stopPropagation()}>
+        <div className="mb-2 flex items-center justify-between">
+          <span className="font-bold text-white">Glass Moons</span>
+          <span className="text-sm text-slate-300">Click to fly there</span>
+          <button onClick={onClose} aria-label="Close map" className="rounded p-1 text-slate-200 hover:bg-slate-700"><X size={16} /></button>
+        </div>
+        <div className="flex gap-4">
+          <WarMap war={war} size={size} whole onFly={(x, z) => { setCourse(war.player.ship, x, z); onClose(); }} />
+          <div className="w-52 text-sm">
+            <div className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-3 gap-y-1.5">
+              <span />
+              <b style={{ color: FLEETS.tide.color }}>Tide</b>
+              <b style={{ color: FLEETS.cinder.color }}>Cinder</b>
+              {rows.map(([name, value]) => (
+                <React.Fragment key={name}>
+                  <span className="text-slate-300">{name}</span>
+                  <span className="text-right tabular-nums text-white">{value('tide')}</span>
+                  <span className="text-right tabular-nums text-white">{value('cinder')}</span>
+                </React.Fragment>
+              ))}
+            </div>
+            <div className="mt-4 space-y-1.5 text-xs text-slate-300">
+              <div className="flex items-center gap-2"><i className="h-2.5 w-2.5 rotate-45 bg-slate-200" />Station</div>
+              <div className="flex items-center gap-2"><i className="h-2 w-2 rounded-full bg-slate-200" />Ship</div>
+              <div className="flex items-center gap-2"><i className="h-3 w-3 rounded-full border-2 border-white bg-[#ff4a3a]" />Enemy hero</div>
+              <div className="flex items-center gap-2"><i className="h-3 w-3 rounded-full border-2 border-[#ffe08a]" />Goal of your fleet</div>
+              <p className="pt-1 leading-snug">You see enemies within {WAR.sight} m of your ships and stations. Inside a belt you are hidden from everybody who is not close.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

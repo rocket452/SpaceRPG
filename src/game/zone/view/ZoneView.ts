@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SpaceCombatEngine } from '../../spaceCombatEngine';
 import { ShipModelBuilder } from '../../shipModelBuilder';
 import type { ShipEntity } from '../../../types';
+import { ChaseCamera } from '../../chaseCamera';
 import type { MapView } from '../../mapView';
 import { createLane, createSector, lightZone } from '../../../fx/zones';
 import { HuntingZoneController, threatColor } from '../HuntingZoneController';
@@ -49,8 +50,7 @@ export class ZoneView implements MapView {
   private readonly before: { fog: THREE.Scene['fog'] };
   private readonly matrix = new THREE.Matrix4();
   private readonly tint = new THREE.Color();
-  private yaw = 0;
-  private started = false;
+  private readonly chase = new ChaseCamera();
   hovered: string | null = null;
 
   private readonly ray = new THREE.Raycaster();
@@ -189,27 +189,8 @@ export class ZoneView implements MapView {
     this.labels.update(dt, camera, zone, this.hovered);
   }
 
-  /** Behind the ship and a little above it. `orbit` is what the player turned the view by. */
   moveCamera(dt: number, camera: THREE.PerspectiveCamera, orbit: { theta: number; phi: number }, zoom: number) {
-    const { ship } = this.zone.player;
-    const turn = Math.atan2(Math.sin(ship.rotation.y - this.yaw), Math.cos(ship.rotation.y - this.yaw));
-    this.yaw += this.started ? turn * (1 - Math.exp(-2.4 * dt)) : turn;
-    const yaw = this.yaw + orbit.theta;
-    const distance = 50 * zoom;
-    const pitch = THREE.MathUtils.clamp(orbit.phi + 0.17, 0.12, 1.5);
-    const speed = Math.min(1, Math.abs(ship.speed) / 45);
-    const reach = distance * (1 + 0.1 * speed);
-    const goal = new THREE.Vector3(
-      ship.position.x - Math.sin(yaw) * Math.cos(pitch) * reach,
-      Math.sin(pitch) * reach,
-      ship.position.z - Math.cos(yaw) * Math.cos(pitch) * reach
-    );
-    if (this.started && camera.position.distanceTo(goal) < 160) camera.position.lerp(goal, 1 - Math.exp(-9 * dt));
-    else camera.position.copy(goal);
-    this.started = true;
-    // Looks past the ship, so that there is more to see ahead of it
-    const ahead = Math.min(11, 0.2 * distance);
-    camera.lookAt(ship.position.x + Math.sin(yaw) * ahead, 1, ship.position.z + Math.cos(yaw) * ahead);
+    this.chase.move(dt, camera, this.zone.player.ship, orbit, zoom);
   }
 
   private drawMarks() {

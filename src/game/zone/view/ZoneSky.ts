@@ -23,17 +23,17 @@ void main() {
   vAt = at.xyz;
   gl_Position = projectionMatrix * viewMatrix * at;
 }`;
-const seaFragment = /* glsl */ `
+const seaFragment = (count: number) => /* glsl */ `
 uniform float uTime;
 uniform sampler2D uNoise;
-uniform vec4 uAreas[${AREAS.length}];
-uniform vec3 uColours[${AREAS.length}];
+uniform vec4 uAreas[${count}];
+uniform vec3 uColours[${count}];
 varying vec3 vAt;
 float dust(vec2 p) { return texture2D(uNoise, p / 128.0).r; }
 void main() {
   vec2 p = vAt.xz;
   vec3 tint = vec3(0.034, 0.12, 0.21);
-  for (int i = 0; i < ${AREAS.length}; i++) {
+  for (int i = 0; i < ${count}; i++) {
     float influence = 1.0 - smoothstep(uAreas[i].z * 0.35, uAreas[i].z * 1.35, distance(p, uAreas[i].xy));
     tint = mix(tint, uColours[i], influence * 0.8);
   }
@@ -47,6 +47,12 @@ void main() {
   gl_FragColor = vec4(tint * (0.016 + 0.43 * light * light) * fade, 0.0);
 }`;
 
+/** A cloud of coloured dust. */
+export interface Dust { x: number; z: number; radius: number; color: string }
+/** Dark and light bands of the planet, its pale ones, and the light along its rim. Red, green and blue from 0 to 1. */
+export interface PlanetPaint { dark: string; light: string; pale: string; rim: string; rings: string }
+const RED_GIANT: PlanetPaint = { dark: '0.16, 0.053, 0.13', light: '0.92, 0.36, 0.15', pale: '1.0, 0.79, 0.54', rim: '1.1, 0.59, 0.28', rings: '0.61, 0.36, 0.22' };
+
 /** The coloured dust below the ships and a distant, ringed planet. */
 export class ZoneSky {
   readonly group = new THREE.Group();
@@ -55,23 +61,23 @@ export class ZoneSky {
   private readonly motes: THREE.Points;
   private readonly dust = noiseTile();
 
-  constructor() {
+  constructor(areas: readonly Dust[] = AREAS, paint = RED_GIANT) {
     const sea = new THREE.Mesh(
       new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2),
       new THREE.ShaderMaterial({
-        vertexShader: seaVertex, fragmentShader: seaFragment, transparent: true, depthWrite: false,
+        vertexShader: seaVertex, fragmentShader: seaFragment(areas.length), transparent: true, depthWrite: false,
         blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
         uniforms: {
           uTime: this.time, uNoise: { value: this.dust },
-          uAreas: { value: AREAS.map((a) => new THREE.Vector4(a.x, a.z, a.radius, 0)) },
-          uColours: { value: AREAS.map((a) => new THREE.Color(a.color).multiplyScalar(0.42)) },
+          uAreas: { value: areas.map((a) => new THREE.Vector4(a.x, a.z, a.radius, 0)) },
+          uColours: { value: areas.map((a) => new THREE.Color(a.color).multiplyScalar(0.42)) },
         },
       })
     );
     sea.position.y = -62;
     sea.renderOrder = -8;
 
-    this.planet = buildPlanet(this.time);
+    this.planet = buildPlanet(this.time, paint);
     this.motes = buildMotes();
     this.group.add(sea, this.planet, this.motes);
   }
@@ -106,7 +112,7 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 
-function buildPlanet(time: THREE.IUniform<number>): THREE.Group {
+function buildPlanet(time: THREE.IUniform<number>, paint: PlanetPaint): THREE.Group {
   const group = new THREE.Group();
   group.scale.setScalar(291);
   group.rotation.set(-0.29, 0, -0.32);
@@ -124,14 +130,14 @@ function buildPlanet(time: THREE.IUniform<number>): THREE.Group {
         float latitude = n.y + 0.07 * (noise3(p * 5.0) - 0.5) + 0.025 * (noise3(p * 17.0) - 0.5);
         float storms = noise3(vec3(p.x * 3.0, latitude * 24.0, p.z * 3.0));
         float band = 0.4 + 0.24 * sin(23.0 * latitude) + 0.15 * sin(57.0 * latitude) + storms * 0.42;
-        vec3 gas = mix(vec3(0.16, 0.053, 0.13), vec3(0.92, 0.36, 0.15), band);
-        gas = mix(gas, vec3(1.0, 0.79, 0.54), smoothstep(0.7, 1.15, band));
+        vec3 gas = mix(vec3(${paint.dark}), vec3(${paint.light}), band);
+        gas = mix(gas, vec3(${paint.pale}), smoothstep(0.7, 1.15, band));
         float alongRay = -n.y / sun.y;
         float shade = 1.0 - 0.82 * step(0.0, alongRay) * density(length(n + sun * alongRay));
         float day = dot(n, sun);
         float rim = pow(1.0 - clamp(dot(n, normalize(vEye)), 0.0, 1.0), 3.0);
         vec3 lit = gas * max(day, 0.0) * shade + vec3(0.009, 0.011, 0.048) + 0.016 * gas;
-        lit += rim * mix(vec3(0.05, 0.08, 0.19), vec3(1.1, 0.59, 0.28), smoothstep(-0.25, 0.65, day));
+        lit += rim * mix(vec3(0.05, 0.08, 0.19), vec3(${paint.rim}), smoothstep(-0.25, 0.65, day));
         gl_FragColor = vec4(lit, 1.0);
       }`,
     uniforms: { uTime: time },
@@ -147,7 +153,7 @@ function buildPlanet(time: THREE.IUniform<number>): THREE.Group {
         float bands = 0.78 + 0.14 * sin(76.0 * r) + 0.08 * sin(154.0 * r);
         float alongRay = max(0.0, -dot(vLocal, sun));
         float light = smoothstep(0.93, 1.05, length(vLocal + sun * alongRay));
-        vec3 colour = mix(vec3(0.035, 0.024, 0.062), vec3(0.61, 0.36, 0.22), light);
+        vec3 colour = mix(vec3(0.035, 0.024, 0.062), vec3(${paint.rings}), light);
         gl_FragColor = vec4(colour, density(r) * bands);
       }`,
   }));

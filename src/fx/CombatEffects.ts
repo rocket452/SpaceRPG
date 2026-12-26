@@ -5,6 +5,7 @@ import { GROUND_TUNING } from '../game/burningGround';
 import type { SpaceCombatEngine } from '../game/spaceCombatEngine';
 import { ShipModelBuilder } from '../game/shipModelBuilder';
 import type { BeamEffect, EffectEvent, ModelType, Projectile, ShipEntity } from '../types';
+import { WAR_ENGINES } from '../game/war/view/warModels';
 import { Glows } from './Glows';
 import { Particles } from './Particles';
 import { Ribbons } from './Ribbons';
@@ -45,10 +46,12 @@ const ENGINES: Partial<Record<ModelType, Engines>> = {
   mob_skiff: { nozzles: [[0.02, 0.05, -1.9], [-0.8, 0, -1.55]], width: 0.34 },
   mob_leader: { nozzles: [[0, 0.08, -3.1], [0.75, 0.02, -2.9], [-0.75, 0.02, -2.9]], width: 0.36 },
   mob_hauler: { nozzles: [[0.75, 0, -3.6], [-0.75, 0, -3.6]], width: 0.5 },
+  ...WAR_ENGINES,
 };
 /** Where the big gun of a siege ship ends. */
 const MUZZLES: Partial<Record<ModelType, [number, number, number]>> = { mob_hauler: [0, 1.55, 5] };
-const NO_ENGINES: ModelType[] = ['station', 'shield_generator', 'boss_leviathan', 'mob_ray', 'mob_mender', 'mob_jelly', 'raid_mote', 'boss_caldrith', 'raid_echo', 'boss_ondrith'];
+const NO_ENGINES: ModelType[] = ['station', 'shield_generator', 'boss_leviathan', 'mob_ray', 'mob_mender', 'mob_jelly', 'raid_mote', 'boss_caldrith', 'raid_echo', 'boss_ondrith',
+  'war_command', 'war_refinery', 'war_shipyard', 'war_drydock', 'war_lab', 'war_turret'];
 
 /** Below this speed, in m/s, a ship counts as stopped and its engines are dark. */
 const STOPPED = 0.5;
@@ -158,6 +161,7 @@ export class CombatEffects {
     this.drawBurningGround(dt, engine, ships);
     this.drawMines(engine);
     this.drawBreakups();
+    this.shields.chosen = engine.player.targetId;
     this.shields.update(
       dt,
       ships,
@@ -830,7 +834,7 @@ export class CombatEffects {
         this.ribbons.add('flame', from, to, engines.width * (0.75 + 0.35 * Math.min(throttle, 1.4)), colour, lit * (0.35 + 0.85 * Math.min(throttle, 1.4)), seed + n * 0.3);
         this.glows.add('soft', from, engines.width * (1.6 + 1.6 * throttle), colour, lit * (0.25 + 0.35 * throttle), 0, seed);
         const outer = engines.nozzles.length < 3 || n < 2;
-        if (outer && throttle > 0.06 && (!ship.mob || ship.mob.run)) this.trails.feed(`${ship.id}:${n}`, this.spot.set(x, y, z - engines.width).applyMatrix4(model.matrixWorld), colour, engines.width * 0.8, Math.min(0.75, throttle * 0.7), dt);
+        if (outer && throttle > 0.06 && !ship.craft && (!ship.mob || ship.mob.run)) this.trails.feed(`${ship.id}:${n}`, this.spot.set(x, y, z - engines.width).applyMatrix4(model.matrixWorld), colour, engines.width * 0.8, Math.min(0.75, throttle * 0.7), dt);
       });
     });
   }
@@ -851,18 +855,18 @@ export class CombatEffects {
       const model = models.get(ship.id);
       const type = ship.shipClass.modelType;
       const muzzle = MUZZLES[type];
-      if (!mob || ship.isDestroyed || !model?.visible) return;
+      if (ship.isDestroyed || !model?.visible || (!mob && !ship.craft?.stalled)) return;
       const seed = this.seedOf(ship.id);
       // Knocked-out parts crackle: engines at the stern, weapons at the bow
-      const { down } = mob.parts;
       const crackle = (x: number, y: number, z: number) => {
         for (let i = this.due(9, dt); i > 0; i--) {
           const at = this.spot.set(x, y, z).applyMatrix4(model.matrixWorld);
           this.particles.speck('ember', { x: at.x, y: at.y, z: at.z }, between(-4, 4), between(1, 6), between(-4, 4), SHORT, between(0.12, 0.26), between(0.3, 0.7), 1.4);
         }
       };
-      if (down.engines > 0) ENGINES[type]?.nozzles.forEach(([x, y, z]) => crackle(x, y, z));
-      if (down.weapons > 0) crackle(...(muzzle ?? [0, 0.6, 0.6 * ShipModelBuilder.getHullRadius(type)]));
+      if (!mob || mob.parts.down.engines > 0) ENGINES[type]?.nozzles.forEach(([x, y, z]) => crackle(x, y, z));
+      if (!mob) return;
+      if (mob.parts.down.weapons > 0) crackle(...(muzzle ?? [0, 0.6, 0.6 * ShipModelBuilder.getHullRadius(type)]));
       if (mob.cast && muzzle) {
         const part = 1 - mob.cast.left / mob.cast.total;
         const at = this.spot.set(...muzzle).applyMatrix4(model.matrixWorld);
@@ -906,7 +910,7 @@ export class CombatEffects {
         }
         this.glows.add('soft', { x: ship.position.x, y: ship.position.y + 1.5, z: ship.position.z }, size * 1.7, FIRE, 0.4 + 0.12 * Math.sin(this.time.value * 21));
         this.illuminate({ x: ship.position.x, y: ship.position.y + 2, z: ship.position.z }, FIRE, 90, 10);
-      } else if (share < 0.35 && (ship.mob ? !ship.mob.def.creature && models.get(ship.id)!.visible : !ship.isMinion)) {
+      } else if (share < 0.35 && (ship.mob || ship.craft ? !ship.mob?.def.creature && models.get(ship.id)!.visible && (ship.craft?.built ?? 1) >= 1 : !ship.isMinion)) {
         // Badly damaged: smoke, small fires and short circuits
         const bad = 1 - share / 0.35;
         for (let i = this.due(3 + 7 * bad, dt); i > 0; i--) {

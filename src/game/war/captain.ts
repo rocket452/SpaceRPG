@@ -1,0 +1,275 @@
+/** Flies a hero for the computer, by the same rules as the player: it earns, levels, shops, fights and runs away. */
+import type { ShipEntity, ShieldArcKey } from '../../types';
+import { around, pointNose, steerTo } from '../helm';
+import { SIDES } from '../shieldRecharge';
+import { isHeal } from '../shipGuns';
+import { SpaceCombatEngine } from '../spaceCombatEngine';
+import { bearing, gap, health, type Spot, wrap } from './craft';
+import { canRaise, type Hero, raise, type Track } from './heroes';
+import { type Item, itemById, priceOf } from './items';
+import type { WarController } from './WarController';
+import { HOME, otherSide } from './warData';
+
+/** What each ship buys, in this order. */
+const LISTS: Record<string, string[]> = {
+  vanguard_brawler: ['bank', 'optics', 'loader', 'plating'],
+  vector_dragoon: ['optics', 'core', 'plating', 'charges'],
+  sanctuary_support: ['optics', 'banner', 'plating', 'core'],
+};
+const ORDER: Record<string, Track[]> = {
+  vanguard_brawler: ['guns', 'skill', 'rally', 'special'], vector_dragoon: ['skill', 'guns', 'rally', 'special'], sanctuary_support: ['guns', 'special', 'rally', 'skill'],
+};
+/** Where a shot from ahead, from the left, from behind and from the right hits. */
+
+type Aim = 'shop' | 'army' | 'defend' | 'hunt' | 'raid';
+
+export class Captain {
+  private aim: Aim = 'army';
+  private goal: Spot;
+  private thinkIn = 0;
+  private fireIn = 0;
+  private fleeing = false;
+  private turn: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
+  private turnIn = 6;
+  private readonly shares: number[] = [];
+  /** Seconds of a duel with the other hero, and how long it has had enough of that. */
+  private duel = 0;
+  private bored = 0;
+
+  /** `skill` from 0 to 1: how fast it fires, how well it turns its shields, and how early it leaves a fight. */
+  constructor(private readonly war: WarController, readonly hero: Hero, readonly skill: number) {
+    this.goal = { ...hero.ship.position };
+  }
+
+  private get home(): Spot {
+    return HOME[this.hero.side];
+  }
+
+  update(dt: number, engine: SpaceCombatEngine) {
+    const { hero, war } = this;
+    const { ship } = hero;
+    if (ship.isDestroyed) {
+      this.fleeing = false;
+      return;
+    }
+    this.thinkIn -= dt;
+    if (this.thinkIn <= 0) {
+      this.thinkIn = 0.7;
+      this.improve();
+      this.think();
+    }
+    const left = health(ship);
+    const bold = 0.24 + 0.14 * this.skill;
+    const around = war.foesNear(hero.side, ship.position, 95);
+    const danger = war.might(otherSide(hero.side), ship.position, 85);
+    const friends = war.might(hero.side, ship.position, 95);
+    if (!this.fleeing && (left < bold || (left < 0.55 && danger > 2.2 * friends))) this.fleeing = true;
+    if (this.fleeing && left > 0.9) this.fleeing = false;
+
+    this.shootAt(dt, engine, around);
+    if (this.fleeing) return this.flee(engine, around);
+    this.bored = Math.max(0, this.bored - dt);
+    const foe = this.pick(around);
+    // Two heroes can keep each other busy for ever, but there is a war to win
+    this.duel = foe && !foe.craft ? this.duel + dt : Math.max(0, this.duel - dt * 0.5);
+    if (this.duel > 28 && foe && health(foe) > 0.5) [this.duel, this.bored] = [0, 30];
+    ship.targetId = foe?.id ?? null;
+    if (foe && this.aim !== 'shop') {
+      ship.waypoint = null;
+      this.fight(dt, engine, foe, danger, friends);
+    } else this.travel(this.goal);
+  }
+
+  // ---------------------------------------------------------------- What to do next
+
+  private wants(): { item: Item; price: number } | null {
+    const { hero } = this;
+    for (const grade of [1, 2, 3]) {
+      for (const id of LISTS[hero.setup.classId]) {
+        const have = hero.items.find((o) => o.id === id)?.grade ?? 0;
+        if (have >= grade) continue;
+        const item = itemById(id);
+        const price = priceOf(hero.items, item);
+        return price === null ? null : { item, price };
+      }
+    }
+    return null;
+  }
+
+  private improve() {
+    const { hero, war } = this;
+    if (hero.points > 0) {
+      const order = ORDER[hero.setup.classId];
+      const track = canRaise(hero, 'rally') ? 'rally' : [...order].filter((t) => canRaise(hero, t)).sort((a, b) => hero.ranks[a] - hero.ranks[b] || order.indexOf(a) - order.indexOf(b))[0];
+      if (track) raise(hero, track);
+    }
+    for (let next = this.wants(); next && war.canBuy(hero) && hero.credits >= next.price; next = this.wants()) war.buy(hero, next.item);
+  }
+
+  private think() {
+    const { hero, war } = this;
+    const { side, ship } = hero;
+    const commander = war.commanders[side];
+    const foe = otherSide(side);
+    const next = this.wants();
+    const rich = !!next && hero.credits >= next.price * (hero.level > 5 ? 1.5 : 1.05);
+    const calm = !war.foesNear(side, ship.position, 90).length;
+    if (this.aim === 'shop' && !hero.docked && (rich || health(ship) < 0.85)) return;
+    if ((rich || health(ship) < 0.5) && (calm || (next && hero.credits > next.price * 2.5))) {
+      this.aim = 'shop';
+      this.goal = commander.spot([0, 48]);
+      return;
+    }
+    const { plan, army, raid, guard } = commander;
+    if (plan.alarm && plan.at) {
+      this.aim = 'defend';
+      this.goal = plan.at;
+      return;
+    }
+    if (army && army.mode !== 'home') {
+      this.aim = 'army';
+      this.goal = army.centre();
+      return;
+    }
+    if (raid && raid.mode !== 'home') {
+      this.aim = 'raid';
+      this.goal = raid.centre();
+      return;
+    }
+    // On its own: whatever is badly guarded, a refinery and its miners first
+    const might = war.mightOf(ship);
+    const prey = war.crafts[foe].filter((s) => s.craft!.kind === 'refinery' || s.craft!.built < 1)
+      .map((s) => ({ s, guards: war.might(foe, s.position, 110) }))
+      .filter(({ guards }) => guards < might * (0.9 + 0.5 * this.skill))
+      .sort((a, b) => a.guards - b.guards || gap(a.s.position, ship.position) - gap(b.s.position, ship.position))[0];
+    if (prey) {
+      this.aim = 'hunt';
+      this.goal = prey.s.position;
+    } else {
+      this.aim = 'army';
+      this.goal = guard.at;
+    }
+  }
+
+  /** Whom to fight: those that are weak and close, but no fight that cannot be won. */
+  private pick(near: ShipEntity[]): ShipEntity | undefined {
+    const { hero, war } = this;
+    const { ship } = hero;
+    const others = war.might(hero.side, ship.position, 110);
+    const against = war.might(otherSide(hero.side), ship.position, 90);
+    if (against > others * 1.9 && against > 200) return undefined;
+    const rank = (s: ShipEntity) => gap(s.position, ship.position) - 30 * (1 - health(s)) - (s.id === ship.targetId ? 16 : 0)
+      - (!s.craft ? 14 : s.craft.kind === 'miner' && !against ? 25 : 0) + (s.craft?.station ? (s.craft.def.power ? 12 : 30) : 0);
+    return near.filter((s) => s.craft || !this.bored).filter((s) => gap(s.position, this.goal) < 170 || s.id === ship.targetId || !s.craft).sort((a, b) => rank(a) - rank(b))[0];
+  }
+
+  // ---------------------------------------------------------------- Flying and shooting
+
+  private bend = (heading: number, far: number) =>
+    around(this.hero.ship, this.war.rocksNear(this.hero.ship.position), heading, far) || this.war.pastMoons(this.hero.ship.position, heading, far, 10);
+
+  private travel(to: Spot) {
+    const { ship } = this.hero;
+    const far = gap(ship.position, to);
+    if (far < 26) {
+      ship.waypoint = null;
+      ship.targetSpeed = 0;
+      ship.targetAngularVelocity = 0;
+      return;
+    }
+    // A long way is a course, which the jump drive follows
+    if (!ship.waypoint || gap(ship.waypoint, to) > 35) ship.waypoint = { x: to.x, z: to.z };
+    steerTo(ship, ship.waypoint, { bend: this.bend });
+  }
+
+  private flee(engine: SpaceCombatEngine, near: ShipEntity[]) {
+    const { hero, war } = this;
+    const { ship, setup } = hero;
+    if (setup.classId !== 'vector_dragoon' && war.skillWait(hero) === 0) war.useSkill(engine, hero);
+    const hunted = near.some((s) => war.mightOf(s) > 0);
+    if (hunted) {
+      const way = bearing(ship.position, this.home);
+      const ahead = Math.abs(wrap(way - ship.rotation.y)) < 0.6;
+      (ship as ShipEntity & { aiVectorDirection?: { x: number; z: number } }).aiVectorDirection = { x: 0, z: 1 };
+      if (war.specialWait(hero) === 0 && (ahead || setup.classId !== 'vector_dragoon')) war.useSpecial(engine, hero);
+    }
+    this.travel(war.commanders[hero.side].spot([0, 40]));
+  }
+
+  private fight(dt: number, engine: SpaceCombatEngine, foe: ShipEntity, danger: number, friends: number) {
+    const { hero, war, skill } = this;
+    const { ship, setup } = hero;
+    const top = ship.shipClass.maxSpeed;
+    const room = foe.craft?.station ? foe.craft.def.room : 0;
+    const far = gap(ship.position, foe.position) - room;
+    const way = bearing(ship.position, foe.position);
+    const near = war.foesNear(hero.side, ship.position, 34).length;
+    this.turnIn -= dt;
+    if (this.turnIn <= 0) {
+      this.turnIn = 3 + Math.random() * 3;
+      this.turn = this.better();
+    }
+    const left = health(ship);
+    if (setup.classId === 'vanguard_brawler') {
+      if (left < 0.75 && war.skillWait(hero) === 0) war.useSkill(engine, hero);
+      if (near >= 2 && war.specialWait(hero) === 0) war.useSpecial(engine, hero);
+    } else if (setup.classId === 'sanctuary_support') {
+      if (war.skillWait(hero) === 0 && left < 0.85) war.useSkill(engine, hero);
+      const hurt = war.crafts[hero.side].filter((s) => !s.craft!.station && gap(s.position, ship.position) < 65 && health(s) < 0.7).length;
+      if (war.specialWait(hero) === 0 && (left < 0.6 || hurt >= 2)) war.useSpecial(engine, hero);
+    } else {
+      const charge = ship.plasmaCharge!;
+      const aimed = Math.abs(wrap(way - ship.rotation.y)) < 0.35;
+      if (!charge.isCharging && war.skillWait(hero) === 0 && far < 44) engine.startPlasmaCharge(ship);
+      if (charge.isCharging && charge.chargeTime > 0.6 + 0.8 * skill && aimed && far < 46) engine.releasePlasmaCharge(ship, foe);
+      if (war.specialWait(hero) === 0 && far < 40 && (danger > friends || skill > 0.7)) {
+        (ship as ShipEntity & { aiVectorDirection?: { x: number; z: number } }).aiVectorDirection = { x: this.turn, z: 0.3 };
+        war.useSpecial(engine, hero);
+      }
+    }
+    const together = war.crafts[hero.side].filter((s) => s.craft!.def.power && !s.craft!.station && gap(s.position, ship.position) < 90).length;
+    if (hero.rallyWait === 0 && (together >= 3 || danger > 260) && hero.ranks.rally) war.callRally(hero);
+
+    const reach = setup.ranges * 0.72;
+    if (far > reach) {
+      steerTo(ship, foe.position, { stop: false, bend: this.bend });
+      return;
+    }
+    // A Wisp needs its nose on the target while it charges, the others show a broadside
+    const nose = setup.classId === 'vector_dragoon' && (ship.plasmaCharge?.isCharging || war.skillWait(hero) < 1.5);
+    const side = setup.classId === 'sanctuary_support' ? 0.6 : 1.35;
+    const heading = way - this.turn * (nose ? 0.15 : far < reach * 0.4 ? 2.1 : side);
+    pointNose(ship, heading + this.bend(heading, 30));
+    ship.targetSpeed = top * (nose ? 0.3 : 0.55);
+  }
+
+  /** The side to show: the one with more shield left. */
+  private better(): 1 | -1 {
+    const { ship } = this.hero;
+    const share = (side: ShieldArcKey) => ship.shields[side].current / (ship.shields[side].max || 1);
+    if (Math.random() > this.skill || Math.abs(share('port') - share('starboard')) < 0.12) return this.turn;
+    // Turned to the right of the target, its left side faces it
+    return share('port') > share('starboard') ? 1 : -1;
+  }
+
+  private shootAt(dt: number, engine: SpaceCombatEngine, near: ShipEntity[]) {
+    const { hero, war, skill } = this;
+    this.fireIn -= dt;
+    if (this.fireIn > 0 || !near.length) return;
+    this.fireIn = 0.15;
+    war.guns(hero).forEach(({ weapon, index, mark, ready, held }) => {
+      if (!ready || held || !mark || isHeal(weapon)) return;
+      // A person does not press the key at the very moment that a gun is ready
+      const late = (this.shares[index] = (this.shares[index] ?? 0) + 0.15);
+      if (late < (1 - skill) * 1.8) return;
+      this.shares[index] = 0;
+      engine.fireWeapon(hero.ship, index, mark);
+    });
+    // Recharges the side that is hit hardest
+    if (skill > 0.5 && hero.ship.recharge) {
+      const { ship } = hero;
+      const [weak] = [...SIDES].sort((a, b) => ship.shields[a].current / ship.shields[a].max - ship.shields[b].current / ship.shields[b].max);
+      ship.recharge!.to = ship.shields[weak].current < ship.shields[weak].max * 0.7 ? weak : null;
+    }
+  }
+}

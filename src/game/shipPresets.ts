@@ -362,6 +362,19 @@ export const MISSIONS: Mission[] = [
     isHuntingZone: true,
   },
   {
+    id: 'mission_glass_moons',
+    title: 'Glass Moons',
+    description: 'A whole war on one large map. Two computer commanders mine crystal moons, build stations and send fleets against each other. You fly one hero ship on one side: gain levels, improve your abilities and buy equipment at your base. The enemy has a hero as well.',
+    difficulty: 'Commander',
+    objectives: [
+      'Join your fleet, hunt miners and break stations: every loss near you makes you stronger',
+      'Fly home to repair and to spend your credits',
+      'The war ends when a command station falls, usually after 15 to 25 minutes'
+    ],
+    enemies: [],
+    isWar: true,
+  },
+  {
     id: 'mission_shipyard',
     title: 'Shipyard',
     description: 'Build your own ships. Choose a hull, put guns and torpedoes on its hardpoints, and take the ship on a test flight. Each hardpoint has its own arc, so where a weapon sits matters as much as what it is.',

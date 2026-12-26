@@ -3,11 +3,27 @@ import { SIDE_KEYS } from '../../game/shieldRecharge';
 import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { EARLY } from '../../game/gunnery';
 import type { HuntingZoneController } from '../../game/zone/HuntingZoneController';
+import type { ShipEntity } from '../../types';
 import { PAD, useGamepad } from '../useGamepad';
 import { useHelm } from '../useHelm';
 
-export interface Hunt {
-  zone: HuntingZoneController;
+/** What the keys work on: every map with the rules of Haven Reach. */
+export interface Flown {
+  readonly time: number;
+  readonly player: { ship: ShipEntity; setup: { classId: string } };
+  fire(engine: SpaceCombatEngine, gun?: number): void;
+  cycle(engine: SpaceCombatEngine): void;
+  clearTarget(): void;
+  mobById(id: string | null): ShipEntity | undefined;
+  /** The Wisp holds its skill to charge it, the others press it once. */
+  charge(engine: SpaceCombatEngine): void;
+  useSkill(engine: SpaceCombatEngine): unknown;
+  useSpecial(engine: SpaceCombatEngine): unknown;
+  skillWait(): number;
+  specialWait(): number;
+}
+export interface Hunt<Map extends Flown = HuntingZoneController> {
+  zone: Map;
   engine: SpaceCombatEngine;
 }
 
@@ -20,10 +36,10 @@ interface Extras {
 
 /** Every gun has its own key, from left to right. */
 const GUN_KEYS: Record<string, number> = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4 };
-const isWisp = (zone: HuntingZoneController) => zone.player.setup.classId === 'vector_dragoon';
+const isWisp = (zone: Flown) => zone.player.setup.classId === 'vector_dragoon';
 
 /** Keyboard and gamepad for every map with the rules of Haven Reach. Returns what the buttons on the screen do. */
-export function useZoneControls(hunt: Hunt | null, busy: boolean, extras: Extras) {
+export function useZoneControls(hunt: Hunt<Flown> | null, busy: boolean, extras: Extras) {
   const keys = useRef(new Set<string>());
   const early = useRef<{ what: 'skill' | 'special'; until: number } | null>(null);
   const holdingSkill = useRef(false);

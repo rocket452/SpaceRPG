@@ -6,6 +6,8 @@ import { Shields } from '../src/fx/Shields';
 import { buildPilotShip } from '../src/game/zone/zoneShips';
 import { ZONE_SHIPS } from '../src/game/zone/zoneData';
 import { ZoneScenery } from '../src/game/zone/view/ZoneScenery';
+import { buildCraft } from '../src/game/war/craft';
+import type { ShieldImpactEffect } from '../src/types';
 
 const pool = new InstancePool(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial(), 4, ['data'], 0);
 const count = () => (pool.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount;
@@ -67,5 +69,21 @@ assert.equal(frame(-50), true);
 models.get(ship.id)!.visible = false;
 assert.equal(frame(-50), false);
 assert.equal(collapses, 1);
+models.get(ship.id)!.visible = true;
+
+// The ships of a fleet only show their shields while they are hit, or if the player picked them.
+const craft = buildCraft('craft', 'cruiser', 'tide', { x: 0, z: -50 }, 0, 1);
+craft.craft!.built = 1;
+models.set(craft.id, new THREE.Group());
+const watch = (seconds: number, hits: ShieldImpactEffect[] = []) => {
+  for (let t = 0; t < seconds; t += 1 / 60) shields.update(1 / 60, [craft], hits, () => {}, () => {});
+  shields.draw(view, models);
+  return shields.pool.mesh.visible;
+};
+assert.equal(watch(1), false);
+assert.equal(watch(0.5, [{ id: 'hit', shipId: craft.id, arc: 'front', position: { x: 0, y: 0, z: -46 } } as ShieldImpactEffect]), true);
+assert.equal(watch(9), false);
+shields.chosen = craft.id;
+assert.equal(watch(1), true);
 shields.pool.dispose();
-console.log('Particle counts, scenery culling and offscreen shield damage passed.');
+console.log('Particle counts, scenery culling and shields passed.');

@@ -11,6 +11,8 @@ import { ShipFlightController } from '../ShipFlightController';
 import { ShipModelBuilder } from '../shipModelBuilder';
 import { SIDES } from '../shieldRecharge';
 import { SpaceCombatEngine } from '../spaceCombatEngine';
+import { JUMP, type Jump, noJump, runJump } from '../jumpDrive';
+import type { OpenMap } from '../openMap';
 import {
   Area, AREAS, Camp, CAMPS, CAPTAINS, MOBS, MobKind, xpToNext, ZoneShip, zoneShipFor, ZONE_TUNING as T,
 } from './zoneData';
@@ -47,7 +49,7 @@ export interface Pilot {
   safe: boolean;
   gone: number;
   /** The drive for long courses: how long it has wound up, and how fast it goes. */
-  jump: { wound: number; running: boolean; pace: number };
+  jump: Jump;
   /** Seconds that parts of this ship are still knocked out. */
   hurt: Record<Part, number>;
   captain?: { camps: string[]; camp: Camp | null; rest: number; retreat: boolean; side: 1 | -1 };
@@ -133,7 +135,7 @@ export function threatColor(mobLevel: number, level: number): string {
 
 const xpShare = (over: number) => (over >= 0 ? 1 + 0.08 * Math.min(over, 4) : [1, 0.9, 0.72, 0.5, 0.28][-over] ?? 0.1);
 
-export class HuntingZoneController {
+export class HuntingZoneController implements OpenMap {
   readonly pilots: Pilot[] = [];
   readonly mobs: ShipEntity[] = [];
   readonly loot: LootPod[] = [];
@@ -195,13 +197,21 @@ export class HuntingZoneController {
     return this.me;
   }
 
+  get calm() {
+    return this.me.calm;
+  }
+
+  loaded(weapon: Weapon) {
+    return this.modules.loaded(weapon);
+  }
+
   createEngine(): SpaceCombatEngine {
     const others = this.pilots.filter((p) => p !== this.me).map((p) => p.ship);
     const engine = new SpaceCombatEngine(this.me.ship, [...others, ...this.mobs]);
     // The engine adds power controllers, which would change the speeds and damage set for the zone
     [this.me.ship, ...engine.enemies].forEach((ship) => delete ship.powerController);
     engine.asteroids = this.rocks;
-    engine.huntingZone = this;
+    engine.openMap = this;
     return engine;
   }
 
@@ -369,44 +379,15 @@ export class HuntingZoneController {
 
   // ---------------------------------------------------------------- Jumps
 
-  /**
-   * Ships fly here exactly as in every other map, but the way to the next camp is long. So a ship on a long course jumps:
-   * once it is out of a fight and points the right way, the drive winds up and carries it there in a straight line.
-   */
   private runJump(dt: number, engine: SpaceCombatEngine, pilot: Pilot) {
-    const { ship } = pilot;
-    const { jump } = pilot;
     if (this.trial) return; // nothing is far away there
-    const to = ship.waypoint;
-    const { wind, speed, least, short, wary } = T.jump;
-    const far = to ? gap(to, ship.position) : 0;
-    const flight = ShipFlightController.getFlightState(ship);
-    const way = to ? Math.atan2(to.x - ship.position.x, to.z - ship.position.z) : 0;
-    if (jump.running) {
-      const close = this.mobs.some((m) => !m.isDestroyed && m.mob!.def.hostile && gap(m.position, ship.position) < wary);
-      if (to && far > short && !close && pilot.calm) {
-        ship.rotation.y = way;
-        jump.pace = Math.min(speed, jump.pace + speed * 1.4 * dt);
-        flight.linearVelocity.x = Math.sin(way) * jump.pace;
-        flight.linearVelocity.z = Math.cos(way) * jump.pace;
-        flight.angularVelocity = 0;
-        return;
-      }
-      // Comes out at its usual top speed
-      Object.assign(jump, { running: false, wound: 0, pace: 0 });
-      const { maxSpeed } = ship.shipClass;
-      ship.speed = maxSpeed;
-      flight.linearVelocity.x = Math.sin(ship.rotation.y) * maxSpeed;
-      flight.linearVelocity.z = Math.cos(ship.rotation.y) * maxSpeed;
-      engine.emitEffect({ kind: 'warpIn', position: { ...ship.position }, color: '#8fe9ff' });
-      return;
-    }
-    const ready = !!to && far > least && pilot.calm && !flight.boost && Math.abs(wrap(way - ship.rotation.y)) < 0.12 && !around(ship, this.rocks, way, 60);
-    jump.wound = ready ? jump.wound + dt : Math.max(0, jump.wound - dt * 2);
-    if (jump.wound < wind) return;
-    Object.assign(jump, { running: true, pace: ship.speed });
-    engine.emitEffect({ kind: 'burst', shipId: ship.id });
-    if (pilot === this.me) soundManager.playPowerPreset();
+    const { ship, jump, calm } = pilot;
+    runJump(dt, engine, ship, jump, {
+      calm,
+      close: () => this.mobs.some((m) => !m.isDestroyed && m.mob!.def.hostile && gap(m.position, ship.position) < JUMP.wary),
+      clear: (way) => !around(ship, this.rocks, way, 60),
+      heard: pilot === this.me,
+    });
   }
 
   /** Why no gun reaches the target, or which key fires, for the display. */
@@ -1434,7 +1415,7 @@ export class HuntingZoneController {
       const out = Math.hypot(ship.position.x, ship.position.z) || 1;
       const home = out < T.safeRadius * 0.7 ? { x: ship.position.x + 10, z: ship.position.z } : { x: 0, z: 0 };
       this.steer(ship, home, ship.shipClass.maxSpeed * (out < T.safeRadius * 0.7 ? 0.1 : 1));
-      if (out > T.jump.least && !foes.length) ship.waypoint = { x: 0, z: 0 };
+      if (out > JUMP.least && !foes.length) ship.waypoint = { x: 0, z: 0 };
       return;
     }
 
@@ -1474,7 +1455,7 @@ export class HuntingZoneController {
       return;
     }
 
-    if (distance > T.jump.least && !foes.length) {
+    if (distance > JUMP.least && !foes.length) {
       // Keeps the course that it has while the target drifts about
       if (!ship.waypoint || gap(ship.waypoint, target.position) > 30) ship.waypoint = { x: target.position.x, z: target.position.z };
       steerTo(ship, ship.waypoint, { bend: (heading, far) => around(ship, this.rocks, heading, far) });
@@ -1615,7 +1596,7 @@ export class HuntingZoneController {
 
   private addPilot(ship: ShipEntity, setup: ZoneShip, level: number): Pilot {
     const pilot: Pilot = {
-      ship, setup, level, damage: damageAt(level), speed: classOf(setup).maxSpeed, attacking: false, lastHit: -99, calm: true, safe: false, gone: 0, hurt: { engines: 0, weapons: 0, shields: 0 }, jump: { wound: 0, running: false, pace: 0 },
+      ship, setup, level, damage: damageAt(level), speed: classOf(setup).maxSpeed, attacking: false, lastHit: -99, calm: true, safe: false, gone: 0, hurt: { engines: 0, weapons: 0, shields: 0 }, jump: noJump(),
     };
     this.pilots.push(pilot);
     this.byId.set(ship.id, pilot);

@@ -1,4 +1,5 @@
 import type { MobState } from './game/zone/zoneShips';
+import type { Craft } from './game/war/craft';
 import type { Drive } from './game/flight';
 import type { Recharge } from './game/shieldRecharge';
 
@@ -31,7 +32,7 @@ export interface SubsystemStatus {
   auxiliary: number;
 }
 
-export type Faction = 'federation' | 'klingon' | 'romulan' | 'borg' | 'pirate';
+export type Faction = 'federation' | 'klingon' | 'romulan' | 'borg' | 'pirate' | 'cinder';
 
 export type WeaponType =
   | 'phaser_beam'
@@ -103,6 +104,11 @@ export interface Weapon {
   make?: string;
 }
 
+/** Models of the war, each in the colours of either side. */
+export type WarModel =
+  | 'war_miner' | 'war_builder' | 'war_tender' | 'war_frigate' | 'war_cruiser' | 'war_bombard' | 'war_battleship'
+  | 'war_command' | 'war_refinery' | 'war_shipyard' | 'war_drydock' | 'war_lab' | 'war_turret';
+
 export type ModelType =
   | 'dreadnought'
   | 'interceptor'
@@ -133,7 +139,8 @@ export type ModelType =
   | 'raid_mote'
   | 'boss_caldrith'
   | 'boss_ondrith'
-  | 'raid_echo';
+  | 'raid_echo'
+  | WarModel;
 
 export type CarrierDesignId =
   | 'transtellar'
@@ -258,6 +265,8 @@ export interface ShipEntity {
 
   /** Set on the common mobs of the hunting zone. */
   mob?: MobState;
+  /** Set on the ships and stations of the two fleets in the war. */
+  craft?: Craft;
 }
 
 export interface DroneStatus {
@@ -325,6 +334,8 @@ export interface Asteroid {
   mass?: number;
   /** Ships glide along it and keep their throttle instead of scraping to a halt. */
   smooth?: boolean;
+  /** Shots stop this far from its middle, if that is not the usual distance. */
+  cover?: number;
 }
 
 export interface Projectile {
@@ -352,6 +363,8 @@ export interface Projectile {
   seeksGap?: boolean;
   /** Make of the weapon that fired it. */
   make?: string;
+  /** The map moves it and says whom it hits. */
+  own?: boolean;
 }
 
 export interface BeamEffect {
@@ -367,6 +380,8 @@ export interface BeamEffect {
   duration: number; // remaining seconds
   maxDuration: number;
   style?: BeamStyle; // look of the beam, phaser if left out
+  /** Always reaches its target, whatever is in between. */
+  direct?: boolean;
 }
 
 export type BeamStyle = 'phaser' | 'disruptor' | 'repair' | 'shield' | 'siphon' | 'obliteration';
@@ -419,6 +434,8 @@ export interface Mission {
   /** The arena for trying out fights. */
   isCombatTest?: boolean;
   isShipyard?: boolean;
+  /** Two computer fleets at war, and one ship that the player flies. */
+  isWar?: boolean;
   /** A raid with rules and screens of its own. */
   raid?: 'hollowSun' | 'singingStorm';
   /** One cruiser against an equal one. */

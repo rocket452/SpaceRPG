@@ -8,6 +8,10 @@ import { SpaceCombatEngine } from '../src/game/spaceCombatEngine';
 import { has, loadout, mountWeapon, rollWeapon, sourcesOf, SPARE, take } from '../src/game/zone/arsenal';
 import { MAKES, PLAIN } from '../src/game/zone/makes';
 import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
+import { canRaise, learn, raise, xpToNext } from '../src/game/war/heroes';
+import { ITEMS, ROOM } from '../src/game/war/items';
+import { WarController } from '../src/game/war/WarController';
+import { CRAFT, MOONS, SIDES_OF_WAR, WAR_SIZES } from '../src/game/war/warData';
 import { PART_TUNING, PARTS, POINTS, runParts } from '../src/game/zone/parts';
 import { AGAINST, ALL_WEAPONS, arcOn, type Build, fits, hullOf, HULLS, toWeapon, YARD_WEAPONS, type YardWeapon, yardWeapon } from '../src/game/zone/shipyard';
 import { buy, offers, SHOP, shopOf, whyNot } from '../src/game/zone/shop';
@@ -720,6 +724,56 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   check('common and spare ones become credits', remade.credits === 10 + 2 * SPARE && remade.remade === true && !remade.shop, remade.credits);
   saveProgress(remade);
   check('only once', JSON.stringify(loadProgress()) === JSON.stringify(remade));
+}
+
+// ---------------------------------------------------------------- Glass Moons, the war
+{
+  const war = new WarController('vanguard_brawler', 'even');
+  const engine = war.createEngine();
+  const me = war.player;
+  const kinds = SIDES_OF_WAR.map((side) => war.crafts[side].map((s) => s.craft!.kind).join());
+  check('both fleets start with the same ships', kinds[0] === kinds[1] && kinds[0].includes('command'), kinds);
+  check('the moons are fair to both', MOONS.every((m) => MOONS.some((o) => Math.hypot(o.x + m.x, o.z + m.z) < 1 && o.radius === m.radius)), MOONS);
+  check('every model has a size', Object.values(CRAFT).every((def) => WAR_SIZES[def.model]?.every((n) => n > 0)));
+  const zone = new HuntingZoneController(newProgress('vanguard_brawler'));
+  // Half a turn at full speed, and then the brakes
+  const flight = [me.ship, zone.player.ship].map((ship) => {
+    const copy = structuredClone({ ...ship, mob: undefined });
+    Object.assign(copy.position, { x: 0, y: 0, z: 0 });
+    copy.rotation.y = 0;
+    return [1, 1, 0, 0].map((ahead) => {
+      copy.targetSpeed = ahead * copy.shipClass.maxSpeed;
+      copy.targetAngularVelocity = ahead;
+      for (let t = 0; t < 90; t++) ShipFlightController.updateFlightPhysics(copy, 1 / 60);
+      return [copy.position.x, copy.position.z, copy.rotation.y, copy.speed].map((n) => n.toFixed(3)).join();
+    }).join(' ');
+  });
+  check('the ship flies like on every other map', flight[0] === flight[1] && !flight[0].startsWith('0.000,0.000'), flight);
+
+  me.credits = 10000;
+  ITEMS.slice(0, ROOM + 1).forEach((item) => war.buy(me, item));
+  check('a ship holds four items', me.items.length === ROOM && me.credits === 10000 - me.items.reduce((sum, o) => sum + ITEMS.find((i) => i.id === o.id)!.prices[0], 0), me.items);
+  me.ship.position.z += 400;
+  engine.update(1 / 60);
+  check('the shop is only at the base', !war.buy(me, ITEMS[0]) && me.items.every((o) => o.grade === 1), me.items);
+  const hull = me.ship.maxHull;
+  learn(me, xpToNext(1) + xpToNext(2));
+  check('a level makes the ship stronger and gives an upgrade', me.level === 3 && me.points === 3 && me.ship.maxHull > hull, me.points);
+  check('Rally opens at level 3', canRaise(me, 'rally') && raise(me, 'rally') && !canRaise(me, 'rally') && me.points === 2, me.ranks);
+
+  const [friend, foe] = SIDES_OF_WAR.map((side) => war.crafts[side].find((s) => s.craft!.kind === 'miner')!);
+  const hurt = (target: ShipEntity) => {
+    const before = target.hull + Object.values(target.shields).reduce((sum, arc) => sum + arc.current, 0);
+    engine.applyDamage(me.ship, target, 40, 'phaser_beam');
+    return before - target.hull - Object.values(target.shields).reduce((sum, arc) => sum + arc.current, 0);
+  };
+  check('a hero hurts enemies and not friends', hurt(friend) === 0 && hurt(foe) > 20);
+  const lost = war.commanders.cinder.lost.miner ?? 0;
+  while (!foe.isDestroyed) hurt(foe);
+  check('it is paid for the ships it destroys', me.kills === 1 && war.commanders.cinder.lost.miner === lost + 1 && !war.crafts.cinder.includes(foe), me.kills);
+  const heart = war.command.cinder!;
+  while (!war.result) hurt(heart);
+  check('the war ends with the command station', war.result.won && heart.isDestroyed);
 }
 
 console.log(failed ? `${failed} failed` : 'all fine');

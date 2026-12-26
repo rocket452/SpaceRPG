@@ -1,0 +1,1035 @@
+/**
+ * Glass Moons: two computer commanders fight a whole war, and each has one hero ship on its side. The player flies one of them.
+ * Commander.ts runs a fleet, unitAi.ts flies its ships, captain.ts flies the enemy hero, heroes.ts and items.ts say what heroes can do.
+ */
+import { soundManager } from '../../audio/soundManager';
+import type { Asteroid, Projectile, ShipEntity, Weapon } from '../../types';
+import { AsteroidObject } from '../Asteroid';
+import { DirectionalShieldSystem } from '../DirectionalShieldSystem';
+import { type AimedGun, aimGuns, FIRE_HINT } from '../gunnery';
+import { around } from '../helm';
+import { runJump } from '../jumpDrive';
+import type { OpenMap } from '../openMap';
+import { noteHit, SIDES } from '../shieldRecharge';
+import { ShipFlightController } from '../ShipFlightController';
+import { ShipModelBuilder } from '../shipModelBuilder';
+import { isGun, whyNoGun } from '../shipGuns';
+import { SpaceCombatEngine } from '../spaceCombatEngine';
+import type { FloatKind, FloatText } from '../zone/HuntingZoneController';
+import { AGAINST } from '../zone/shipyard';
+import { ZONE_SHIPS, zoneShipFor } from '../zone/zoneData';
+import { Captain } from './captain';
+import { Commander } from './Commander';
+import { bearing, buildCraft, clamp, gap, health, roll, type Spot, wrap } from './craft';
+import type { Fleet } from './Fleet';
+import { buildHero, HERO, type Hero, learn, SKILL, tune } from './heroes';
+import { type Item, priceOf } from './items';
+import { makeRoom, muzzle, runCraft } from './unitAi';
+import {
+  beltAt, BELTS, type CraftKind, FLEETS, type Gun, HOME, LEVELS, type LevelId, type MoonDef, MOONS, otherSide, RIVALS, type Side, SIDES_OF_WAR, TEAM, WAR,
+} from './warData';
+
+export interface Moon {
+  def: MoonDef;
+  /** Its radius where the ships fly. */
+  rim: number;
+  left: number;
+  refinery: ShipEntity | null;
+}
+export interface Message { id: number; text: string; who: string; at: number; important: boolean }
+
+/** Plasma is made for the Leviathan's armour, see the hunting zone. */
+const PLASMA = 0.3;
+const PLASMA_ON = { shield: 0.55, hull: 0.9 };
+/** Stations are built to last, even against heroes. */
+const ON_STATIONS = 0.6;
+/** Moons sit below the ships. */
+export const MOON_DEPTH = 13;
+
+export class WarController implements OpenMap {
+  time = 0;
+  paused = false;
+  readonly crafts: Record<Side, ShipEntity[]> = { tide: [], cinder: [] };
+  readonly command: Record<Side, ShipEntity | null> = { tide: null, cinder: null };
+  readonly commanders: Record<Side, Commander>;
+  readonly moons: Moon[];
+  readonly rocks: Asteroid[];
+  /** The player's first. */
+  readonly heroes: Hero[];
+  readonly fleetOf = new Map<ShipEntity, Fleet>();
+  readonly floats: FloatText[] = [];
+  readonly messages: Message[] = [];
+  banner: { id: number; title: string; detail: string; color: string; until: number } | null = null;
+  result: { won: boolean; minutes: number } | null = null;
+  private worn = false;
+  /** Grows with everything that the screens show. */
+  revision = 0;
+  viewYaw = 0;
+  /** Why no gun reaches the target, or which key fires. */
+  aim: string | null = null;
+  readonly level: (typeof LEVELS)[number];
+
+  private engine!: SpaceCombatEngine;
+  private readonly me: Hero;
+  private readonly captains: Captain[];
+  private readonly byId = new Map<string, ShipEntity>();
+  private readonly grid = new Map<string, Asteroid[]>();
+  private readonly quiet = new Map<string, number>();
+  /** Everything that ships have to fly around. */
+  private bulky: { x: number; z: number; radius: number }[] = [];
+  private serial = 0;
+  private slow = 0;
+  private aimless = 0;
+
+  constructor(shipId: string, level: LevelId = 'even', { autopilot, rival }: { autopilot?: number; rival?: string } = {}) {
+    this.level = LEVELS.find((l) => l.id === level)!;
+    this.commanders = { tide: new Commander(this, 'tide', 1), cinder: new Commander(this, 'cinder', this.level.income) };
+    this.moons = MOONS.map((def) => ({ def, rim: Math.sqrt(def.radius ** 2 - MOON_DEPTH ** 2), left: def.crystal, refinery: null }));
+    this.rocks = layoutRocks(this.moons);
+    this.rocks.forEach((rock) => {
+      const wide = Math.ceil((rock.radius + 40) / CELL);
+      const [cx, cz] = [Math.floor(rock.position.x / CELL), Math.floor(rock.position.z / CELL)];
+      for (let x = cx - wide; x <= cx + wide; x++) {
+        for (let z = cz - wide; z <= cz + wide; z++) {
+          if (Math.hypot(Math.max(0, Math.abs((x + 0.5) * CELL - rock.position.x) - CELL / 2), Math.max(0, Math.abs((z + 0.5) * CELL - rock.position.z) - CELL / 2)) > rock.radius + 40) continue;
+          const key = `${x},${z}`;
+          if (!this.grid.has(key)) this.grid.set(key, []);
+          this.grid.get(key)!.push(rock);
+        }
+      }
+    });
+
+    const setup = zoneShipFor(shipId);
+    const others = ZONE_SHIPS.filter((s) => s !== setup);
+    const foe = rival ? zoneShipFor(rival) : others[Math.floor(Math.random() * others.length)];
+    this.me = buildHero('player', setup.title, setup, 'tide', true);
+    const enemy = buildHero('rival', RIVALS[foe.classId], foe, 'cinder', false);
+    this.heroes = [this.me, enemy];
+    this.captains = [new Captain(this, enemy, this.level.skill)];
+    if (autopilot !== undefined) this.captains.push(new Captain(this, this.me, autopilot));
+
+    this.heroes.forEach((hero) => this.home(hero));
+    SIDES_OF_WAR.forEach((side) => this.setUp(side));
+  }
+
+  /** What both fleets have at the start. */
+  private setUp(side: Side) {
+    const commander = this.commanders[side];
+    const { spot, facing } = { spot: (at: [number, number]) => commander.spot(at), facing: commander.facing };
+    this.command[side] = this.add('command', side, HOME[side], facing);
+    const [moon] = [...this.moons].sort((a, b) => gap(a.def, HOME[side]) - gap(b.def, HOME[side]));
+    const way = bearing(moon.def, HOME[side]);
+    const works = this.add('refinery', side, { x: moon.def.x + Math.sin(way) * (moon.def.radius + 27), z: moon.def.z + Math.cos(way) * (moon.def.radius + 27) }, facing);
+    works.craft!.moon = moon.def.id;
+    moon.refinery = works;
+    ([[-34, 78], [34, 78]] as [number, number][]).forEach((at) => this.add('turret', side, spot(at), facing));
+    for (let i = 0; i < 3; i++) this.add('miner', side, spot([30 + i * 9, 32]), facing).craft!.order = { do: 'mine' };
+    this.add('builder', side, spot([-16, 44]), facing).craft!.order = { do: 'wait', at: spot([-14, 46]) };
+    for (let i = 0; i < 2; i++) commander.guard.join(this.add('frigate', side, spot([-10 + 20 * i, 118]), facing));
+  }
+
+  createEngine(): SpaceCombatEngine {
+    const engine = new SpaceCombatEngine(this.me.ship, [this.heroes[1].ship, ...this.all]);
+    // The engine adds power controllers, which would change the speeds and damage set for the war
+    [this.me.ship, ...engine.enemies].forEach((ship) => delete ship.powerController);
+    engine.asteroids = this.rocks;
+    engine.openMap = this;
+    this.engine = engine;
+    return engine;
+  }
+
+  // ---------------------------------------------------------------- Looking around
+
+  get all(): ShipEntity[] {
+    return [...this.crafts.tide, ...this.crafts.cinder];
+  }
+  get player(): Hero {
+    return this.me;
+  }
+  get calm() {
+    return this.me.calm;
+  }
+  moon(id: string): Moon {
+    return this.moons.find((m) => m.def.id === id)!;
+  }
+  heroesOf(side: Side): Hero[] {
+    return this.heroes.filter((h) => h.side === side && !h.ship.isDestroyed);
+  }
+  heroOf(ship: ShipEntity | string | null | undefined): Hero | undefined {
+    const id = typeof ship === 'string' ? ship : ship?.id;
+    return this.heroes.find((h) => h.ship.id === id);
+  }
+  find(id: string | null | undefined): ShipEntity | undefined {
+    if (!id) return undefined;
+    const ship = this.byId.get(id) ?? this.heroOf(id)?.ship;
+    return ship?.isDestroyed ? undefined : ship;
+  }
+  /** For the controls: whoever the player could shoot at. */
+  mobById(id: string | null): ShipEntity | undefined {
+    const ship = this.find(id);
+    return ship && ship.team !== this.me.ship.team ? ship : undefined;
+  }
+  sideOf(ship: ShipEntity): Side {
+    return ship.team === TEAM.tide ? 'tide' : 'cinder';
+  }
+
+  /** A hero inside a belt is only seen from close by. */
+  canSee(side: Side, foe: ShipEntity): boolean {
+    if (foe.isDestroyed) return false;
+    const hero = this.heroOf(foe);
+    return !hero?.hidden || [...this.crafts[side], ...this.heroesOf(side).map((h) => h.ship)].some((s) => !s.isDestroyed && gap(s.position, foe.position) < WAR.hidden);
+  }
+  /** Everybody of the other side around a spot that this side can see. */
+  foesNear(side: Side, at: Spot, reach: number): ShipEntity[] {
+    const foe = otherSide(side);
+    const close = (s: ShipEntity) => !s.isDestroyed && Math.abs(s.position.x - at.x) < reach + 20 && gap(s.position, at) - (s.craft?.station ? s.craft.def.room * 0.6 : 0) < reach;
+    const list = this.crafts[foe].filter(close);
+    this.heroesOf(foe).forEach(({ ship }) => close(ship) && this.canSee(side, ship) && list.push(ship));
+    return list;
+  }
+
+  /** What a ship is worth in a fight. */
+  mightOf(ship: ShipEntity): number {
+    const { craft } = ship;
+    if (ship.isDestroyed) return 0;
+    if (craft) return craft.built < 1 ? 0 : craft.def.power * (0.35 + 0.65 * health(ship)) * this.commanders[craft.side].gunsUp;
+    const hero = this.heroOf(ship)!;
+    return (120 + 36 * hero.level) * (0.3 + 0.7 * health(ship));
+  }
+  might(side: Side, at: Spot, reach: number): number {
+    const close = (s: ShipEntity) => gap(s.position, at) < reach;
+    return this.crafts[side].filter(close).reduce((sum, s) => sum + this.mightOf(s), 0)
+      + this.heroesOf(side).filter((h) => close(h.ship)).reduce((sum, h) => sum + this.mightOf(h.ship), 0);
+  }
+  stationMight(side: Side, at: Spot, reach: number): number {
+    return this.crafts[side].filter((s) => s.craft!.station && gap(s.position, at) < reach).reduce((sum, s) => sum + this.mightOf(s), 0);
+  }
+  fleetMight(side: Side): number {
+    return this.crafts[side].filter((s) => !s.craft!.station).reduce((sum, s) => sum + this.mightOf(s), 0);
+  }
+
+  /** The moon that a spot belongs to. */
+  placeOf(at: Spot): string {
+    const [near] = [...this.moons].sort((a, b) => gap(a.def, at) - gap(b.def, at));
+    const home = SIDES_OF_WAR.find((s) => gap(HOME[s], at) < 190);
+    if (home) return `${FLEETS[home].name} base`;
+    if (gap(near.def, at) < 85) return near.def.name;
+    return beltAt(at.x, at.z)?.name ?? 'Open space';
+  }
+  /** What a commander calls it. */
+  describe(ship: ShipEntity): string {
+    const { kind, def, moon } = ship.craft!;
+    if (kind === 'refinery') return `refinery at ${this.moon(moon!).def.name}`;
+    if (kind === 'turret' || kind === 'miner') {
+      const [near] = this.moons.filter((m) => gap(m.def, ship.position) < 85);
+      return near ? `${def.name.toLowerCase()} at ${near.def.name}` : def.name.toLowerCase();
+    }
+    return def.name.toLowerCase();
+  }
+
+  rocksNear({ x, z }: Spot): Asteroid[] {
+    return this.grid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? NONE;
+  }
+  /** A moon is in the way of a shot. */
+  blocked(from: Spot, to: Spot): boolean {
+    return this.moons.some(({ def, rim }) => crosses(from, to, def, rim - 2));
+  }
+  /** How far to turn aside so as not to run into a moon or a station. */
+  pastMoons(from: Spot, heading: number, far: number, room: number): number {
+    let aside = 0;
+    let nearest = Math.min(140, far);
+    const goal = { x: from.x + Math.sin(heading) * far, z: from.z + Math.cos(heading) * far };
+    this.bulky.forEach(({ x, z, radius }) => {
+      const dx = x - from.x;
+      const dz = z - from.z;
+      if (Math.abs(dx) > 220 || Math.abs(dz) > 220) return;
+      const ahead = dx * Math.sin(heading) + dz * Math.cos(heading);
+      const side = dx * Math.cos(heading) - dz * Math.sin(heading);
+      const wide = radius + room;
+      if (Math.hypot(goal.x - x, goal.z - z) < wide) return; // that is where it is going
+      if (ahead < 0 || ahead - wide > nearest || Math.abs(side) > wide) return;
+      const away = Math.hypot(dx, dz);
+      nearest = ahead - wide;
+      const edge = Math.asin(Math.min(1, wide / Math.max(away, wide)));
+      aside = -Math.sign(side || 1) * Math.max(0.05, edge - Math.abs(Math.atan2(side, ahead)) + 0.05);
+    });
+    return aside;
+  }
+  /** Which way leads to a goal, around the moons. */
+  wayPast(from: Spot, to: Spot, room: number): number {
+    const way = bearing(from, to);
+    return way + this.pastMoons(from, way, gap(from, to), room);
+  }
+  bend = (heading: number, far: number): number => {
+    const { ship } = this.me;
+    return around(ship, this.rocksNear(ship.position), heading, far) || this.pastMoons(ship.position, heading, far, 9);
+  };
+
+  // ---------------------------------------------------------------- Ships come and go
+
+  add(kind: CraftKind, side: Side, at: Spot, heading: number): ShipEntity {
+    const ship = buildCraft(`${side}_${kind}_${++this.serial}`, kind, side, at, heading, this.commanders[side].armourUp);
+    this.crafts[side].push(ship);
+    this.byId.set(ship.id, ship);
+    this.engine?.enemies.push(ship);
+    return ship;
+  }
+
+  private lose(ship: ShipEntity, by?: Hero) {
+    const craft = ship.craft!;
+    const { side, kind, def, station } = craft;
+    ship.hull = 0;
+    ship.isDestroyed = true;
+    this.crafts[side] = this.crafts[side].filter((s) => s !== ship);
+    this.byId.delete(ship.id);
+    this.fleetOf.delete(ship);
+    const commander = this.commanders[side];
+    commander.lost[kind] = (commander.lost[kind] ?? 0) + 1;
+    if (this.near(ship.position)) {
+      if (station) this.collapse(ship);
+      else this.noise(ship.position, 'boom', 0.09, () => this.engine.destroyMob(ship, false));
+    }
+    if (kind === 'refinery') {
+      const moon = this.moon(craft.moon!);
+      if (moon.refinery === ship) moon.refinery = null;
+    }
+
+    // Whoever was close by on the other side learns from it, and a hero who helped gets the bounty
+    const share = craft.built < 1 ? 0.5 : 1;
+    this.heroesOf(otherSide(side)).forEach((hero) => {
+      const helped = hero === by || this.time - (craft.hurtBy.get(hero.ship.id) ?? -99) < WAR.assist;
+      const close = helped || gap(hero.ship.position, ship.position) < WAR.xpReach;
+      if (!close) return;
+      this.teach(hero, Math.round(def.xp * share), ship.position);
+      const pay = Math.round(def.cost * share * (hero === by ? 0.4 : helped ? 0.28 : 0.1));
+      this.pay(hero, pay, ship.position);
+      if (hero === by) hero.kills++;
+    });
+    if (station) {
+      this.tell(side, `We lost the ${this.describe(ship)}.`, true);
+      this.tell(otherSide(side), `The enemy ${this.describe(ship)} is gone.`);
+    }
+    if (kind === 'command') this.end(otherSide(side));
+    this.heroes.forEach((hero) => hero.ship.targetId === ship.id && this.nextTarget(hero));
+  }
+
+  private collapse(ship: ShipEntity) {
+    const { room } = ship.craft!.def;
+    this.engine.destroyMob(ship, false);
+    for (let i = 0; i < Math.round(room / 4); i++) {
+      const way = Math.random() * Math.PI * 2;
+      const out = room * Math.random() * 0.8;
+      this.engine.emitEffect({ kind: 'explosion', size: room * roll(0.18, 0.4), position: { x: ship.position.x + Math.sin(way) * out, y: roll(-2, 5), z: ship.position.z + Math.cos(way) * out } });
+    }
+  }
+
+  private end(winner: Side) {
+    if (this.result) return;
+    this.command[otherSide(winner)] = null;
+    this.result = { won: winner === 'tide', minutes: this.time / 60 };
+    this.revision++;
+    if (this.result.won) soundManager.playContractDone();
+    else soundManager.playHorn();
+  }
+
+  // ---------------------------------------------------------------- Damage
+
+  /** Ships shoot: bolts and torpedoes fly, a beam is there at once. */
+  discharge(from: ShipEntity, gun: Gun, foe: ShipEntity) {
+    const craft = from.craft!;
+    const { side } = craft;
+    const { bolt, beam, torpedo } = FLEETS[side];
+    const power = this.commanders[side].gunsUp * craft.lead * (gun.against?.[foe.craft?.def.size ?? 'medium'] ?? 1);
+    const at = muzzle(from, foe.position);
+    const near = this.near(from.position) || this.near(foe.position);
+    if (gun.kind === 'beam') {
+      const impact = SpaceCombatEngine.getTargetImpactPoint(foe, { x: at.x, y: 0, z: at.z });
+      const id = this.beam(from, foe, beam, craft.station ? 1.5 : craft.def.size === 'large' ? 1.3 : 0.9, 0.7, 'phaser');
+      if (near) this.noise(from.position, 'beam', 0.16, () => soundManager.playPhaserBeam(beam));
+      this.strike(from, foe, gun.damage * power, impact, id);
+      return;
+    }
+    if (gun.kind === 'torpedo') {
+      const way = bearing(from.position, foe.position);
+      const speed = 23;
+      const turn = from.rotation.y + clamp(wrap(way - from.rotation.y), -0.5, 0.5);
+      this.engine.projectiles.push({
+        ...this.shot(from, foe, at, turn, speed, torpedo), damage: gun.damage * power, isTorpedo: true, weaponType: 'photon_torpedo', homing: foe.craft?.station ? 1 : 0.32, lifetime: (gun.reach + 14) / speed, scale: 1.5,
+      });
+      if (near) this.noise(from.position, 'torpedo', 0.2, () => soundManager.playTorpedoLaunch());
+      return;
+    }
+    const shots = gun.shots ?? 1;
+    const speed = 78;
+    const { x, z } = foe.craft?.station ? { x: 0, z: 0 } : ShipFlightController.getFlightState(foe).linearVelocity;
+    for (let i = 0; i < shots; i++) {
+      const start = { x: at.x + roll(-1, 1) * craft.def.room * 0.25, z: at.z + roll(-1, 1) * craft.def.room * 0.25 };
+      const time = gap(start, foe.position) / speed + i * 0.1;
+      const aim = { x: foe.position.x + x * time, z: foe.position.z + z * time };
+      this.engine.projectiles.push({
+        ...this.shot(from, foe, start, bearing(start, aim), speed, bolt), damage: (gun.damage * power) / shots, isTorpedo: false, isPulse: true, weaponType: 'phaser_beam', launchDelay: i * 0.1, lifetime: (gun.reach + 30) / speed + i * 0.1,
+      });
+    }
+    if (near) this.noise(from.position, 'bolt', 0.11, () => soundManager.playPhaserBeam(bolt));
+  }
+
+  private shot(from: ShipEntity, foe: ShipEntity, at: Spot, way: number, speed: number, color: string) {
+    return {
+      id: `war_${++this.serial}`, ownerId: from.id, targetId: foe.id, position: { x: at.x, y: 0, z: at.z }, velocity: { x: Math.sin(way) * speed, y: 0, z: Math.cos(way) * speed },
+      color, hasLaunched: false, own: true,
+    } satisfies Partial<Projectile>;
+  }
+
+  /** The shots of the fleets. A bolt is meant for one ship, a torpedo hits whoever is in its way. */
+  fly(shot: Projectile, dt: number): boolean {
+    const target = this.find(shot.targetId);
+    const v = shot.velocity;
+    const from = { ...shot.position };
+    if (shot.homing && target) {
+      const speed = Math.hypot(v.x, v.z);
+      const now = Math.atan2(v.x, v.z);
+      const next = now + clamp(wrap(bearing(from, target.position) - now), -shot.homing * dt, shot.homing * dt);
+      v.x = Math.sin(next) * speed;
+      v.z = Math.cos(next) * speed;
+    }
+    shot.position.x += v.x * dt;
+    shot.position.z += v.z * dt;
+    const owner = this.byId.get(shot.ownerId);
+    const side: Side = shot.ownerId.startsWith('tide') ? 'tide' : 'cinder';
+    const marks = shot.isTorpedo ? this.foesNear(side, shot.position, 26) : target ? [target] : [];
+    for (const mark of marks) {
+      const model = mark.shipClass.modelType;
+      const up = SIDES.some((s) => mark.shields[s].current > 0);
+      const radius = (up ? ShipModelBuilder.getShieldRadius(model) : ShipModelBuilder.getHullRadius(model)) + (shot.isTorpedo ? 0.3 : 0.9);
+      if (!crosses(from, shot.position, mark.position, radius)) continue;
+      const shooter = owner ?? { ...mark, id: shot.ownerId, team: TEAM[side], craft: undefined, position: { ...from, x: from.x - v.x, z: from.z - v.z } };
+      this.strike(shooter as ShipEntity, mark, shot.damage, SpaceCombatEngine.getTargetImpactPoint(mark, from), undefined, from);
+      if (shot.isTorpedo && this.near(shot.position)) this.engine.emitEffect({ kind: 'bloom', position: { ...shot.position, y: 1 }, color: shot.color, size: 4.5 });
+      return true;
+    }
+    return shot.isTorpedo && this.moons.some(({ def, rim }) => gap(def, shot.position) < rim - 2);
+  }
+
+  /** Damage from a ship or station of the fleets. */
+  private strike(from: ShipEntity, target: ShipEntity, amount: number, impact: { x: number; y: number; z: number }, beamId?: string, origin: Spot = from.position) {
+    if (target.isDestroyed) return;
+    const hero = this.heroOf(target);
+    if (hero) amount *= this.shelterOf(hero);
+    this.wound(target, amount * roll(0.93, 1.07), origin, impact, { beamId, duration: beamId ? 0.7 : 0.4 });
+    if (hero && target.hull <= 0) this.fall(hero, from);
+    else if (target.craft && target.hull <= 0) this.lose(target);
+  }
+
+  private shelterOf(hero: Hero): number {
+    return hero.rally > 0 ? 1 - HERO.rally.shelter : 1;
+  }
+
+  /** Takes it off the side of the shield that was hit, and what is left over off the hull. Returns how much of each. */
+  private wound(
+    target: ShipEntity, amount: number, origin: Spot, impact: { x: number; y: number; z: number },
+    { beamId, duration = 0.4, shield: onShield = 1, hull: onHull = 1 }: { beamId?: string; duration?: number; shield?: number; hull?: number }
+  ): { shield: number; hull: number } {
+    const { craft } = target;
+    if (craft) {
+      craft.lastHit = this.time;
+      amount *= craft.shelter * (craft.built < 1 ? 1.5 : 1);
+      // The longer the war, the weaker the command stations
+      if (craft.kind === 'command') amount *= 1 + Math.max(0, this.time / 60 - WAR.weary) * 0.5;
+    } else {
+      const hero = this.heroOf(target);
+      if (hero) hero.lastHit = this.time;
+    }
+    const side = SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, { x: origin.x, y: 0, z: origin.z });
+    const arc = target.shields[side];
+    noteHit(target, side);
+    const near = this.near(target.position);
+    let onto = 0;
+    let rest = amount;
+    if (arc.current > 0) {
+      onto = Math.min(arc.current, amount * onShield);
+      arc.current -= onto;
+      rest = amount - onto / onShield;
+      if (near) {
+        this.engine.shieldImpacts.push({ id: `shield_impact_${++this.serial}`, shipId: target.id, position: impact, arc: side, intensity: 1, duration, beamId });
+        this.engine.createImpactSparks(impact, '#38bdf8', 6);
+        this.noise(target.position, 'shield', 0.13, () => soundManager.playShieldHit());
+      }
+    }
+    const hull = rest * onHull;
+    if (hull > 0) {
+      target.hull -= hull;
+      if (near) {
+        this.engine.createImpactSparks(impact, '#ff9a3c', 7, 'hull');
+        this.noise(target.position, 'hull', 0.13, () => soundManager.playHullImpact());
+      }
+    }
+    return { shield: onto, hull: Math.max(0, hull) };
+  }
+
+  /** Every shot of a hero passes through here. */
+  interceptDamage(
+    engine: SpaceCombatEngine, shooter: ShipEntity, target: ShipEntity, raw: number, weapon: string,
+    at: { x: number; y: number; z: number } | undefined, duration: number, beamId?: string
+  ): boolean {
+    const hero = this.heroOf(shooter);
+    if (hero) this.hit(hero, target, raw, weapon, at, duration, beamId, shooter.position);
+    return true;
+  }
+
+  private hit(
+    hero: Hero, target: ShipEntity, raw: number, weapon: string, at?: { x: number; y: number; z: number }, duration = 0.4, beamId?: string, origin: Spot = hero.ship.position
+  ) {
+    if (target.isDestroyed) return;
+    const { craft } = target;
+    const foe = this.heroOf(target);
+    const mine = weapon === 'torpedo_photon';
+    const stall = weapon === 'stall_torpedo';
+    const plasma = weapon.includes('torpedo') && !mine && !stall;
+    const big = craft?.def.size === 'large' || craft?.station;
+    let { shield = 1, hull = 1 } = AGAINST[weapon] ?? {};
+    if (plasma) ({ shield, hull } = PLASMA_ON);
+    let amount = raw * hero.damage * roll(0.95, 1.05) * (plasma ? PLASMA : 1);
+    if (hero.surge > 0) amount *= 1 + SKILL.surge[hero.ranks.special];
+    if (hero.rally > 0) amount *= 1 + HERO.rally.damage[hero.ranks.rally - 1];
+    if (craft?.station) amount *= ON_STATIONS;
+    if (big) amount *= 1 + hero.effects.siege;
+    if (foe) amount *= this.shelterOf(foe);
+    const impact = at ?? SpaceCombatEngine.getTargetImpactPoint(target, hero.ship.position);
+    const got = this.wound(target, amount, origin, impact, { beamId, duration, shield, hull });
+    const dealt = got.shield + got.hull;
+    hero.lastShot = this.time;
+    hero.dealt += dealt;
+    craft?.hurtBy.set(hero.ship.id, this.time);
+    if (hero === this.me) this.say(target.position, `${Math.round(dealt)}`, got.hull > got.shield ? 'crit' : 'hit');
+    if (foe === this.me && dealt >= 1) this.say(target.position, `-${Math.round(dealt)}`, 'hurt');
+
+    if (hero.effects.salvage) this.repair(hero, dealt * hero.effects.salvage);
+    if (stall && got.hull > 0) {
+      if (craft) craft.stalled = Math.max(craft.stalled, craft.station ? 0 : 6);
+      else ShipFlightController.applyEngineInhibitor(target, 3);
+      if (!craft?.station && hero === this.me) this.say({ ...target.position, y: 4 }, 'Engines down', 'crit', '#ffc861');
+      this.engine.emitEffect({ kind: 'sparks', position: { ...target.position }, color: '#ffc861', count: 22, surface: 'hull' });
+    } else if (stall && hero === this.me) this.say({ ...target.position, y: 4 }, 'The shield stopped it', 'note');
+    if (plasma) {
+      const burst = 11 + raw / 90;
+      this.engine.emitEffect({ kind: 'bloom', position: { ...impact }, color: '#ffb84d', size: burst * 0.55 });
+      this.foesNear(hero.side, target.position, burst).filter((s) => s !== target).forEach((s) => this.hit(hero, s, raw * PLASMA * 0.5, 'splash'));
+    }
+    if (hero.setup.classId === 'sanctuary_support' && weapon === 'phaser_beam') this.drain(hero, target, raw, dealt);
+    if (target.isDestroyed || target.hull > 0) return;
+    if (craft) this.lose(target, hero);
+    else if (foe) this.fall(foe, hero.ship);
+  }
+
+  private repair(hero: Hero, amount: number) {
+    const { ship } = hero;
+    const got = Math.min(ship.maxHull - ship.hull, amount);
+    if (got <= 0) return;
+    ship.hull += got;
+    hero.back += got;
+  }
+
+  /** The beam of a Solace feeds its shields and jumps on to others. */
+  private drain(hero: Hero, struck: ShipEntity, raw: number, dealt: number) {
+    const restored = DirectionalShieldSystem.restoreShields(hero.ship, dealt * 0.3);
+    if (restored < 1) this.repair(hero, dealt * 0.15);
+    const done = new Set([struck.id]);
+    let from = struck;
+    for (let jump = 0; jump < 2; jump++) {
+      const next = this.foesNear(hero.side, from.position, 26).filter((s) => !done.has(s.id)).sort((a, b) => gap(a.position, from.position) - gap(b.position, from.position))[0];
+      if (!next) return;
+      done.add(next.id);
+      this.engine.beamEffects.push({
+        id: `beam_chain_${++this.serial}`, targetId: next.id, sourcePos: { ...from.position }, targetPos: { ...next.position }, color: '#5ef0c0', thickness: 0.8, duration: 0.5, maxDuration: 0.5, style: 'siphon', direct: true,
+      });
+      this.hit(hero, next, raw * 0.6, 'chain');
+      from = next;
+    }
+  }
+
+  /** The engine destroys heroes only by their own plasma. */
+  saves(ship: ShipEntity): boolean {
+    return !!ship.craft;
+  }
+
+  private fall(hero: Hero, by: ShipEntity) {
+    const { ship } = hero;
+    if (ship.isDestroyed) return;
+    ship.hull = 0;
+    ship.isDestroyed = true;
+    hero.gone = 0;
+    hero.deaths++;
+    hero.rally = hero.surge = 0;
+    this.engine.emitEffect({ kind: 'explosion', position: { ...ship.position }, size: 8, shipId: ship.id });
+    this.noise(ship.position, 'boom', 0, () => soundManager.playExplosion());
+    const winners = this.heroesOf(otherSide(hero.side)).filter((h) => h.ship === by || gap(h.ship.position, ship.position) < WAR.xpReach);
+    winners.forEach((h) => {
+      this.teach(h, 100 + 25 * hero.level, ship.position);
+      this.pay(h, h.ship === by ? 150 + 25 * hero.level : 80 + 10 * hero.level, ship.position);
+      if (h.ship === by) h.kills++;
+    });
+    this.heroes.forEach((h) => h.ship.targetId === ship.id && this.nextTarget(h));
+    if (hero === this.me) this.show('Your ship was lost', 'You launch again from the command station', '#ff8d7a', 4);
+    else this.show(`${ship.name} was shot down`, `Back in ${Math.round(this.respawnTime(hero))} s`, '#8ff7e0', 4);
+    this.revision++;
+  }
+  respawnTime = (hero: Hero) => HERO.respawn + HERO.respawnLevel * hero.level;
+
+  // ---------------------------------------------------------------- Heroes
+
+  private home(hero: Hero) {
+    const spot = this.commanders[hero.side].spot([roll(-16, 16), 58]);
+    const { ship } = hero;
+    ship.position.x = spot.x;
+    ship.position.z = spot.z;
+    ship.rotation.y = this.commanders[hero.side].facing;
+    ship.speed = ship.targetSpeed = 0;
+    ship.targetAngularVelocity = 0;
+    ship.waypoint = null;
+    ShipFlightController.initFlightState(ship);
+  }
+
+  private teach(hero: Hero, xp: number, at: Spot) {
+    if (!xp || hero.level >= HERO.maxLevel) return;
+    const up = learn(hero, xp);
+    if (hero !== this.me) return;
+    this.say({ x: at.x, y: 3, z: at.z }, `+${xp} XP`, 'xp');
+    this.revision++;
+    if (!up) return;
+    soundManager.playLevelUp();
+    this.engine.emitEffect({ kind: 'levelUp', shipId: hero.ship.id });
+    this.show(`Level ${hero.level}`, 'Pick an upgrade below', '#ffe08a', 3.5);
+  }
+  private pay(hero: Hero, credits: number, at: Spot) {
+    if (!credits) return;
+    hero.credits += credits;
+    if (hero === this.me) this.say({ x: at.x, y: 0.5, z: at.z }, `+${credits} credits`, 'loot');
+  }
+
+  /** The shop is at the command station, and a lost ship is fitted out there. */
+  canBuy(hero: Hero = this.me) {
+    return hero.docked || hero.ship.isDestroyed;
+  }
+  buy(hero: Hero, item: Item): boolean {
+    const price = priceOf(hero.items, item);
+    if (price === null || hero.credits < price || !this.canBuy(hero)) return false;
+    hero.credits -= price;
+    const have = hero.items.find((o) => o.id === item.id);
+    if (have) have.grade++;
+    else hero.items.push({ id: item.id, grade: 1 });
+    tune(hero);
+    this.revision++;
+    if (hero === this.me) soundManager.playPickup();
+    return true;
+  }
+  /** Half of the price comes back. */
+  sell(hero: Hero, item: Item): boolean {
+    const have = hero.items.find((o) => o.id === item.id);
+    if (!have || !this.canBuy(hero)) return false;
+    hero.credits += this.worthOf(item, have.grade);
+    hero.items = hero.items.filter((o) => o !== have);
+    tune(hero);
+    this.revision++;
+    return true;
+  }
+  worthOf = (item: Item, grade: number) => Math.round(item.prices.slice(0, grade).reduce((a, b) => a + b, 0) / 2);
+
+  private updateHero(dt: number, hero: Hero) {
+    const { ship } = hero;
+    if (hero.gone >= 0 && ship.isDestroyed) {
+      hero.gone += dt;
+      if (hero.gone > this.respawnTime(hero) && this.command[hero.side]) this.revive(hero);
+      return;
+    }
+    if (ship.isDestroyed) return;
+    hero.credits += WAR.wage * dt;
+    hero.rallyWait = Math.max(0, hero.rallyWait - dt);
+    hero.rally = Math.max(0, hero.rally - dt);
+    hero.surge = Math.max(0, hero.surge - dt);
+
+    const out = Math.hypot(ship.position.x, ship.position.z);
+    if (out > WAR.edge) {
+      ship.position.x *= WAR.edge / out;
+      ship.position.z *= WAR.edge / out;
+    }
+    const base = this.command[hero.side];
+    const { docked } = hero;
+    hero.docked = !!base && gap(ship.position, base.position) < WAR.dock;
+    if (docked !== hero.docked) this.revision++;
+    hero.hidden = !!beltAt(ship.position.x, ship.position.z) && this.time - hero.lastShot > 3;
+    hero.calm = this.time - Math.max(hero.lastHit, hero.lastShot) > WAR.calmAfter;
+    const share = hero.docked && this.time - hero.lastHit > 1.5 ? WAR.dockRepair : hero.calm ? WAR.calmRepair : 0;
+    ship.hull = Math.min(ship.maxHull, ship.hull + ship.maxHull * (share + hero.effects.repair) * dt);
+    if (hero.docked || hero.calm) {
+      const fill = (hero.docked ? WAR.dockRepair : WAR.calmShield) * dt;
+      Object.values(ship.shields).forEach((arc) => (arc.current = Math.min(arc.max, arc.current + arc.max * fill)));
+    }
+    const charge = ship.plasmaCharge;
+    if (charge) charge.chargeTime = Math.min(charge.chargeTime, charge.maxChargeTime);
+
+    runJump(dt, this.engine, ship, hero.jump, {
+      calm: hero.calm,
+      close: () => this.armedNear(hero, WAR.wary),
+      clear: (way) => !around(ship, this.rocksNear(ship.position), way, 60) && !this.pastMoons(ship.position, way, 60, 9),
+      way: () => (ship.waypoint ? this.wayPast(ship.position, ship.waypoint, 10) : 0),
+      heard: hero === this.me,
+    });
+  }
+
+  private armedNear(hero: Hero, reach: number) {
+    return this.foesNear(hero.side, hero.ship.position, reach).some((s) => this.mightOf(s) > 0);
+  }
+
+  private revive(hero: Hero) {
+    const { ship } = hero;
+    Object.assign(hero, { gone: 0, lastHit: -99, lastShot: -99, calm: true, docked: true });
+    ship.isDestroyed = false;
+    ship.targetId = null;
+    ship.weapons.forEach((w) => (w.currentCooldown = 0));
+    ship.abilities.forEach((a) => (a.currentCooldown = 0));
+    if (ship.plasmaCharge) Object.assign(ship.plasmaCharge, { isCharging: false, chargeTime: 0 });
+    tune(hero, true);
+    this.home(hero);
+    this.engine.emitEffect({ kind: 'warpIn', position: { ...ship.position }, color: FLEETS[hero.side].color });
+    this.revision++;
+  }
+
+  // ---------------------------------------------------------------- Guns and abilities
+
+  loaded = () => 1;
+  wayIn = () => undefined;
+
+  guns(hero: Hero = this.me): AimedGun[] {
+    const { ship } = hero;
+    const foes = this.foesNear(hero.side, ship.position, 100);
+    const guns = aimGuns(ship, (weapon) => this.markFor(hero, weapon, foes), (mark) => this.shieldTo(mark, ship) <= 0);
+    guns.forEach((g) => (g.held = !!g.weapon.disables && !!g.mark && (g.mark.craft?.station || this.shieldTo(g.mark, ship) > 0)));
+    return guns;
+  }
+  shieldTo(mark: ShipEntity, from: ShipEntity): number {
+    return mark.shields[SpaceCombatEngine.calculateShieldArcHit(mark.position, mark.rotation.y, from.position)].current;
+  }
+
+  /** Whom a gun would hit from here: the target, or somebody else who is in the fight. */
+  private markFor(hero: Hero, weapon: Weapon, foes: ShipEntity[]): ShipEntity | undefined {
+    const { ship } = hero;
+    const reach = (m: ShipEntity) => gap(m.position, ship.position) <= weapon.range - 1 && SpaceCombatEngine.isInFiringArc(ship.position, ship.rotation.y, m.position, weapon.firingArc, weapon);
+    const target = this.find(ship.targetId);
+    if (target && target.team !== ship.team && foes.includes(target) && reach(target)) return target;
+    const rank = (m: ShipEntity) => (m.craft && !m.craft.def.power ? 60 : 0) + (m.craft?.station ? 25 : 0) + gap(m.position, ship.position);
+    return foes.filter(reach).sort((a, b) => rank(a) - rank(b))[0];
+  }
+
+  /** One press of a fire key, the same rules as in Haven Reach: without a target the first press only picks one. */
+  fire(engine: SpaceCombatEngine, which?: number) {
+    const { ship } = this.me;
+    if (ship.isDestroyed) return;
+    const guns = this.guns();
+    if (!guns[which ?? 0]) return;
+    if (!this.mobById(ship.targetId) && !guns.some((g) => g.mark)) {
+      this.cycle(engine);
+      return;
+    }
+    const chosen = which === undefined ? guns.filter((g) => !g.held) : guns.slice(which, which + 1);
+    const fired = engine.trigger.press(engine, ship, chosen);
+    if (fired || chosen.some((g) => g.mark)) return;
+    this.aimless = 1;
+    if (guns.some((g) => g.mark)) this.say(ship.position, 'Not in its arc', 'note');
+  }
+
+  /** Tab: the next enemy, the nearest first. */
+  cycle(_engine: SpaceCombatEngine) {
+    const { ship } = this.me;
+    const near = this.foesNear('tide', ship.position, 170);
+    if (!near.length) {
+      ship.targetId = null;
+      return;
+    }
+    const rank = (s: ShipEntity) => gap(s.position, ship.position) + (s.craft?.station && !s.craft.def.power ? 45 : 0)
+      + 30 * Math.min(1, Math.abs(wrap(bearing(ship.position, s.position) - ship.rotation.y)) / 2);
+    const list = near.sort((a, b) => rank(a) - rank(b)).slice(0, 7);
+    ship.targetId = list[(list.findIndex((s) => s.id === ship.targetId) + 1) % list.length].id;
+  }
+  clearTarget() {
+    this.me.ship.targetId = null;
+  }
+  /** A click on a ship picks it, and every further click on an enemy fires at it. */
+  select(engine: SpaceCombatEngine, id: string) {
+    const again = this.me.ship.targetId === id;
+    this.me.ship.targetId = id;
+    if (again && this.mobById(id)) this.fire(engine);
+  }
+  private nextTarget(hero: Hero) {
+    const { ship } = hero;
+    const near = this.foesNear(hero.side, ship.position, 75).filter((s) => !s.craft?.station || s.craft.def.power);
+    ship.targetId = near.sort((a, b) => gap(a.position, ship.position) - gap(b.position, ship.position))[0]?.id ?? null;
+  }
+
+  charge(engine: SpaceCombatEngine, hero: Hero = this.me) {
+    if (this.skillWait(hero) === 0) engine.startPlasmaCharge(hero.ship);
+  }
+  /** The skill on E for ships that do not charge plasma. */
+  useSkill(engine: SpaceCombatEngine, hero: Hero = this.me): boolean {
+    const { ship, setup, ranks } = hero;
+    if (ship.isDestroyed) return false;
+    if (setup.classId === 'vanguard_brawler') {
+      if (!engine.useAbility(ship, 'distribute_shields')) return false;
+      const most = SIDES.reduce((sum, s) => sum + ship.shields[s].max, 0);
+      const restored = DirectionalShieldSystem.restoreShields(ship, most * SKILL.heal[ranks.skill]);
+      engine.emitEffect({ kind: 'mend', position: { ...ship.position }, color: '#38bdf8' });
+      if (hero === this.me && restored > 1) this.say(ship.position, `+${Math.round(restored)}`, 'heal');
+      return true;
+    }
+    if (setup.classId !== 'sanctuary_support') return false;
+    const picked = this.find(ship.targetId);
+    const patient = picked && picked.team === ship.team ? picked : ship;
+    return this.mend(engine, hero, patient);
+  }
+  mend(engine: SpaceCombatEngine, hero: Hero, patient: ShipEntity): boolean {
+    const whole = (s: ShipEntity) => s.hull + SIDES.reduce((sum, k) => sum + s.shields[k].current, 0);
+    const before = whole(patient);
+    let used = false;
+    hero.ship.weapons.forEach((w, i) => {
+      if ((w.isHealHull || w.isHealShield) && engine.fireWeapon(hero.ship, i, patient)) used = true;
+    });
+    const gain = Math.round(whole(patient) - before);
+    if (gain > 0 && (hero === this.me || patient === this.me.ship)) this.say(patient.position, `+${gain}`, 'heal');
+    return used;
+  }
+  private skillParts({ ship, setup }: Hero): { currentCooldown: number; cooldown: number }[] {
+    if (setup.classId === 'vanguard_brawler') return ship.abilities.filter((a) => a.id === 'distribute_shields');
+    return ship.weapons.filter((w) => !isGun(w));
+  }
+  skillWait = (hero: Hero = this.me): number => Math.max(0, ...this.skillParts(hero).map((w) => w.currentCooldown));
+  skillTotal = (hero: Hero = this.me): number => Math.max(0, ...this.skillParts(hero).map((w) => w.cooldown));
+  private specialOf = (hero: Hero) => hero.ship.abilities.find((a) => a.id === hero.setup.special.ability)!;
+  specialWait = (hero: Hero = this.me): number => this.specialOf(hero).currentCooldown;
+  specialTotal = (hero: Hero = this.me): number => this.specialOf(hero).cooldown;
+
+  useSpecial(engine: SpaceCombatEngine, hero: Hero = this.me): boolean {
+    const { ship, setup, ranks } = hero;
+    if (ship.isDestroyed || this.specialWait(hero) > 0) return false;
+    const rank = ranks.special;
+    if (setup.classId === 'sanctuary_support') {
+      this.specialOf(hero).currentCooldown = this.specialOf(hero).cooldown;
+      this.wave(hero, SKILL.wave[rank] * (1 + 0.12 * (hero.level - 1)));
+      return true;
+    }
+    if (!engine.useAbility(ship, setup.special.ability)) return false;
+    if (setup.classId === 'vector_dragoon') hero.surge = 5;
+    else Object.assign(engine.ordnances[engine.ordnances.length - 1], { damage: SKILL.mine[rank], hazardRadius: SKILL.mineReach[rank], armingTimer: 0.8 });
+    return true;
+  }
+  /** Repairs everybody around a Solace. */
+  private wave(hero: Hero, power: number) {
+    const { ship, side } = hero;
+    this.engine.listen(ship.position);
+    soundManager.playAbilityUse();
+    this.engine.emitEffect({ kind: 'healWave', position: { ...ship.position }, radius: 70 });
+    [...this.heroesOf(side).map((h) => h.ship), ...this.crafts[side].filter((s) => !s.craft!.station)].forEach((s) => {
+      if (gap(s.position, ship.position) > 70) return;
+      const share = s.craft ? 0.6 : 1;
+      DirectionalShieldSystem.restoreShields(s, 200 * power * share);
+      s.hull = Math.min(s.maxHull, s.hull + 90 * power * share);
+      this.engine.emitEffect({ kind: 'mend', position: { ...s.position }, color: '#34d399' });
+    });
+  }
+
+  /** The call that makes a hero the leader of the ships around it. */
+  callRally(hero: Hero = this.me): boolean {
+    const rank = hero.ranks.rally;
+    const { ship } = hero;
+    if (!rank || hero.rallyWait > 0 || ship.isDestroyed) return false;
+    const { time, cooldown } = HERO.rally;
+    hero.rally = time[rank - 1];
+    hero.rallyWait = cooldown * (1 - hero.effects.cool);
+    this.engine.listen(ship.position);
+    soundManager.playHorn();
+    this.engine.emitEffect({ kind: 'healWave', position: { ...ship.position }, radius: HERO.rally.reach });
+    this.lead();
+    const count = this.crafts[hero.side].filter((s) => s.craft!.lead > 1).length;
+    if (hero === this.me) this.say(ship.position, count ? `${count} ${count === 1 ? 'ship follows' : 'ships follow'} you` : 'Nobody is close enough', 'note');
+    return true;
+  }
+  rallyTotal = (hero: Hero = this.me) => HERO.rally.cooldown * (1 - hero.effects.cool);
+
+  /** What heroes give to the ships around them. */
+  private lead() {
+    SIDES_OF_WAR.forEach((side) => {
+      const heroes = this.heroesOf(side).filter((h) => h.rally > 0 || h.effects.banner);
+      this.crafts[side].forEach((ship) => {
+        const craft = ship.craft!;
+        craft.lead = craft.shelter = 1;
+        heroes.forEach((h) => {
+          if (gap(h.ship.position, ship.position) > HERO.rally.reach) return;
+          craft.lead += h.effects.banner + (h.rally > 0 ? HERO.rally.damage[h.ranks.rally - 1] : 0);
+          if (h.rally > 0) craft.shelter = 1 - HERO.rally.shelter;
+        });
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------- Every step
+
+  update(dt: number, engine: SpaceCombatEngine) {
+    if (this.paused) return;
+    this.time += dt;
+    this.heroes.forEach((hero) => {
+      // Only their own plasma can destroy heroes without the war knowing
+      if (hero.ship.isDestroyed && hero.gone === 0) hero.gone = 0.001;
+      this.updateHero(dt, hero);
+    });
+    if (!this.result) this.captains.forEach((c) => c.update(dt, engine));
+    if (!this.result) SIDES_OF_WAR.forEach((side) => this.commanders[side].update(dt));
+    this.all.forEach((ship) => !ship.isDestroyed && runCraft(this, ship, dt));
+    makeRoom(this, dt);
+    this.slow -= dt;
+    if (this.slow <= 0) {
+      this.slow = 0.25;
+      this.lead();
+      if (this.time > WAR.last * 60 && !this.result) this.wearOut(0.25);
+      this.look();
+      this.bulky = [
+        ...this.moons.map(({ def, rim }) => ({ x: def.x, z: def.z, radius: rim })),
+        ...this.all.filter((s) => s.craft!.station).map((s) => ({ x: s.position.x, z: s.position.z, radius: s.craft!.def.room })),
+      ];
+      // Lost ships leave the list once their explosion has begun
+      if (engine.enemies.some((s) => s.craft && s.isDestroyed)) engine.enemies = engine.enemies.filter((s) => !s.craft || !s.isDestroyed);
+      if (this.me.back >= 6) {
+        this.say({ ...this.me.ship.position, y: 2 }, `+${Math.round(this.me.back)}`, 'heal');
+        this.me.back = 0;
+      }
+    }
+    this.checkAim(dt, engine);
+    if (this.banner && this.banner.until < this.time) this.banner = null;
+  }
+
+  /** No war lasts for ever: see WAR.wear. */
+  private wearOut(dt: number) {
+    if (!this.worn) {
+      this.worn = true;
+      this.show('The command stations are wearing out', 'The war ends soon, and the poorer side has less time', '#ffd27a', 7);
+      soundManager.playHorn();
+    }
+    const { tide, cinder } = this.commanders;
+    const poor: Side = tide.worth < cinder.worth ? 'tide' : 'cinder';
+    [poor, otherSide(poor)].forEach((side) => {
+      const station = this.command[side];
+      if (!station || this.result) return;
+      station.hull -= (station.maxHull * WAR.wear[side === poor ? 1 : 0] * dt) / 60;
+      if (station.hull <= 0) this.lose(station);
+    });
+  }
+
+  /** Who can see whom, for the map. */
+  private look() {
+    SIDES_OF_WAR.forEach((side) => {
+      const eyes = [...this.crafts[side].map((s) => s.position), ...this.heroesOf(side).map((h) => h.ship.position)];
+      this.crafts[otherSide(side)].forEach((s) => (s.craft!.seen = eyes.some((e) => gap(e, s.position) < WAR.sight) || (s.craft!.station && s.craft!.seen)));
+    });
+  }
+  /** The player's side sees the enemy hero. */
+  rivalSeen(): boolean {
+    const { ship } = this.heroes[1];
+    return !ship.isDestroyed && this.canSee('tide', ship) && [...this.crafts.tide, this.me.ship].some((s) => !s.isDestroyed && gap(s.position, ship.position) < WAR.sight);
+  }
+
+  private checkAim(dt: number, engine: SpaceCombatEngine) {
+    const { ship } = this.me;
+    const target = this.mobById(ship.targetId);
+    const close = target && gap(target.position, ship.position) < 95;
+    const wrong = close && !this.guns().some((g) => g.mark) ? whyNoGun(ship, target) : null;
+    this.aimless = wrong ? this.aimless + dt : 0;
+    this.aim = wrong && this.aimless > 0.4 ? wrong : engine.trigger.unsure ? FIRE_HINT : null;
+  }
+
+  // ---------------------------------------------------------------- For the view
+
+  private near(at: Spot): boolean {
+    return gap(at, this.me.ship.position) < 300;
+  }
+  /** Many ships fire at once, so each kind of sound only comes every so often. */
+  private noise(at: Spot, kind: string, every: number, play: () => void) {
+    if ((this.quiet.get(kind) ?? -1) > this.time || gap(at, this.me.ship.position) > 170) return;
+    this.quiet.set(kind, this.time + every);
+    this.engine.listen(at);
+    play();
+  }
+  beam(from: ShipEntity, to: ShipEntity, color: string, thickness: number, seconds: number, style: 'phaser' | 'repair'): string | undefined {
+    if (!this.near(from.position) && !this.near(to.position)) return undefined;
+    const id = `war_beam_${++this.serial}`;
+    this.engine.beamEffects.push({
+      id, shooterId: from.id, targetId: to.id, sourcePos: { ...from.position }, targetPos: { ...to.position }, color, thickness, duration: seconds, maxDuration: seconds, style, direct: true,
+    });
+    return id;
+  }
+  /** A builder at work. */
+  weld(builder: ShipEntity, station: ShipEntity) {
+    const craft = builder.craft!;
+    if (this.time < craft.wait || !this.near(station.position)) return;
+    craft.wait = this.time + 0.9;
+    const way = Math.random() * Math.PI * 2;
+    const out = station.craft!.def.room * 0.5 * Math.random();
+    const at = { x: station.position.x + Math.sin(way) * out, y: roll(0, 4), z: station.position.z + Math.cos(way) * out };
+    this.engine.beamEffects.push({ id: `war_weld_${++this.serial}`, shooterId: builder.id, sourcePos: { ...builder.position }, targetPos: at, color: '#ffd98a', thickness: 0.5, duration: 0.7, maxDuration: 0.7, style: 'repair' });
+    this.engine.createImpactSparks(at, '#ffd98a', 5);
+  }
+  /** A miner cuts crystal out of a moon. */
+  drill(ship: ShipEntity, moon: Moon) {
+    if (!this.near(ship.position)) return;
+    const way = bearing(moon.def, ship.position) + roll(-0.12, 0.12);
+    const at = { x: moon.def.x + Math.sin(way) * moon.rim, y: -1.5, z: moon.def.z + Math.cos(way) * moon.rim };
+    this.engine.beamEffects.push({ id: `war_drill_${++this.serial}`, shooterId: ship.id, sourcePos: { ...ship.position }, targetPos: at, color: moon.def.color, thickness: 0.45, duration: 1.2, maxDuration: 1.2, style: 'siphon' });
+    this.engine.createImpactSparks(at, moon.def.color, 4);
+  }
+
+  say(at: { x: number; y?: number; z: number }, text: string, kind: FloatKind, color?: string) {
+    this.floats.push({ x: at.x, y: at.y ?? 0, z: at.z, text, kind, color });
+    if (this.floats.length > 50) this.floats.shift();
+  }
+  /** A message of a commander to its fleet. The player only hears their own. */
+  tell(side: Side, text: string, important = false) {
+    if (side !== 'tide') return;
+    this.messages.push({ id: ++this.serial, text, who: FLEETS.tide.commander, at: this.time, important });
+    if (this.messages.length > 5) this.messages.shift();
+    if (important) soundManager.playAlertBeep();
+    this.revision++;
+  }
+  private show(title: string, detail: string, color: string, seconds: number) {
+    this.banner = { id: ++this.serial, title, detail, color, until: this.time + seconds };
+  }
+}
+
+const CELL = 40;
+const NONE: Asteroid[] = [];
+
+/** Whether the line between two spots comes this close to a third. */
+export function crosses(from: Spot, to: Spot, by: Spot, reach: number): boolean {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const t = clamp(((by.x - from.x) * dx + (by.z - from.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+  return Math.hypot(from.x + dx * t - by.x, from.z + dz * t - by.z) < reach;
+}
+
+/** Solid rocks in the belts, and the moons themselves. Both halves of the map are the same. */
+function layoutRocks(moons: Moon[]): Asteroid[] {
+  let seed = 4711;
+  const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const rock = (id: string, x: number, z: number, radius: number, more: Partial<Asteroid>) =>
+    Object.assign(new AsteroidObject(id, { x, y: 0, z }, radius, 1e9), { smooth: true, ...more }) as Asteroid;
+  const list: Asteroid[] = moons.map((m) => rock(`moon_${m.def.id}`, m.def.x, m.def.z, m.rim, { cover: m.rim - 1 }));
+  BELTS.filter((b) => b.from < 180).forEach((belt) => {
+    const count = Math.round((belt.radius * (belt.to - belt.from)) / 850);
+    for (let tries = 0, made = 0; tries < 600 && made < count; tries++) {
+      const turn = ((belt.from + random() * (belt.to - belt.from)) * Math.PI) / 180;
+      const out = belt.radius + (random() + random() - 1) * belt.wide * 0.85;
+      const [x, z] = [Math.sin(turn) * out, Math.cos(turn) * out];
+      const radius = 3.2 + 6.5 * random() ** 2;
+      const free = list.every((o) => Math.hypot(o.position.x - x, o.position.z - z) > o.radius + radius + 24) && MOONS.every((m) => Math.hypot(m.x - x, m.z - z) > m.radius + 46);
+      if (!free) continue;
+      made++;
+      list.push(rock(`rock_${list.length}`, x, z, radius, {}), rock(`rock_${list.length + 1}`, -x, -z, radius, {}));
+    }
+  });
+  return list;
+}

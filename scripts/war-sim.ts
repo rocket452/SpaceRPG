@@ -1,0 +1,41 @@
+/**
+ * Plays whole wars without graphics: npx tsx scripts/war-sim.ts [matches] [level] [player] [ship] [rival]
+ * `player` is how well the player's ship is flown from 0 to 1, or "idle" for one that stays at home.
+ */
+import { WarController } from '../src/game/war/WarController';
+import type { LevelId } from '../src/game/war/warData';
+import { soundManager } from '../src/audio/soundManager';
+
+const [matches = '3', level = 'even', player = '0.8', ship = 'vanguard_brawler', rival, verbose] = process.argv.slice(2);
+if (!soundManager.getMuted()) soundManager.toggleMute();
+const f = (n: number, d = 0) => n.toFixed(d);
+let wins = 0;
+const lengths: number[] = [];
+for (let i = 0; i < Number(matches); i++) {
+  const war = new WarController(ship, level as LevelId, { autopilot: player === 'idle' ? undefined : Number(player), rival: rival === '-' ? undefined : rival });
+  const engine = war.createEngine();
+  const step = 1 / 20;
+  let next = 60;
+  const began = Date.now();
+  let peak = 0;
+  while (!war.result && war.time < 40 * 60) {
+    engine.update(step);
+    if (war.time < next) continue;
+    next += 60;
+    peak = Math.max(peak, war.all.length);
+    if (!verbose || (war.time / 60) % 2 > 1) continue;
+    const line = (side: 'tide' | 'cinder') => {
+      const c = war.commanders[side];
+      const count = (k: string) => war.crafts[side].filter((s) => s.craft!.kind === k && s.craft!.built >= 1).length;
+      const h = war.heroes[side === 'tide' ? 0 : 1];
+      return `${side.padEnd(6)} mined ${f(c.mined).padStart(5)} miners ${count('miner')} ref ${count('refinery')} yard ${count('shipyard')}/${count('drydock')} lab ${count('lab')} (${c.guns}/${c.armour}) tur ${count('turret')} | F${count('frigate')} C${count('cruiser')} B${count('bombard')} T${count('tender')} S${count('battleship')} might ${f(war.fleetMight(side)).padStart(5)} purse ${f(c.purse.base)}/${f(c.purse.fleet)} army ${c.army ? `${c.army.mode}${c.army.ships.length}` : '-'} cmd ${f(((war.command[side]?.hull ?? 0) / 6000) * 100)}% | L${h.level} k${h.kills} d${h.deaths} ${f(h.credits)}cr ${h.items.map((o) => o.id + o.grade).join(' ')}`;
+    };
+    console.log(`${f(war.time / 60)} min\n  ${line('tide')}\n  ${line('cinder')}`);
+  }
+  const [me, foe] = war.heroes;
+  if (war.result?.won) wins++;
+  lengths.push(war.time / 60);
+  const lost = (side: 'tide' | 'cinder') => Object.values(war.commanders[side].lost).reduce((a, b) => a + b, 0);
+  console.log(`${war.result ? (war.result.won ? 'won ' : 'lost') : 'open'} after ${f(war.time / 60, 1)} min, ${me.setup.title} L${me.level} ${me.kills} kills ${me.deaths} deaths ${f(me.dealt)} dmg, ${foe.setup.title} L${foe.level} ${foe.kills} kills ${foe.deaths} deaths ${f(foe.dealt)} dmg; lost ${lost('tide')} : ${lost('cinder')}; most ships ${peak}; ${f((Date.now() - began) / 1000, 1)} s to compute`);
+}
+console.log(`${wins} of ${matches} won, ${f(lengths.reduce((a, b) => a + b, 0) / lengths.length, 1)} min on average`);
