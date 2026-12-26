@@ -3,14 +3,17 @@ import { Crosshair, Map as MapIcon, Navigation, ShoppingBag, Volume2, VolumeX, X
 import { setCourse } from '../../game/helm';
 import { JUMP } from '../../game/jumpDrive';
 import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
-import { canRaise, HERO, MOST, type Track, upgradeOf, xpToNext } from '../../game/war/heroes';
-import { COLOSSUS, WILD } from '../../game/war/campData';
+import { canRaise, type Hero, HERO, MOST, type Track, upgradeOf, xpToNext } from '../../game/war/heroes';
+import { COLOSSUS, COLOSSUS_DEF, WILD } from '../../game/war/campData';
 import { GRADES, itemById, ITEMS, priceOf, ROOM } from '../../game/war/items';
 import { INTENT_COLORS } from '../../game/war/intents';
 import { followers, LEAD } from '../../game/war/rally';
+import { relicById } from '../../game/war/relics';
+import { bountyOn, prizeFor, REWARD, worthFor } from '../../game/war/rewards';
 import { HELP, patientFor } from '../../game/war/support';
+import { ultimateStatus, ULTIMATES } from '../../game/war/ultimates';
 import type { Moon, WarController } from '../../game/war/WarController';
-import { FLEETS, HOME, type Side, WAR } from '../../game/war/warData';
+import { CRAFT, FLEETS, HOME, type Side, WAR } from '../../game/war/warData';
 import { FlightPanel } from '../FlightPanel';
 import { Bar, FireSlot, GunKeys, PANEL, percent, Slot } from '../hudParts';
 import { ShieldArcs, shieldColor } from '../ShieldArcs';
@@ -35,6 +38,8 @@ interface WarHudProps {
   onSkillUp: () => void;
   onSpecial: () => void;
   onRally: () => void;
+  onUltimate: () => void;
+  onPhase: () => void;
   onJoin: () => void;
   onRaise: (track: Track) => void;
 }
@@ -80,9 +85,11 @@ function workHint(war: WarController): string | null {
 /** What the player should do next, until they know their way around. */
 function hintOf(war: WarController): string | null {
   const hero = war.player;
-  if (hero.ship.isDestroyed || war.time > 600) return null;
+  if (hero.ship.isDestroyed || war.time > 900) return null;
   if (hero.works && (hero.items.length || !war.canBuy())) return workHint(war);
   if (hero.points > 0 && hero.level === 1) return 'You have an upgrade to spend: press 6, 7 or 8.';
+  if (canRaise(hero, 'ultimate')) return `Press 9 to learn ${upgradeOf(hero.setup, 'ultimate').name}, your ultimate.`;
+  if (hero.ranks.ultimate && !hero.ult.used && !hero.ult.wait) return `F uses ${upgradeOf(hero.setup, 'ultimate').name}. Keep it for a big fight.`;
   if (!hero.items.length && war.canBuy()) return `You have ${nf(hero.credits)} credits: press B to buy an item.`;
   const { muster, army } = war.commanders.tide;
   if (hero.ranks.rally && !hero.rallied && (muster || army)) return hero.joining ? 'You are on the way to your fleet. Rally with R once the ships are around you.' : followers(war, hero).length >= LEAD.worth ? 'Press R as soon as the fight begins: every warship around you goes for your target.' : 'You lead this attack: press J to fly to the fleet.';
@@ -93,6 +100,12 @@ function hintOf(war: WarController): string | null {
   if (hero.level < 4 && war.time < 240 && !hero.hunted && hero.calm && war.camps.clearing) return `Violet triangles on the map are camps. The one at ${war.moon(war.camps.clearing.def.moon!).def.name} keeps your fleet from mining there.`;
   if (hero.calm && !hero.docked && hero.items.length < ROOM && ITEMS.some((i) => (priceOf(hero.items, i) ?? 1e9) <= hero.credits - 150)) return 'You can afford a new item: press K to fly home, then B.';
   return null;
+}
+
+function rivalText(foe: Hero): string {
+  const { name } = ULTIMATES[foe.setup.classId];
+  const ult = foe.ranks.ultimate ? (foe.ult.left > 0 ? `${name} is running.` : foe.ult.wait > 0 ? `${name} is used up for now.` : `${name} is ready, be careful.`) : 'The enemy captain, by the same rules as you.';
+  return bountyOn(foe) ? `${ult} There is a bounty of ${bountyOn(foe) * REWARD.bounty.credits} credits on this ship.` : ult;
 }
 
 export const WarHud: React.FC<WarHudProps> = (props) => {
@@ -123,24 +136,25 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
   const map = window.innerHeight < 660 ? 150 : 184;
   const isWisp = setup.classId === 'vector_dragoon';
   const { works } = hero;
-  const doing = works?.status() ?? hero.tricks?.status();
+  const ultimate = ULTIMATES[setup.classId];
+  const doing = ultimateStatus(hero) ?? works?.status() ?? hero.tricks?.status();
   const isSolace = setup.classId === 'sanctuary_support';
   const patient = isSolace && !ship.isDestroyed ? patientFor(war, hero) : null;
   const patientName = !patient ? 'E' : patient === ship ? 'E, yourself' : `E, ${patient.craft?.def.name.toLowerCase() ?? 'captain'}`;
 
   /** An ability with its upgrades above it. */
-  const ability = (track: Track, key: string, button: React.ReactNode) => {
-    const can = canRaise(hero, track);
+  const ability = (track: Track | 'rally', key: string, button: React.ReactNode) => {
+    const can = track !== 'rally' && canRaise(hero, track);
     const upgrade = upgradeOf(setup, track);
     const rank = ranks[track];
     return (
       <div className="flex w-28 flex-col items-stretch gap-1">
         {can ? (
-          <button onClick={() => props.onRaise(track)} title={`${upgrade.name}, level ${rank + 1}: ${upgrade.text(rank + 1)}`}
-            className="h-[22px] rounded-md bg-amber-300 text-xs font-bold text-slate-950 hover:bg-amber-200">+ {upgrade.name} ({key})</button>
+          <button onClick={() => props.onRaise(track as Track)} title={`${upgrade.name}, level ${rank + 1}: ${upgrade.text(rank + 1)}`}
+            className="h-[22px] truncate rounded-md bg-amber-300 text-xs font-bold text-slate-950 hover:bg-amber-200">+ {upgrade.name} ({key})</button>
         ) : (
-          <div className="flex h-[22px] items-center justify-center gap-1" title={rank ? `${upgrade.name}, level ${rank}: ${upgrade.text(rank)}` : undefined}>
-            {Array.from({ length: MOST[track] }, (_, i) => <i key={i} className={`h-1.5 w-4 rounded-full ${i < rank ? 'bg-amber-300' : 'bg-white/20'}`} />)}
+          <div className="flex h-[22px] items-center justify-center gap-1" title={track === 'rally' ? `${upgrade.name} gets stronger by itself, at levels ${(works ? HERO.founds : HERO.leads).join(', ')}` : rank ? `${upgrade.name}, level ${rank}: ${upgrade.text(rank)}` : `${upgrade.name}: ${upgrade.text(1)}`}>
+            {Array.from({ length: track === 'rally' ? 3 : MOST[track] }, (_, i) => <i key={i} className={`h-1.5 w-4 rounded-full ${i < rank ? 'bg-amber-300' : 'bg-white/20'}`} />)}
           </div>
         )}
         {button}
@@ -165,6 +179,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
             const own = hero.items[i];
             return <span key={i} className={`overflow-hidden whitespace-nowrap rounded bg-black/40 px-1.5 py-0.5 text-left text-[11px] ${own ? 'font-semibold text-cyan-200' : 'text-slate-400'}`}>{own ? `${itemById(own.id).name} ${GRADES[own.grade - 1]}` : 'Empty'}</span>;
           })}
+          {hero.relic && <span className="col-span-2 overflow-hidden whitespace-nowrap rounded bg-[#2a1d4a]/70 px-1.5 py-0.5 text-left text-[11px] font-semibold text-violet-200" title={relicById(hero.relic).text}>{relicById(hero.relic).name}</span>}
         </button>
         <button onClick={props.onShop} className={`pointer-events-auto mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-md py-1 text-xs font-semibold ${war.canBuy() ? 'bg-cyan-300 text-slate-950 hover:bg-cyan-200' : 'bg-[#12384a] text-slate-200 hover:bg-[#1b4f66]'}`}>
           <ShoppingBag size={13} /> {war.canBuy() ? 'Shop (B)' : 'Items (B), sold at your base'}
@@ -195,7 +210,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
               </div>
               <div className="mt-1 text-xs leading-snug text-slate-300">
                 {advice ? <b className={`font-semibold ${advice.good ? 'text-emerald-300' : mob.cast ? 'text-amber-300' : 'text-slate-200'}`}>{advice.text}</b> : mob?.mode === 'return' ? 'Going back to its camp'
-                  : foe ? (enemy ? 'The enemy hero. It fights by the same rules as you.' : 'Fights for your fleet while you mine and build.') : craft!.built < 1 ? 'Under construction: it takes more damage and cannot do anything yet.'
+                  : foe ? (enemy ? rivalText(foe) : 'Fights for your fleet while you mine and build.') : craft!.built < 1 ? 'Under construction: it takes more damage and cannot do anything yet.'
                   : !enemy && setup.classId === 'sanctuary_support' && !craft!.station ? `On your side. E repairs it, and it does ${Math.round(HELP.lift[ranks.skill] * 100)}% more damage for a while.` : craft!.def.tip}
               </div>
             </div>
@@ -260,9 +275,15 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
             : hero.rally > 0 ? <div className="rounded-md bg-[#062b28]/85 px-2.5 py-1 text-sm font-semibold text-[#8ff7e0]">{crew} {crew === 1 ? 'warship follows' : 'warships follow'} you for {Math.ceil(hero.rally)} s{enemy && target ? `, all on the ${foe ? 'enemy hero' : craft!.def.name.toLowerCase()}` : ': pick a target'}</div>
             : alert ? <div className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm font-semibold ${alert.good ? 'bg-[#062318]/85 text-emerald-300' : 'bg-[#2a1405]/85 text-orange-300'}`}>{alert.text}</div>
             : war.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{war.aim}</div>}
-          <GunKeys guns={guns} keys onFire={props.onFire} />
+          <div className="flex items-center gap-2">
+            <GunKeys guns={guns} keys onFire={props.onFire} />
+            {hero.effects.phase > 0 && (
+              <button onPointerDown={props.onPhase} title={itemById('phase').text(hero.items.find((o) => o.id === 'phase')!.grade)}
+                className={`pointer-events-auto rounded-md border px-2.5 py-1 text-xs font-semibold ${hero.phaseWait ? 'border-slate-600 bg-[#0a1d2a]/90 text-slate-400' : 'border-violet-300 bg-[#2a1d4a]/90 text-white hover:brightness-125'}`}>Phase {hero.phaseWait ? `${Math.ceil(hero.phaseWait)} s` : '(V)'}</button>
+            )}
+          </div>
           <div className="pointer-events-auto flex gap-2">
-            {ability('guns', '6', <FireSlot guns={guns} onFire={props.onFire} />)}
+            {ability('passive', '6', <FireSlot guns={guns} onFire={props.onFire} />)}
             {ability('skill', '7', works ? <Slot hotkey={`E, ${Math.floor(works.load)} of ${works.hold}`} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={0} total={1} charge={works.load / works.hold} fill="bg-[#1f6a72]" active={!!works.digging} dim={!works.digging && (works.full || !works.moonNear())} onDown={props.onSkillDown} />
               : tricks ? (() => {
                 const { key, active, dim, charge: part, fill } = tricks.button();
@@ -271,7 +292,9 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
               : <Slot hotkey={isWisp ? 'Hold E' : isSolace ? patientName : 'E'} dim={isSolace && !patient} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={war.skillWait()} total={war.skillTotal()} charge={charge} active={charge > 0} onDown={props.onSkillDown} onUp={props.onSkillUp} />)}
             {ability('special', '8', works ? <Slot hotkey={`Q, ${works.priceOf('turret')} crystal`} name={`Turret ${works.turrets}/${works.mostTurrets}`} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} active={works.order?.kind === 'turret'} dim={typeof works.siteFor('turret') === 'string'} onDown={props.onSpecial} />
               : <Slot hotkey="Q" name={setup.special.name} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} onDown={props.onSpecial} />)}
-            {ability('rally', '9', works ? <Slot hotkey={`R, ${works.priceOf('refinery')} crystal`} name="Refinery" hint={upgradeOf(setup, 'rally').text(ranks.rally)} wait={war.specialWait()} total={war.specialTotal()} active={works.order?.kind === 'refinery'} dim={typeof works.siteFor('refinery') === 'string'} onDown={props.onRally} />
+            {ability('ultimate', '9', <Slot hotkey={ranks.ultimate ? 'F' : level < HERO.ultimate[0] ? `From level ${HERO.ultimate[0]}` : 'Learn it with 9'} name={ultimate.name} hint={ultimate.text(Math.max(1, ranks.ultimate))} wait={hero.ult.left > 0 ? 0 : hero.ult.wait} total={hero.ult.full}
+              dim={!ranks.ultimate} active={hero.ult.left > 0} now={!!ranks.ultimate && !hero.ult.wait && !hero.calm} onDown={props.onUltimate} />)}
+            {ability('rally', '', works ? <Slot hotkey={`R, ${works.priceOf('refinery')} crystal`} name="Refinery" hint={upgradeOf(setup, 'rally').text(ranks.rally)} wait={war.specialWait()} total={war.specialTotal()} active={works.order?.kind === 'refinery'} dim={typeof works.siteFor('refinery') === 'string'} onDown={props.onRally} />
               : <Slot hotkey={ranks.rally ? `R, ${crew} ${crew === 1 ? 'ship' : 'ships'}` : 'From level 3'} now={crew >= LEAD.worth && !hero.rallyWait && !hero.calm} name="Rally" hint={upgradeOf(setup, 'rally').text(Math.max(1, ranks.rally))} wait={hero.rallyWait} total={war.rallyTotal()} dim={!ranks.rally || (!crew && !hero.rallyWait)} active={hero.rally > 0} onDown={props.onRally} />)}
           </div>
           <div className="w-full">
@@ -302,6 +325,19 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
     </div>
   );
 };
+
+/** What each thing that a hero can do is worth at the moment, in experience. */
+function pays(war: WarController): [string, string][] {
+  const [me, rival] = [war.player, war.heroes[1]];
+  const mult = 1 + me.effects.learn;
+  const xp = (n: number) => `${Math.round(n * mult)} XP`;
+  const camp = war.camps.sites.filter((s) => s.mobs.length && s.def.kind !== 'great').map((s) => s.mobs.reduce((sum, m) => sum + m.craft!.def.xp * worthFor(me, m.mob!.level), 0));
+  return [
+    ['A camp', camp.length ? `up to ${xp(Math.max(...camp))}` : 'none left'],
+    ['An enemy miner', xp(CRAFT.miner.xp)], ['An enemy cruiser', xp(CRAFT.cruiser.xp)], ['The same near your station', xp(CRAFT.cruiser.xp * (1 + REWARD.defence.more))],
+    ['An enemy refinery', xp(CRAFT.refinery.xp)], ['The enemy captain', xp(prizeFor(me, rival, true).xp)], ['The Glass Colossus', xp(COLOSSUS_DEF.xp * WILD.worth)],
+  ];
+}
 
 /** The whole war at a glance: the map and what both fleets have. */
 const BigMap: React.FC<{ war: WarController; onClose: () => void }> = ({ war, onClose }) => {
@@ -341,13 +377,17 @@ const BigMap: React.FC<{ war: WarController; onClose: () => void }> = ({ war, on
                 </React.Fragment>
               ))}
             </div>
-            <div className="mt-4 space-y-1.5 text-xs text-slate-300">
+            <div className="mt-3 text-xs font-semibold text-white">What teaches your captain most</div>
+            <div className="mt-1 space-y-0.5 text-xs text-slate-300">
+              {pays(war).map(([what, xp]) => <div key={what} className="flex justify-between gap-2"><span>{what}</span><span className="whitespace-nowrap tabular-nums text-[#c9a7ff]">{xp}</span></div>)}
+            </div>
+            <div className="mt-3 space-y-1 text-xs text-slate-300">
               <div className="flex items-center gap-2"><i className="h-2.5 w-2.5 rotate-45 bg-slate-200" />Station</div>
               <div className="flex items-center gap-2"><i className="h-2 w-2 rounded-full bg-slate-200" />Ship</div>
               <div className="flex items-center gap-2"><i className="h-3 w-3 rounded-full border-2 border-white bg-[#ff4a3a]" />Enemy hero</div>
               <div className="flex items-center gap-2"><i className="h-2.5 w-3 [clip-path:polygon(50%_0,100%_100%,0_100%)]" style={{ background: WILD.color }} />Camp, hollow once it is cleared</div>
               <div className="flex items-center gap-2"><i className="h-0 w-4 border-t-2 border-dashed border-[#ffd05c]" />Plans of your fleet</div>
-              <p className="pt-1 leading-snug">You see enemies within {WAR.sight} m of your ships and stations. Inside a belt you are hidden from everybody who is not close.</p>
+              <div className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full border-2 border-[#ffe08a]" />Relic Keepers, they drop a relic</div>
             </div>
           </div>
         </div>

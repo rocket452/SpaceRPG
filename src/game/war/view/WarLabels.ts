@@ -118,7 +118,10 @@ export class WarLabels extends MobLabels<FloatKind> {
       }
       y -= 12;
     }
-    if (craft && craft.stalled > 0 && !ship.mob) {
+    if (craft && craft.muted > 0) {
+      this.text('Dark', at.x, y, 12, '#c3acff', 700);
+      y -= 14;
+    } else if (craft && craft.stalled > 0 && !ship.mob) {
       this.text('Engines down', at.x, y, 12, '#ffdf9a', 700);
       y -= 14;
     }

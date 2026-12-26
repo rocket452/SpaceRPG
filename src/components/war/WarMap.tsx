@@ -139,6 +139,14 @@ export const WarMap: React.FC<WarMapProps> = ({ war, size, whole = false, onFly 
       pen.globalAlpha = 1;
       if (!whole && !great) mobs.forEach((m) => dot(m.position.x, m.position.z, 2.3, m.id === me.targetId ? '#ffffff' : WILD.color));
       if (whole && great) text(def.name, px, py - 12, WILD.color, 700, 12);
+      if (def.kind === 'rare' && mobs.length) {
+        pen.beginPath();
+        pen.arc(px, py, r + 5, 0, Math.PI * 2);
+        pen.strokeStyle = '#ffe08a';
+        pen.lineWidth = 2;
+        pen.stroke();
+        if (whole) text('Relic', px, py - 14, '#ffe08a', 700, 12);
+      }
     });
     war.all.forEach(mark);
     // What the fleet is up to: a line from the ships to their goal, and a mark there

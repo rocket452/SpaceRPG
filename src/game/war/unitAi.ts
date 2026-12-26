@@ -17,6 +17,12 @@ export function runCraft(war: WarController, ship: ShipEntity, dt: number) {
     ship.subsystems.engines = craft.stalled > 0 ? 25 : 100;
   }
   if (craft.built < 1) return;
+  if (war.time > craft.until) return war.retire(ship);
+  if (craft.muted > 0) {
+    craft.muted -= dt;
+    if (!craft.station) ship.targetSpeed = ship.targetAngularVelocity = 0;
+    return;
+  }
   recover(war, ship, craft, dt);
   if (craft.def.guns.length) {
     craft.lookIn -= dt;
@@ -51,6 +57,8 @@ function recover(war: WarController, ship: ShipEntity, craft: Craft, dt: number)
 function choose(war: WarController, ship: ShipEntity, craft: Craft): ShipEntity | null {
   const { def, station } = craft;
   const side = war.sideOf(ship);
+  // It cannot look away from a Rampart that draws its fire
+  if (craft.drawn && craft.drawn.until > war.time && !craft.drawn.to.isDestroyed && !station) return craft.drawn.to;
   const fleet = war.fleetOf.get(ship);
   const reach = Math.max(...def.guns.map((g) => g.reach));
   const see = station ? reach + 4 : Math.max(reach + 12, fleet?.mode === 'fight' ? 105 : 78);
@@ -146,6 +154,14 @@ function steer(war: WarController, ship: ShipEntity, craft: Craft) {
   }
   if (order.do === 'wait') return void go(war, ship, order.at, 0.7);
 
+  if (order.do === 'escort') {
+    const hero = war.find(order.hero);
+    if (!hero) return void (ship.targetSpeed = 0);
+    if (foe && !foe.isDestroyed && gap(foe.position, hero.position) < 80) return fight(war, ship, craft, foe);
+    const way = hero.rotation.y + craft.turn * (1.4 + craft.loads.length * 0.2) + (ship.id.charCodeAt(ship.id.length - 1) % 5) * 0.7;
+    return void go(war, ship, { x: hero.position.x + Math.sin(way) * 13, z: hero.position.z + Math.cos(way) * 13 });
+  }
+
   const fleet = war.fleetOf.get(ship);
   if (!fleet) return;
   const place = fleet.place(ship);
@@ -209,6 +225,7 @@ function fight(war: WarController, ship: ShipEntity, craft: Craft, foe: ShipEnti
 function mine(war: WarController, ship: ShipEntity, craft: Craft, dt: number) {
   const { works } = craft;
   const steering = craft.steerIn <= 0;
+  if (craft.step === 'dig' || craft.step === 'drop') dt *= craft.haste;
   if (steering) craft.steerIn = 0.12;
   const home = war.commanders[war.sideOf(ship)].spot([24, 40]);
   if (!works || works.isDestroyed) {

@@ -1,5 +1,5 @@
 /** The two hero ships: the player's and that of the enemy captain. They play by the same rules. */
-import type { ShipEntity } from '../../types';
+import type { ShipClass, ShipEntity } from '../../types';
 import { type Jump, noJump } from '../jumpDrive';
 import { isGun } from '../shipGuns';
 import { SIDES } from '../shieldRecharge';
@@ -10,16 +10,22 @@ import { HARROW, HARROW_TEXTS } from './harrow';
 import { MAGPIE, MAGPIE_TEXTS } from './magpie';
 import { type Works, WORKS } from './mason';
 import { RAMPART, RAMPART_TEXTS } from './rampart';
+import { PASSIVES } from './passives';
+import { relicById } from './relics';
 import { HELP } from './support';
 import { RANK_WAIT, type Tricks, type WarShip } from './tricks';
+import { noUltimate, type Ultimate, ULTIMATES } from './ultimates';
 import { Side, TEAM, WAR } from './warData';
 
 export const HERO = {
   maxLevel: 12,
-  hull: 0.09, shield: 0.08, damage: 0.07, // per level
+  /** Every level adds this share of what the ship had at level 1. */
+  hull: 0.07, shield: 0.06, damage: 0.04, recharge: 0.03,
   /** Seconds until a lost ship is back, and more per level. */
   respawn: 7, respawnLevel: 1.4,
   rally: { reach: 90, damage: [0.25, 0.35, 0.5], shelter: 0.2, time: [8, 10, 12], cooldown: 50 },
+  /** Levels at which a Rally gets stronger by itself, the refineries of a Mason get better, and an ultimate can take another point. */
+  leads: [3, 7, 11], founds: [1, 4, 8], ultimate: [6, 9, 12],
 };
 /**
  * What the war changes about the ships of the other maps, so that each of them is worth taking. Here a crowd
@@ -31,11 +37,13 @@ export const FIT: Record<string, { hull: number; shield: number; damage: number 
   sanctuary_support: { hull: 1.06, shield: 1.06, damage: 1.05 },
 };
 const AS_IS = { hull: 1, shield: 1, damage: 1 };
-export const xpToNext = (level: number) => 80 + 42 * (level - 1);
+/** Quick at first, so that the ultimate comes in time for the first big fights. The last levels belong to the end of the war. */
+export const xpToNext = (level: number) => 65 + 20 * (level - 1) + 9 * (level - 1) ** 2;
 
-export type Track = 'guns' | 'skill' | 'special' | 'rally';
-export const TRACKS: Track[] = ['guns', 'skill', 'special', 'rally'];
-export const MOST: Record<Track, number> = { guns: 4, skill: 4, special: 4, rally: 3 };
+/** What a point can go into. The order is that of the keys 6 to 9. */
+export type Track = 'passive' | 'skill' | 'special' | 'ultimate';
+export const TRACKS: Track[] = ['passive', 'skill', 'special', 'ultimate'];
+export const MOST: Record<Track, number> = { passive: 4, skill: 4, special: 4, ultimate: 3 };
 
 export interface Hero {
   ship: ShipEntity;
@@ -46,7 +54,8 @@ export interface Hero {
   credits: number;
   /** Not spent yet. */
   points: number;
-  ranks: Record<Track, number>;
+  /** The Rally of a combat ship, and the refineries of a Mason, get better by themselves. */
+  ranks: Record<Track | 'rally', number>;
   items: Owned[];
   effects: Effects;
   /** What all its damage is multiplied by. */
@@ -70,6 +79,24 @@ export interface Hero {
   joining: boolean;
   /** How often it led ships with a Rally. */
   rallied: number;
+  ult: Ultimate;
+  /** Finds from the Relic Keepers, and the one that it carries. */
+  relics: string[];
+  relic: string | null;
+  /** Seconds until the emergency capacitor, the Glass Heart and the phase drive are ready again. */
+  rescueWait: number;
+  heartWait: number;
+  phaseWait: number;
+  /** Seconds in which nothing hits it, after a jump of the phase drive. */
+  phased: number;
+  /** What it destroyed since it was last shot down. The other side gets a bounty for that. */
+  streak: number;
+  /** The ship as it was before an Overdrive. */
+  usual: ShipClass | null;
+  /** Enemies around a Meridian. */
+  pressed: number;
+  /** An enemy that forces it to fight them. */
+  drawn: { to: ShipEntity; until: number } | null;
   /** Seconds that the guns of a Wisp hit harder after its burst. */
   surge: number;
   kills: number;
@@ -105,8 +132,9 @@ export const SKILL = {
   wave: [0, 1, 1.35, 1.75, 2.2],
 };
 const pc = (n: number) => `${Math.round(n * 100)}%`;
-export function upgradeOf(setup: WarShip, track: Track): Upgrade {
-  if (track === 'guns') return { name: 'Guns', text: (r) => `All your damage up by ${10 * r}%` };
+export function upgradeOf(setup: WarShip, track: Track | 'rally'): Upgrade {
+  if (track === 'passive') return PASSIVES[setup.classId];
+  if (track === 'ultimate') return ULTIMATES[setup.classId];
   if (track === 'rally' && setup.classId === 'works_mason') {
     return { name: 'Refinery', text: (r) => `Builds a refinery beside a moon, paid by your fleet${r > 1 ? `, ${pc(1 - WORKS.price[r])} cheaper and faster. ${WORKS.miners[r] > 1 ? `${WORKS.miners[r]} miners come` : 'A miner comes'} with it` : ''}` };
   }
@@ -134,10 +162,9 @@ export function buildHero(id: string, name: string, setup: WarShip, side: Side, 
   ship.team = TEAM[side];
   if (side === 'cinder') ship.faction = 'cinder';
   const hero: Hero = {
-    ship, setup, side, level: 1, xp: 0, credits: WAR.credits, points: 1, ranks: { guns: 0, skill: 1, special: 1, rally: 0 }, items: [], effects: { ...NOTHING }, damage: 1,
-    jump: noJump(), lastHit: -99, lastShot: -99, calm: true, docked: true, hidden: false, gone: 0, rally: 0, rallyWait: 0, rallyFull: 0, joining: false, rallied: 0, surge: 0, kills: 0, hunted: 0, hurt: { engines: 0, weapons: 0, shields: 0 }, deaths: 0, dealt: 0, back: 0, mended: 0, owed: 0, works: null, tricks: null, slip: 0,
+    ship, setup, side, level: 1, xp: 0, credits: WAR.credits, points: 1, ranks: { passive: 0, skill: 1, special: 1, ultimate: 0, rally: 0 }, items: [], effects: { ...NOTHING }, damage: 1,
+    jump: noJump(), lastHit: -99, lastShot: -99, calm: true, docked: true, hidden: false, gone: 0, rally: 0, rallyWait: 0, rallyFull: 0, joining: false, rallied: 0, ult: noUltimate(), usual: null, relics: [], relic: null, rescueWait: 0, heartWait: 0, phaseWait: 0, phased: 0, streak: 0, pressed: 0, drawn: null, surge: 0, kills: 0, hunted: 0, hurt: { engines: 0, weapons: 0, shields: 0 }, deaths: 0, dealt: 0, back: 0, mended: 0, owed: 0, works: null, tricks: null, slip: 0,
   };
-  if (setup.classId === 'works_mason') hero.ranks.rally = 1; // its refinery
   tune(hero, true);
   return hero;
 }
@@ -145,10 +172,11 @@ export function buildHero(id: string, name: string, setup: WarShip, side: Side, 
 /** Sets what the ship can do from its level, upgrades and items. `whole` also repairs it, otherwise it keeps its share. */
 export function tune(hero: Hero, whole = false) {
   const { ship, setup, level, ranks } = hero;
-  const e = (hero.effects = effectsOf(hero.items));
+  ranks.rally = Math.max(ranks.rally, (hero.works || setup.classId === 'works_mason' ? HERO.founds : HERO.leads).filter((l) => l <= level).length);
+  const e = (hero.effects = effectsOf(hero.items, hero.relic ? relicById(hero.relic).gives : {}));
   const up = level - 1;
   const fit = FIT[setup.classId] ?? AS_IS;
-  hero.damage = fit.damage * (1 + HERO.damage * up) * (1 + 0.1 * ranks.guns) * (1 + e.damage);
+  hero.damage = fit.damage * (1 + HERO.damage * up) * (1 + e.damage);
 
   const hull = Math.round(setup.hull * fit.hull * (1 + HERO.hull * up) * (1 + e.hull));
   ship.hull = whole ? hull : (ship.hull / ship.maxHull) * hull;
@@ -161,7 +189,7 @@ export function tune(hero: Hero, whole = false) {
     arc.max = most;
   });
   const { to = null, quiet = { front: 99, port: 99, back: 99, starboard: 99 } } = ship.recharge ?? {};
-  ship.recharge = { to, quiet, stream: 0.032 * (1 + e.recharge) };
+  ship.recharge = { to, quiet, stream: 0.032 * (1 + HERO.recharge * up) * (1 + e.recharge) };
 
   const before = ship.weapons.map((w) => `${w.id}${w.range}`).join();
   const waits = new Map(ship.weapons.map((w) => [w.id, w.currentCooldown]));
@@ -201,10 +229,9 @@ export function learn(hero: Hero, xp: number): boolean {
   return up;
 }
 
-export const rallyRank = (level: number) => Math.min(MOST.rally, Math.floor(level / 3));
-/** Whether a point can go into this ability now. Rally opens at levels 3, 6 and 9, and the refinery of a Mason gets better at 3 and 6. */
+/** Whether a point can go into this ability now. An ultimate has to wait for its levels. */
 export const canRaise = (hero: Hero, track: Track) =>
-  hero.points > 0 && hero.ranks[track] < (track === 'rally' ? Math.min(MOST.rally, rallyRank(hero.level) + (hero.works ? 1 : 0)) : MOST[track]);
+  hero.points > 0 && hero.ranks[track] < (track === 'ultimate' ? HERO.ultimate.filter((l) => l <= hero.level).length : MOST[track]);
 export function raise(hero: Hero, track: Track): boolean {
   if (!canRaise(hero, track)) return false;
   hero.points--;

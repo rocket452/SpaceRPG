@@ -18,7 +18,7 @@ export const LEAD = {
   patience: 14,
 };
 
-const fights = (s: ShipEntity) => !s.craft!.station && (s.craft!.def.power > 0);
+const fights = (s: ShipEntity) => !s.craft!.station && s.craft!.def.power > 0 && s.craft!.kind !== 'drone';
 /** The warships that a Rally reaches from here. */
 export const followers = (war: WarController, { side, ship }: Hero): ShipEntity[] =>
   war.crafts[side].filter((s) => fights(s) && gap(s.position, ship.position) < HERO.rally.reach);

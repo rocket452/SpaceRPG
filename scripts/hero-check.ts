@@ -1,0 +1,367 @@
+/**
+ * Checks what makes the captains of Glass Moons heroes: levels, passives, ultimates, items, relics and rewards. Ends with an error if one fails.
+ *
+ *   npx tsx scripts/hero-check.ts
+ */
+import { soundManager } from '../src/audio/soundManager';
+import { SIDES } from '../src/game/shieldRecharge';
+import { WILD } from '../src/game/war/campData';
+import { gap, health } from '../src/game/war/craft';
+import { canRaise, type Hero, HERO, learn, MOST, raise, TRACKS, tune, upgradeOf, xpToNext } from '../src/game/war/heroes';
+import { ITEMS, itemById, itemsFor, ROOM } from '../src/game/war/items';
+import { PASSIVE, PASSIVES } from '../src/game/war/passives';
+import { RELIC, RELICS } from '../src/game/war/relics';
+import { bountyOn, prizeFor, REWARD, worthFor } from '../src/game/war/rewards';
+import { ULTIMATE, ULTIMATES } from '../src/game/war/ultimates';
+import { WarController } from '../src/game/war/WarController';
+import type { CraftKind, Side } from '../src/game/war/warData';
+import { WAR_SHIPS } from '../src/game/war/warShips';
+import type { ShipEntity } from '../src/types';
+
+if (!soundManager.getMuted()) soundManager.toggleMute();
+let failed = 0;
+const check = (what: string, ok: boolean, found?: unknown) => {
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok   ' : 'WRONG'} ${what}${ok || found === undefined ? '' : `: ${JSON.stringify(found)}`}`);
+};
+const near = (a: number, b: number, off = 0.02) => Math.abs(a - b) <= off * Math.max(1, Math.abs(b));
+
+/** An empty corner of the map, and a few ships that stay where they are put. */
+const HERE = { x: -300, z: -100 };
+function arena(classId: string, level = 1, rival = 'vector_dragoon') {
+  const war = new WarController(classId, 'even', { rival });
+  const engine = war.createEngine();
+  const me = war.player;
+  let xp = 0;
+  for (let l = 1; l < level; l++) xp += xpToNext(l);
+  if (xp) learn(me, xp);
+  const put = (ship: ShipEntity, x: number, z: number, way = 0) => {
+    Object.assign(ship.position, { x: HERE.x + x, z: HERE.z + z });
+    ship.rotation.y = way;
+    ship.speed = ship.targetSpeed = 0;
+    ship.waypoint = null;
+  };
+  put(me.ship, 0, 0);
+  const add = (side: Side, kind: CraftKind, x: number, z: number) => {
+    const ship = war.add(kind, side, { x: HERE.x + x, z: HERE.z + z }, side === 'tide' ? 0 : Math.PI);
+    ship.craft!.order = { do: 'wait', at: { x: ship.position.x, z: ship.position.z } };
+    return ship;
+  };
+  const run = (seconds: number) => {
+    for (let t = 0; t < seconds; t += 1 / 20) engine.update(1 / 20);
+  };
+  return { war, engine, me, rival: war.heroes[1], put, add, run };
+}
+const strength = (s: ShipEntity) => s.hull + SIDES.reduce((sum, k) => sum + s.shields[k].current, 0);
+const own = (hero: Hero, id: string, grade = 1) => {
+  hero.items.push({ id, grade });
+  tune(hero);
+};
+
+// ---------------------------------------------------------------- Levels and points
+{
+  const { me } = arena('raider_magpie');
+  const [hull, shield, damage, stream] = [me.ship.maxHull, me.ship.shields.front.max, me.damage, me.ship.recharge!.stream];
+  learn(me, xpToNext(1) * 1.0001);
+  check('a level gives a point', me.level === 2 && me.points === 2);
+  for (let l = 2; l < 10; l++) learn(me, xpToNext(l));
+  check('nine levels add up from the first', me.level === 10 && near(me.ship.maxHull / hull, 1.63) && near(me.ship.shields.front.max / shield, 1.54) && near(me.damage / damage, 1.36) && near(me.ship.recharge!.stream / stream, 1.27),
+    [me.level, me.ship.maxHull / hull, me.damage / damage]);
+  const open = (level: number) => {
+    const { me: hero } = arena('raider_magpie', level);
+    let n = 0;
+    while (raise(hero, 'ultimate')) n++;
+    return n;
+  };
+  check('an ultimate opens at 6, 9 and 12', [5, 6, 8, 9, 11, 12].map(open).join() === '0,1,1,2,2,3', [5, 6, 8, 9, 11, 12].map(open));
+  const { me: top } = arena('siege_harrow', 12);
+  while (TRACKS.some((t) => raise(top, t)));
+  check('twelve levels are not enough for everything', top.points === 0 && TRACKS.reduce((sum, t) => sum + top.ranks[t], 0) < TRACKS.reduce((sum, t) => sum + MOST[t], 0) && top.ranks.rally === 3, top.ranks);
+  check('no more after the last level', !learn(top, 99999) && top.level === HERO.maxLevel && !canRaise(top, 'skill'));
+  check('every ship has a passive and an ultimate of its own', new Set(WAR_SHIPS.map((s) => ULTIMATES[s.classId].name)).size === 7 && new Set(WAR_SHIPS.map((s) => PASSIVES[s.classId].name)).size === 7);
+  const texts = WAR_SHIPS.flatMap((s) => TRACKS.flatMap((t) => Array.from({ length: MOST[t] }, (_, i) => upgradeOf(s, t).text(i + 1))));
+  check('every rank says what it does', texts.every((t) => t.length > 20 && !/undefined|NaN/.test(t)), texts.filter((t) => /undefined|NaN/.test(t)));
+}
+
+// ---------------------------------------------------------------- Ultimates
+{
+  const { war, me, put, add, run } = arena('vanguard_brawler', 6);
+  check('nothing happens before it is learned', !war.useUltimate() && me.ult.left === 0);
+  raise(me, 'ultimate');
+  const [inside, outside] = [add('tide', 'cruiser', 20, 0), add('tide', 'cruiser', 90, 0)];
+  check('the Fortress opens', war.useUltimate() && me.ult.left === ULTIMATE.fortress.time[1] && !war.useUltimate());
+  run(0.4);
+  check('it protects the ships in it, and nobody else', inside.craft!.shelter < 0.6 && outside.craft!.shelter === 1, [inside.craft!.shelter, outside.craft!.shelter]);
+  inside.shields.front.current = 0;
+  run(2);
+  check('and brings their shields back', inside.shields.front.current > 4, inside.shields.front.current);
+  run(8);
+  check('then it is gone, and takes a while', me.ult.left === 0 && me.ult.wait > 90 && inside.craft!.shelter === 1, me.ult);
+  put(me.ship, 0, 0);
+}
+{
+  const { war, me, run } = arena('vector_dragoon', 6);
+  raise(me, 'ultimate');
+  const { maxSpeed, turnRate } = me.ship.shipClass;
+  war.useUltimate();
+  check('Overdrive makes a Wisp faster', near(me.ship.shipClass.maxSpeed / maxSpeed, 1.4) && near(me.ship.shipClass.turnRate / turnRate, 1.45));
+  me.ship.weapons[0].currentCooldown = 3;
+  run(1);
+  check('and its guns load faster', me.ship.weapons[0].currentCooldown < 1.6, me.ship.weapons[0].currentCooldown);
+  run(9.5);
+  check('and leaves nothing behind', me.ship.shipClass.maxSpeed === maxSpeed && !me.usual, me.ship.shipClass.maxSpeed);
+  me.ult.wait = 0;
+  war.useUltimate();
+  war['fall'](me, war.heroes[1].ship);
+  check('not even when the ship is lost', me.ship.shipClass.maxSpeed === maxSpeed && me.ult.left === 0);
+}
+{
+  const { war, me, put, add, run } = arena('sanctuary_support', 6);
+  raise(me, 'ultimate');
+  const hurt = add('tide', 'battleship', 20, 0);
+  hurt.hull = 300;
+  const xp = me.xp;
+  war.useUltimate();
+  put(me.ship, 0, -200);
+  run(6);
+  check('the Restoration stays where it was opened', gap(me.ult.at, HERE) < 1 && hurt.hull > 390, hurt.hull);
+  check('and is paid for', me.mended > 0 && (me.xp > xp || me.owed > 0));
+}
+{
+  const { war, me, add, run } = arena('works_mason', 6);
+  raise(me, 'ultimate');
+  const before = war.commanders.tide.armed.length;
+  const foe = add('cinder', 'frigate', 0, 45);
+  const full = strength(foe);
+  war.useUltimate();
+  const drones = war.crafts.tide.filter((s) => s.craft!.kind === 'drone');
+  check('the Mobile Yard launches drones that the commander does not count', drones.length === 3 && war.commanders.tide.armed.length === before);
+  run(8);
+  check('they fight', foe.isDestroyed || strength(foe) < full - 40, strength(foe));
+  run(18.5);
+  check('and leave', !war.crafts.tide.some((s) => s.craft!.kind === 'drone'));
+}
+{
+  const { war, me, rival, put, add, run } = arena('raider_magpie', 6);
+  raise(me, 'ultimate');
+  const [foe, turret] = [add('cinder', 'cruiser', 0, 34), add('cinder', 'turret', 20, 40)];
+  put(rival.ship, -30, 20);
+  const friend = add('tide', 'cruiser', 8, 10);
+  const full = strength(friend);
+  war.useUltimate();
+  const loads = rival.ship.weapons[0].currentCooldown;
+  run(1.7);
+  check('in a Blackout nobody around shoots', strength(friend) === full && foe.craft!.muted > 0 && turret.craft!.muted > 0 && loads > 1.5, [full - strength(friend), loads]);
+  check('and nobody sees the Magpie', me.slip > 0 && !war.canSee('cinder', me.ship));
+  run(7);
+  check('then they shoot again', strength(friend) < full && !(foe.craft!.muted > 0), full - strength(friend));
+}
+{
+  const { war, me, add, run } = arena('siege_harrow', 6);
+  raise(me, 'ultimate');
+  const station = add('cinder', 'lab', 0, 100);
+  me.ship.targetId = station.id;
+  const full = strength(station);
+  check('a Barrage goes to a target far away', war.useUltimate() && me.ult.shells.every((s) => gap(s, station.position) < ULTIMATE.barrage.spread));
+  run(1);
+  check('the shells take a moment', strength(station) === full);
+  run(5);
+  check('and then they hit hard', full - strength(station) > 600 && me.ult.left === 0, full - strength(station));
+}
+{
+  const { war, me, rival, put, add, run } = arena('guard_rampart', 6);
+  raise(me, 'ultimate');
+  const friend = add('tide', 'frigate', 6, 30);
+  const foes = [add('cinder', 'cruiser', 0, 50), add('cinder', 'cruiser', 14, 50)];
+  put(rival.ship, 30, 30);
+  run(0.8);
+  const before = war['shelterOf'](me);
+  war.useUltimate();
+  run(1.2);
+  check('everybody has to shoot at the Rampart', foes.every((f) => f.craft!.foe === me.ship) && rival.drawn?.to === me.ship && !friend.isDestroyed, foes.map((f) => f.craft!.foe?.id));
+  check('it takes much less meanwhile', near(war['shelterOf'](me) / before, 0.45));
+  const one = foes[0];
+  const had = strength(one);
+  war['strike'](one, me.ship, 200, one.position);
+  check('and throws a part of it back', strength(one) < had - 10, had - strength(one));
+  run(7);
+  check('until it is over', foes.every((f) => f.craft!.drawn!.until < war.time));
+}
+
+// ---------------------------------------------------------------- Passives
+{
+  const { war, me, add, run } = arena('vanguard_brawler', 3);
+  raise(me, 'passive');
+  const alone = war['shelterOf'](me);
+  [0, 1, 2, 3, 4, 5].forEach((i) => add('cinder', 'frigate', -25 + i * 10, 48));
+  run(0.3);
+  check('a Meridian among enemies stands firm', me.pressed === PASSIVE.firm.most && war['shelterOf'](me) < alone, me.pressed);
+}
+{
+  const { war, me, add } = arena('vector_dragoon', 3);
+  const foe = add('cinder', 'battleship', 0, 30);
+  foe.maxHull = 1e6;
+  const hit = () => {
+    foe.shields.front.current = 0;
+    foe.hull = foe.maxHull;
+    return Array.from({ length: 30 }, () => war.hit(me, foe, 40, 'phaser_beam')).reduce((a, b) => a + b, 0);
+  };
+  const before = hit();
+  raise(me, 'passive');
+  check('a Wisp sees the broken side', near(hit() / before, 1.18, 0.05));
+}
+{
+  const { war, me, add, run } = arena('sanctuary_support', 3);
+  raise(me, 'passive');
+  const [close, far] = [add('tide', 'battleship', 30, 0), add('tide', 'battleship', 0, -100)];
+  [close, far].forEach((s) => {
+    s.hull = 500;
+    s.craft!.lastHit = war.time + 99;
+  });
+  run(4);
+  check('ships near a Solace repair themselves', close.hull > 509 && far.hull === 500, [close.hull, far.hull]);
+}
+{
+  const { war, me, add } = arena('raider_magpie', 3);
+  raise(me, 'passive');
+  me.tricks!.skillLeft = me.tricks!.specialLeft = 9;
+  const credits = me.credits;
+  war.hit(me, add('cinder', 'frigate', 0, 20), 5000, 'phaser_beam');
+  check('a Magpie is ready sooner after every ship, and paid better', me.tricks!.skillLeft === 7 && me.tricks!.specialLeft === 7 && me.credits - credits === Math.round(Math.round(55 * 0.4) * 1.15), me.credits - credits);
+}
+{
+  const { war, me, add } = arena('siege_harrow', 3);
+  const total = (far: number) => {
+    const foe = add('cinder', 'battleship', 0, far);
+    return Array.from({ length: 25 }, () => {
+      foe.hull = foe.maxHull;
+      return war.hit(me, foe, 40, 'phaser_beam');
+    }).reduce((a, b) => a + b, 0);
+  };
+  raise(me, 'passive');
+  check('a Harrow hits harder from far away', near(total(60) / total(12), 1.14, 0.06));
+}
+{
+  const { me, add, run } = arena('guard_rampart', 3);
+  raise(me, 'passive');
+  const [warship, miner] = [add('tide', 'cruiser', 20, 0), add('tide', 'miner', -20, 0)];
+  run(0.4);
+  check('a Rampart shares its armour with warships', near(warship.craft!.shelter, 1 - PASSIVE.shared.shelter[1]) && miner.craft!.shelter === 1, warship.craft!.shelter);
+}
+{
+  const { me, add, run } = arena('works_mason', 3);
+  raise(me, 'passive');
+  const [miner, warship] = [add('tide', 'miner', -20, 0), add('tide', 'cruiser', 20, 0)];
+  run(0.4);
+  check('miners near a Mason work faster', near(miner.craft!.haste, 1.25) && miner.craft!.haste === warship.craft!.haste);
+}
+
+// ---------------------------------------------------------------- Items
+{
+  const { war, me, add, put, run } = arena('vanguard_brawler');
+  check('the overcharger is only for ships that carry crystal', itemsFor('works_mason').length === itemsFor('siege_harrow').length + 1 && itemsFor('raider_magpie').some((i) => i.id === 'dig'));
+  put(me.ship, 300, -300);
+  me.docked = true;
+  me.credits = 9999;
+  check('and nobody else can buy it', !war.buy(me, itemById('dig')) && war.buy(me, itemById('optics')));
+  me.items = [];
+  put(me.ship, 0, 0);
+
+  own(me, 'rescue');
+  const foe = add('cinder', 'cruiser', 0, 30);
+  me.ship.shields.front.current = 1;
+  war['strike'](foe, me.ship, 40, me.ship.position);
+  check('an emergency capacitor brings a side back', near(me.ship.shields.front.current / me.ship.shields.front.max, 0.5) && me.rescueWait > 40, me.ship.shields.front);
+  me.ship.shields.front.current = 1;
+  war['strike'](foe, me.ship, 40, me.ship.position);
+  check('but not twice in a row', me.ship.shields.front.current === 0);
+
+  own(me, 'mirror', 3);
+  const had = strength(foe);
+  war['strike'](foe, me.ship, 100, me.ship.position);
+  check('reflective plating hits whoever fired', near(had - strength(foe), 35, 0.12), had - strength(foe));
+  foe.shields.front.current = 0;
+  foe.hull = 5;
+  const kills = me.kills;
+  war['strike'](foe, me.ship, 100, me.ship.position);
+  check('and can finish them off', foe.isDestroyed && me.kills === kills + 1);
+
+  own(me, 'phase');
+  const from = { ...me.ship.position };
+  const other = add('cinder', 'cruiser', 0, 90);
+  check('a phase drive jumps ahead', war.usePhase() && near(gap(from, me.ship.position), 34) && !war.usePhase());
+  const whole = strength(me.ship);
+  war['strike'](other, me.ship, 100, me.ship.position);
+  check('and nothing hits the ship meanwhile', strength(me.ship) === whole, whole - strength(me.ship));
+  run(1.2);
+  war['strike'](other, me.ship, 100, me.ship.position);
+  check('for a second', strength(me.ship) < whole);
+  check('a ship has four rooms', ROOM === 4 && ITEMS.every((i) => i.prices.length === 3));
+}
+{
+  const { me, war, add, run } = arena('vector_dragoon');
+  own(me, 'banner', 2);
+  const mate = add('tide', 'cruiser', 30, 0);
+  run(0.4);
+  check('a standard leads and protects the fleet', near(mate.craft!.lead, 1.17) && near(mate.craft!.shelter, 0.93), [mate.craft!.lead, mate.craft!.shelter]);
+  const pay = () => {
+    const before = me.credits;
+    war.hit(me, add('cinder', 'cruiser', 0, 20), 9999, 'phaser_beam');
+    return me.credits - before;
+  };
+  const usual = pay();
+  own(me, 'loot', 3);
+  check('a salvage computer finds more credits', near(pay() / usual, 1.85, 0.03));
+}
+
+// ---------------------------------------------------------------- Relics and the camps that have them
+{
+  const { war, me, add, run } = arena('vanguard_brawler');
+  const camps = war.camps.sites.filter((s) => s.def.kind === 'rare');
+  check('two packs of Relic Keepers, one for each half', camps.length === 2 && near(camps[0].def.x, -camps[1].def.x) && camps.every((c) => !c.mobs.length && c.back === WILD.rare));
+  war.time = WILD.rare;
+  run(0.5);
+  check('they come after four minutes', camps.every((c) => c.mobs.length === 4), camps.map((c) => c.mobs.length));
+  Object.assign(me.ship.position, { x: camps[0].def.x, z: camps[0].def.z + 30 });
+  [...camps[0].mobs].forEach((m) => war.camps.lost(m, me.ship));
+  check('whoever clears one finds a relic', me.relics.length === 1 && me.relic === me.relics[0] && !war.heroes[1].relics.length, me.relics);
+  for (let i = 0; i < 9; i++) war.grant(me);
+  check('no relic twice, and only one on board', me.relics.length === RELICS.length && new Set(me.relics).size === RELICS.length && me.relic === me.relics[0]);
+
+  Object.assign(me.ship.position, HERE);
+  const [first, second] = [add('cinder', 'battleship', 0, 30), add('cinder', 'battleship', 20, 30)];
+  war.carry(me, 'lens');
+  const had = strength(second);
+  war.hit(me, first, 100, 'phaser_beam');
+  check('a Twin Lens hits a second enemy', near(had - strength(second), 100 * me.damage * 0.4, 0.08), had - strength(second));
+  war.carry(me, 'heart');
+  me.ship.shields.front.current = 0;
+  me.ship.hull = me.ship.maxHull * 0.27;
+  war['strike'](first, me.ship, me.ship.maxHull * 0.05, me.ship.position);
+  check('a Glass Heart brings half of the hull back', me.ship.hull > me.ship.maxHull * 0.6 && me.heartWait === RELIC.heartWait, me.ship.hull / me.ship.maxHull);
+  war.carry(me, 'crown');
+  const { mined } = war.commanders.tide;
+  first.hull = 1;
+  first.shields.front.current = 0;
+  war.hit(me, first, 100, 'phaser_beam');
+  check('a Pirate Crown pays the fleet', war.commanders.tide.mined - mined === RELIC.crown, war.commanders.tide.mined - mined);
+}
+
+// ---------------------------------------------------------------- What a victory is worth
+{
+  const { war, me, rival } = arena('vanguard_brawler', 4);
+  const even = prizeFor(me, { ...rival, level: 4 } as Hero, true);
+  const higher = prizeFor(me, { ...rival, level: 7 } as Hero, true);
+  check('beating a higher captain teaches more', higher.xp - even.xp === 3 * (REWARD.captain.level + REWARD.above.xp), [even, higher]);
+  rival.streak = 9;
+  check('a streak puts a bounty on a captain', bountyOn(rival) === 9 && prizeFor(me, rival, true).credits > prizeFor(me, { ...rival, streak: 0 } as Hero, true).credits + 150);
+  rival.items.push({ id: 'optics', grade: 2 });
+  const { level } = rival;
+  war['fall'](rival, me.ship);
+  check('losing costs the streak, but no level and no item', rival.streak === 0 && rival.level === level && rival.items.length === 1 && me.streak === 1);
+  check('weak creatures teach a strong captain less', worthFor({ ...me, level: 2 } as Hero, 1) === 1 && worthFor({ ...me, level: 8 } as Hero, 1) < 0.6 && worthFor({ ...me, level: 12 } as Hero, 1) === REWARD.weak.least);
+  check('the ship is as good as new', health(me.ship) > 0.9);
+}
+
+console.log(failed ? `${failed} failed` : 'all fine');
+process.exit(failed ? 1 : 0);

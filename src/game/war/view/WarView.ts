@@ -18,6 +18,7 @@ import { poseColossus } from './colossusModel';
 import { buildWarModel } from './warModels';
 import { SeamMark } from './SeamMark';
 import { TrickMarks } from './TrickMarks';
+import { UltimateMarks } from './UltimateMarks';
 import { WarLabels } from './WarLabels';
 import { WarScenery } from './WarScenery';
 
@@ -42,6 +43,7 @@ export class WarView implements MapView {
   /** Ground that the wild ones marked, and where to be. */
   private readonly marks: MobMarks;
   private readonly tricks: TrickMarks;
+  private readonly ultimates: UltimateMarks;
   /** Only for a Mason. */
   private readonly seam: SeamMark | null;
   private readonly before: { fog: THREE.Scene['fog'] };
@@ -54,7 +56,8 @@ export class WarView implements MapView {
     this.scenery = new WarScenery(war);
     this.marks = new MobMarks(war.camps);
     this.tricks = new TrickMarks(war);
-    this.group.add(this.tricks.group);
+    this.ultimates = new UltimateMarks(war);
+    this.group.add(this.tricks.group, this.ultimates.group);
     this.seam = war.player.works ? new SeamMark() : null;
     if (this.seam) this.group.add(this.seam.group);
     [this.ring, this.care, ...this.rallies].forEach((mesh) => (mesh.rotation.x = -Math.PI / 2));
@@ -115,7 +118,7 @@ export class WarView implements MapView {
       const { angularVelocity = 0 } = (ship as { flightState?: { angularVelocity: number } }).flightState ?? {};
       model.position.set(ship.position.x, ship.position.y + Math.sin(time * 0.8 + phase) * 0.2, ship.position.z);
       model.rotation.y = ship.rotation.y;
-      model.rotation.z = THREE.MathUtils.lerp(model.rotation.z, craft.stalled > 0 ? 0.3 * Math.sin(phase) : -angularVelocity * (craft.def.size === 'large' ? 0.14 : 0.3), 0.08);
+      model.rotation.z = THREE.MathUtils.lerp(model.rotation.z, craft.stalled > 0 || craft.muted > 0 ? 0.3 * Math.sin(phase) : -angularVelocity * (craft.def.size === 'large' ? 0.14 : 0.3), 0.08);
       model.scale.setScalar(Math.min(1, 0.05 + craft.age * 1.2));
     }
     if (craft.kind === 'miner') {
@@ -157,6 +160,7 @@ export class WarView implements MapView {
     this.scenery.update(war);
     this.seam?.update(war, dt);
     this.tricks.update(dt);
+    this.ultimates.update(dt);
 
     const target = war.find(me.targetId);
     this.ring.visible = !!target;

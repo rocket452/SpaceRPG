@@ -2,7 +2,7 @@
 import type { ShieldArcKey, WarModel } from '../../types';
 
 export type Side = 'tide' | 'cinder';
-export type ShipKind = 'miner' | 'builder' | 'tender' | 'frigate' | 'cruiser' | 'bombard' | 'battleship';
+export type ShipKind = 'miner' | 'builder' | 'tender' | 'frigate' | 'cruiser' | 'bombard' | 'battleship' | 'drone';
 export type StationKind = 'command' | 'refinery' | 'shipyard' | 'drydock' | 'lab' | 'turret';
 export type CraftKind = ShipKind | StationKind;
 export type Size = 'small' | 'medium' | 'large' | 'station';
@@ -139,6 +139,13 @@ export const CRAFT: Record<CraftKind, CraftDef> = {
     way: 'side', keeps: 38, power: 300, xp: 210, room: 8.5, tip: 'Its broadsides point left and right. Stay in front of it or behind it.',
   },
 
+  /** Launched by the Mobile Yard of a Mason, and gone after a while. */
+  drone: {
+    name: 'Drone', plural: 'Drones', model: 'war_drone', size: 'small', cost: 0, time: 0, hull: 150, sides: even(45), speed: 19, turn: 120, mass: 350,
+    guns: [{ kind: 'bolt', damage: 21, every: 1.5, reach: 38, shots: 2, points: 'ahead', arc: 1.2, against: { station: 0.8 } }],
+    way: 'circle', keeps: 20, power: 34, xp: 12, room: 2.4, tip: 'It fights for a Mason, but not for long.',
+  },
+
   command: {
     name: 'Command station', plural: 'Command stations', model: 'war_command', size: 'station', cost: 0, time: 0, hull: 6000, sides: even(700), speed: 0, turn: 0, mass: 999999,
     guns: [{ kind: 'beam', damage: 62, every: 1.3, reach: 78, points: 'round' }, { kind: 'bolt', damage: 90, every: 2.8, reach: 66, shots: 4, points: 'round' }],
@@ -175,7 +182,7 @@ export const YARDS: Partial<Record<CraftKind, ShipKind[]>> = {
 export const isWarModel = (model?: string): model is WarModel => !!model?.startsWith('war_');
 /** Shield radius and hull radius of the models. */
 export const WAR_SIZES: Record<WarModel, [number, number]> = {
-  war_miner: [3.4, 2.4], war_builder: [3.6, 2.4], war_tender: [5, 3.4], war_frigate: [3.8, 2.6], war_cruiser: [6, 4.2], war_bombard: [5.8, 4], war_battleship: [11, 8],
+  war_miner: [3.4, 2.4], war_builder: [3.6, 2.4], war_tender: [5, 3.4], war_frigate: [3.8, 2.6], war_cruiser: [6, 4.2], war_bombard: [5.8, 4], war_battleship: [11, 8], war_drone: [2.8, 1.9],
   war_command: [32, 24], war_refinery: [15, 11], war_shipyard: [19, 14], war_drydock: [24, 18], war_lab: [14, 10], war_turret: [7, 4.6],
 };
 

@@ -114,6 +114,14 @@ const SHIPS: Partial<Record<WarModel, Build>> = {
     });
     k.crystal([0, 0.7, 6.4], 0.5, 0.5, 0.95, p.glow, 0xffffff);
   },
+  war_drone(k, p, round) {
+    // A small dart with its gun in the nose
+    k.body([slice(1.9, 0.12, 0.12, -0.1, 0.6, 0.6), slice(0.5, 0.5, 0.36, -0.28), slice(-0.9, 0.62, 0.4, -0.32), slice(-1.5, 0.36, 0.26, -0.22)], [p.pearl, p.gold, p.mist, p.night], { '1:0': p.gold });
+    k.both(() => {
+      k.plate([[0.4, 0.05, 0.4], [1.9, round ? 0.35 : 0.1, -0.5], [1.7, round ? 0.35 : 0.1, -1.5], [0.5, 0.05, -1.1]], 0.1, p.gold, p.teal, p.night);
+      pod(k, p, round, 0.42, 0.02, -0.7, -1.9, 0.2);
+    });
+  },
   war_miner(k, p, round) {
     k.body([slice(1.6, 0.8, 0.5, -0.5), slice(0.9, 1.05, 0.8, -0.6), slice(-0.3, 1, 0.75, -0.6), slice(-1, 0.6, 0.5, -0.45)], [p.pearl, p.teal, p.deep, p.night]);
     k.both(() => {
@@ -157,6 +165,7 @@ export const WAR_ENGINES = {
   war_bombard: { nozzles: [[1.6, 0.05, -4.5], [-1.6, 0.05, -4.5]], width: 0.48 },
   war_battleship: { nozzles: [[2.5, -0.5, -8.6], [-2.5, -0.5, -8.6]], width: 0.95 },
   war_miner: { nozzles: [[1.25, 0.1, -2.4], [-1.25, 0.1, -2.4]], width: 0.32 },
+  war_drone: { nozzles: [[0.42, 0.02, -1.9], [-0.42, 0.02, -1.9]], width: 0.26 },
   war_builder: { nozzles: [[1.2, -0.1, -2.8], [-1.2, -0.1, -2.8]], width: 0.34 },
   war_tender: { nozzles: [[1.5, 0, -3.9], [-1.5, 0, -3.9]], width: 0.4 },
 } satisfies Partial<Record<WarModel, { nozzles: [number, number, number][]; width: number }>>;

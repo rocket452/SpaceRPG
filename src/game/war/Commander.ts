@@ -138,7 +138,7 @@ export class Commander {
     return this.own.filter((s) => s.craft!.kind === kind && s.craft!.built >= 1);
   }
   get armed(): ShipEntity[] {
-    return this.own.filter((s) => !s.craft!.station && s.craft!.def.power > 0);
+    return this.own.filter((s) => !s.craft!.station && s.craft!.def.power > 0 && s.craft!.kind !== 'drone');
   }
 
   earn(crystal: number) {
@@ -303,6 +303,7 @@ export class Commander {
     }
     const { station } = job;
     const craft = station.craft!;
+    dt *= builder.craft!.haste;
     craft.built = Math.min(1, craft.built + dt / craft.def.time);
     station.hull = Math.min(station.maxHull, station.hull + (station.maxHull * 0.9 * dt) / craft.def.time);
     this.war.weld(builder, station);
@@ -524,7 +525,7 @@ export class Commander {
     const share = (kind: ShipKind) => theirs.filter((s) => s.craft!.kind === kind).length / (theirs.length || 1);
     const { armed } = this;
     const weight: Record<ShipKind, number> = {
-      miner: 0, builder: 0, battleship: 1,
+      miner: 0, builder: 0, drone: 0, battleship: 1,
       frigate: 2.6 + 4 * share('bombard') + 2 * share('tender') + (this.war.time < 200 ? 3 : 0),
       cruiser: 3.4 + 4 * share('frigate') + this.mood.craft,
       bombard: 1.6 + 5 * share('battleship') + (this.war.time > 300 ? 1.4 : 0) + this.mood.nerve * 0.5,

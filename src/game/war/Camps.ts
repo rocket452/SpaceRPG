@@ -18,6 +18,7 @@ import { buildMob } from '../zone/zoneShips';
 import { type CampDef, CAMPS_OF_WAR, COLOSSUS, COLOSSUS_DEF, RANK, WILD, type WildKind } from './campData';
 import { flyColossus } from './colossus';
 import { bearing, buildCraftState, gap, roll, type Spot } from './craft';
+import { worthFor } from './rewards';
 import type { Moon, WarController } from './WarController';
 import { type Side, SIDES_OF_WAR, WAR } from './warData';
 
@@ -48,10 +49,11 @@ export class Camps implements MobWorld {
   private slow = 0;
   private serial = 0;
   private warned = false;
+  private told = false;
 
   constructor(private readonly war: WarController) {
     this.sites = CAMPS_OF_WAR.map((def) => ({
-      def, mobs: [], back: def.kind === 'great' ? COLOSSUS.first : 0,
+      def, mobs: [], back: def.kind === 'great' ? COLOSSUS.first : def.kind === 'rare' ? WILD.rare : 0,
       camp: { id: def.id, x: def.x, z: def.z, spread: def.kind === 'great' ? 6 : 15, levels: [def.level, def.level], mobs: [], respawn: 0 },
     }));
   }
@@ -228,6 +230,10 @@ export class Camps implements MobWorld {
       this.war.meet(ship);
       if (this.time > 5) this.war.flash({ kind: 'warpIn', position: { ...ship.position }, color: ship.mob!.def.creature ? '#7df0e0' : '#ffb27a' });
     });
+    if (def.kind === 'rare' && !this.told) {
+      this.told = true;
+      this.war.announce('Relic Keepers are out there', 'Two packs at the far ends of the map guard relics that no shop has', WILD.color);
+    }
     if (def.kind === 'great') {
       this.warned = false;
       this.war.announce('The Glass Colossus', 'It is at the Great Glass. Whoever destroys it strengthens their whole fleet', WILD.color);
@@ -243,6 +249,15 @@ export class Camps implements MobWorld {
     ship.craft!.age = mob.age;
     runParts(ship, dt);
 
+    const craft = ship.craft!;
+    if (craft.muted > 0) {
+      craft.muted -= dt;
+      // The Colossus only gets slower
+      if (craft.def.size !== 'large') {
+        ship.targetSpeed = ship.targetAngularVelocity = 0;
+        return;
+      }
+    }
     if (mob.mode === 'idle') {
       const close = this.pilots.some((p) => gap(p.ship.position, ship.position) < WILD.asleep);
       if (!close) {
@@ -401,9 +416,11 @@ export class Camps implements MobWorld {
       const last = hero.ship === by;
       const helped = last || this.time - (ship.craft!.hurtBy.get(hero.ship.id) ?? -99) < WAR.assist;
       if (!helped && !great && gap(hero.ship.position, ship.position) > WAR.xpReach) return;
-      this.war.teach(hero, xp, ship.position);
-      this.war.pay(hero, Math.round(cost * (last ? 1 : helped ? WILD.helped : WILD.near)), ship.position);
-      if (last) hero.hunted++;
+      this.war.teach(hero, Math.round(xp * (great ? 1 : worthFor(hero, ship.mob!.level))), ship.position);
+      this.war.pay(hero, Math.round(cost * (last ? 1 : helped ? WILD.helped : WILD.near) * (helped ? 1 + hero.effects.loot : 1)), ship.position);
+      if (!last) return;
+      hero.hunted++;
+      this.war.downed(hero, true);
     });
   }
 
@@ -420,6 +437,7 @@ export class Camps implements MobWorld {
       return;
     }
     site.back = this.time + WILD.back[def.kind];
+    if (def.kind === 'rare') this.war.heroesOf(side).filter((h) => gap(h.ship.position, def) < WAR.xpReach + 40).forEach((h) => this.war.grant(h));
     if (def.moon && this.war.moon(def.moon) !== this.war.commanders[side].opening?.moon) this.war.tell(side, `${this.war.moon(def.moon).def.name} is free. We can build there now.`);
   }
 }

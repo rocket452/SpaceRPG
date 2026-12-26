@@ -11,22 +11,25 @@ import { type Item, itemById, priceOf } from './items';
 import { Magpie } from './magpie';
 import { fleeTricks, flyRobber, flyTricks, wayHome } from './trickPilots';
 import { LEAD } from './rally';
+import { outOfShells, wantsUltimate } from './ultimates';
 import type { WarController } from './WarController';
 import { HOME, otherSide } from './warData';
 
 /** What each ship buys, in this order. */
 const LISTS: Record<string, string[]> = {
-  vanguard_brawler: ['bank', 'optics', 'loader', 'plating'],
-  vector_dragoon: ['optics', 'core', 'plating', 'charges'],
-  sanctuary_support: ['optics', 'banner', 'plating', 'core'],
-  raider_magpie: ['optics', 'core', 'plating', 'salvage'],
-  siege_harrow: ['charges', 'core', 'optics', 'bank'],
-  guard_rampart: ['bank', 'banner', 'plating', 'core'],
+  vanguard_brawler: ['bank', 'optics', 'mirror', 'plating'],
+  vector_dragoon: ['optics', 'core', 'loader', 'rescue'],
+  sanctuary_support: ['banner', 'optics', 'plating', 'core'],
+  raider_magpie: ['optics', 'loot', 'dig', 'plating'],
+  siege_harrow: ['siege', 'optics', 'phase', 'bank'],
+  guard_rampart: ['bank', 'banner', 'mirror', 'plating'],
 };
+/** Where its points go. An ultimate always comes first. */
 const ORDER: Record<string, Track[]> = {
-  vanguard_brawler: ['guns', 'skill', 'rally', 'special'], vector_dragoon: ['skill', 'guns', 'rally', 'special'], sanctuary_support: ['guns', 'special', 'rally', 'skill'],
-  raider_magpie: ['guns', 'special', 'rally', 'skill'], siege_harrow: ['skill', 'guns', 'rally', 'special'], guard_rampart: ['skill', 'special', 'rally', 'guns'],
+  vanguard_brawler: ['passive', 'skill', 'special'], vector_dragoon: ['skill', 'passive', 'special'], sanctuary_support: ['passive', 'special', 'skill'],
+  raider_magpie: ['passive', 'special', 'skill'], siege_harrow: ['skill', 'passive', 'special'], guard_rampart: ['skill', 'passive', 'special'],
 };
+const ESCAPES = new Set(['vector_dragoon', 'raider_magpie', 'vanguard_brawler', 'guard_rampart']);
 /** Until this level or time it stays with the camps and out of the attacks of its fleet. */
 const GROWN = { level: 5, minutes: 8 };
 /** This close to the enemy base it needs its fleet. */
@@ -72,6 +75,7 @@ export class Captain {
       this.improve();
       this.think();
     }
+    if (hero.drawn && (hero.drawn.until < war.time || hero.drawn.to.isDestroyed)) hero.drawn = null;
     const left = health(ship);
     // A Magpie does not stay for a long fight
     const bold = (hero.tricks instanceof Magpie ? 0.36 : 0.24) + 0.14 * this.skill;
@@ -85,7 +89,7 @@ export class Captain {
     if (this.fleeing && left > 0.9 && gap(ship.position, HOME[otherSide(hero.side)]) > DEEP + 60) this.fleeing = false;
 
     this.shootAt(dt, engine, around);
-    if (this.fleeing) return this.flee(engine, around);
+    if (this.fleeing) return this.flee(dt, engine, around);
     this.bored = Math.max(0, this.bored - dt);
     if (this.aim === 'haul') return void steerTo(ship, this.goal, { bend: this.bend });
     const robbing = this.aim === 'hunt' && flyRobber(war, hero, this.goal, danger);
@@ -129,7 +133,7 @@ export class Captain {
     const { hero, war } = this;
     if (hero.points > 0) {
       const order = ORDER[hero.setup.classId];
-      const track = canRaise(hero, 'rally') ? 'rally' : [...order].filter((t) => canRaise(hero, t)).sort((a, b) => hero.ranks[a] - hero.ranks[b] || order.indexOf(a) - order.indexOf(b))[0];
+      const track = canRaise(hero, 'ultimate') ? 'ultimate' : [...order].filter((t) => canRaise(hero, t)).sort((a, b) => hero.ranks[a] - hero.ranks[b] || order.indexOf(a) - order.indexOf(b))[0];
       if (track) raise(hero, track);
     }
     for (let next = this.wants(); next && war.canBuy(hero) && hero.credits >= next.price; next = this.wants()) war.buy(hero, next.item);
@@ -164,7 +168,8 @@ export class Captain {
     const raider = hero.setup.classId === 'raider_magpie';
     const grown = hero.level >= (raider ? RAIDS : GROWN.level) || war.time > GROWN.minutes * 60;
     if (!grown && this.toCamp()) return;
-    if (raider && grown && this.hunt()) return;
+    // A raider looks for a relic of its own, then for crystal
+    if (raider && grown && ((!hero.relic && this.toCamp(true)) || this.hunt())) return;
     if (grown && army && army.mode !== 'home') {
       this.aim = 'army';
       this.goal = army.centre();
@@ -211,24 +216,24 @@ export class Captain {
     return true;
   }
 
-  private toCamp(): boolean {
-    this.site = this.camp();
+  private toCamp(rare = false): boolean {
+    this.site = this.camp(rare);
     if (!this.site) return false;
     this.aim = 'camp';
     this.goal = this.site.mobs[0].position;
     return true;
   }
   /** The best camp to clear alone. The one that its commander wants gone counts as closer. */
-  private camp(): Site | null {
+  private camp(rare: boolean): Site | null {
     const { hero, war, skill } = this;
     const { ship, side } = hero;
     const { camps, commanders } = war;
     if (health(ship) < 0.55) return null;
     const might = war.mightOf(ship) * (0.8 + 0.5 * skill);
     const helped = (site: Site) => war.might(side, site.def, 90) - (gap(ship.position, site.def) < 90 ? war.mightOf(ship) : 0);
-    const far = (site: Site) => gap(site.def, ship.position) - (site === commanders[side].clearing ? 260 : 0) - (site === this.site ? 60 : 0);
+    const far = (site: Site) => gap(site.def, ship.position) - (site.def.kind === 'rare' && !hero.relic ? 130 : 0) - (site === commanders[side].clearing ? 260 : 0) - (site === this.site ? 60 : 0);
     return camps.sites
-      .filter((s) => s.mobs.length && gap(s.def, HOME[otherSide(side)]) > 260 && far(s) < 420)
+      .filter((s) => s.mobs.length && (!rare || s.def.kind === 'rare') && gap(s.def, HOME[otherSide(side)]) > 260 && far(s) < 420)
       .filter((s) => camps.might(s) < might + helped(s) && war.might(otherSide(side), s.def, 120) < might)
       .sort((a, b) => far(a) - far(b))[0] ?? null;
   }
@@ -237,6 +242,7 @@ export class Captain {
   private pick(near: ShipEntity[]): ShipEntity | undefined {
     const { hero, war } = this;
     const { ship } = hero;
+    if (hero.drawn) return hero.drawn.to;
     const others = war.might(hero.side, ship.position, 110);
     const against = war.danger(hero.side, ship.position, 90, this.aim === 'camp' ? 'all' : 'roused');
     if (against > others * 1.9 && against > 200) return undefined;
@@ -264,10 +270,13 @@ export class Captain {
     steerTo(ship, ship.waypoint, { bend: this.bend });
   }
 
-  private flee(engine: SpaceCombatEngine, near: ShipEntity[]) {
-    const { hero, war } = this;
+  private flee(dt: number, engine: SpaceCombatEngine, near: ShipEntity[]) {
+    const { hero, war, skill } = this;
     const { ship, setup } = hero;
     const hunted = near.some((s) => war.mightOf(s) > 0);
+    if (hunted && hero.effects.phase && !hero.phaseWait && Math.abs(wrap(bearing(ship.position, this.home) - ship.rotation.y)) < 0.5) war.usePhase(hero);
+    // The last way out, for those whose ultimate helps with that
+    if (hunted && ESCAPES.has(setup.classId) && hero.ranks.ultimate && !hero.ult.wait && Math.random() < dt * (0.5 + skill)) war.useUltimate(hero);
     if (hero.tricks) fleeTricks(war, hero, hunted);
     else if (setup.classId !== 'vector_dragoon' && war.skillWait(hero) === 0) war.useSkill(engine, hero);
     if (hunted && !hero.tricks) {
@@ -315,9 +324,10 @@ export class Captain {
     }
     const together = war.crafts[hero.side].filter((s) => s.craft!.def.power && !s.craft!.station && gap(s.position, ship.position) < 90).length;
     if (hero.rallyWait === 0 && (together >= LEAD.worth || (together && danger > 260)) && hero.ranks.rally) war.callRally(hero);
+    if (hero.ranks.ultimate && !hero.ult.wait && Math.random() < dt * (0.3 + 2 * skill) && wantsUltimate(war, hero, foe, danger)) war.useUltimate(hero);
 
     // Off the marked ground first, as soon as it has noticed
-    const out = Math.random() < 0.25 + skill ? war.camps.wayOut(ship.position) : null;
+    const out = Math.random() < 0.25 + skill ? war.camps.wayOut(ship.position) ?? outOfShells(war, hero.side, ship.position) : null;
     if (out !== null) {
       pointNose(ship, out + this.bend(out, 30));
       ship.targetSpeed = top;

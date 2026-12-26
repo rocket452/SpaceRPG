@@ -9,8 +9,8 @@ import { otherSide } from './warData';
 export const MAGPIE: WarShip = {
   classId: 'raider_magpie', title: 'Magpie', role: 'Raider',
   pitch: 'Steals crystal from the enemy and strikes from behind. It cannot take much.',
-  hull: 360, shield: 78, ranges: 48, wait: 1.5,
-  weapons: { magpie_claws: { baseDamage: 108, cooldown: 3.6 }, magpie_tail: { baseDamage: 30, cooldown: 3.4 } },
+  hull: 385, shield: 86, ranges: 48, wait: 1.5,
+  weapons: { magpie_claws: { baseDamage: 122, cooldown: 3.6 }, magpie_tail: { baseDamage: 36, cooldown: 3.4 } },
   skill: { name: 'Siphon', hint: 'Pulls crystal out of an enemy miner or refinery' },
   special: { ability: 'slip', name: 'Slip', hint: 'Hides you, and your next hits are much harder from behind', cooldown: 16 },
 };
@@ -50,7 +50,7 @@ export class Magpie extends Tricks {
   private spark = 0;
 
   get hold(): number {
-    return SIPHON.hold[this.hero.ranks.skill];
+    return Math.round(SIPHON.hold[this.hero.ranks.skill] * (1 + this.hero.effects.dig));
   }
   get full(): boolean {
     return this.load >= this.hold - 0.01;
@@ -124,7 +124,7 @@ export class Magpie extends Tricks {
       if (!this.from) this.stop();
       return;
     }
-    let got = Math.min(this.hold - this.load, SIPHON.pull[hero.ranks.skill] * (1 + hero.effects.cool) * dt);
+    let got = Math.min(this.hold - this.load, SIPHON.pull[hero.ranks.skill] * (1 + hero.effects.dig) * dt);
     if (craft.kind === 'miner') {
       got = Math.min(got, craft.load);
       craft.load -= got;

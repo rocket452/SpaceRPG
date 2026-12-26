@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { PASSIVES } from '../../game/war/passives';
+import { ULTIMATES } from '../../game/war/ultimates';
 import { WAR_SHIPS } from '../../game/war/warShips';
 import { FLEETS, LEVELS, type LevelId } from '../../game/war/warData';
 import { classOf } from '../../game/zone/zoneShips';
@@ -43,13 +45,13 @@ const GOOD_AT: Record<string, number[]> = {
 const RULES: [string, string][] = [
   ['Two computer commanders', 'mine crystal, build stations and send out fleets. You do not give orders.'],
   ['You fly one hero ship.', 'Enemies lost near you give experience, and the ones you hit pay credits.'],
-  ['Each level gives an upgrade', 'for your guns, your two abilities or Rally. At your base you buy equipment.'],
+  ['Every level makes you stronger', 'and gives you a point for an ability. Your ultimate opens at level 6. At your base you buy equipment.'],
   ['The enemy has a hero as well.', 'The war ends when a command station falls, usually after 15 to 25 minutes.'],
-  ['Pirates and creatures', 'guard the moons that nobody mines yet, and camp in the belts. Clear them for experience and credits.'],
+  ['Pirates and creatures', 'guard free moons and camp in the belts. Two packs far out guard relics that no shop has.'],
   ['After 8 minutes the Glass Colossus', 'comes to the middle. Whoever destroys it has a stronger fleet for a while.'],
 ];
 const KEYS: [string, string][] = [
-  ['W A S D', 'fly'], ['Tab', 'pick a target'], ['Space', 'fire'], ['1 to 3', 'one weapon'], ['E Q R', 'abilities'], ['6 to 9', 'upgrade'], ['Arrow keys', 'recharge a shield side'],
+  ['W A S D', 'fly'], ['Tab', 'pick a target'], ['Space', 'fire'], ['1 to 3', 'one weapon'], ['E Q R F', 'abilities'], ['6 to 9', 'upgrade'], ['Arrow keys', 'recharge a shield side'],
   ['J', 'join the fleet'], ['K', 'fly home'], ['B', 'shop'], ['M', 'map'], ['P', 'pause'],
 ];
 
@@ -68,11 +70,12 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
     return { model: modelType, faction };
   }), WAR_SHIPS.findIndex((s) => s.classId === choice.classId));
   const level = LEVELS.find((l) => l.id === choice.level)!;
+  const works = choice.classId === 'works_mason';
   const chosen = WAR_SHIPS.find((z) => z.classId === choice.classId)!;
 
   return (
     <div className="absolute inset-0 z-50 overflow-y-auto bg-[#06131d]/95 text-slate-100">
-      <div className="mx-auto flex min-h-full max-w-6xl flex-col justify-center gap-4 px-5 py-4">
+      <div className="mx-auto flex min-h-full max-w-6xl flex-col justify-center gap-4 px-5 py-4 [@media(max-height:700px)]:gap-3 [@media(max-height:700px)]:py-3">
         <div className="flex items-end justify-between gap-3">
           <div>
             <h1 className="text-3xl font-bold text-white">Glass Moons</h1>
@@ -90,7 +93,7 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
             return (
               <button key={ship.classId} role="radio" aria-checked={on} onClick={() => pick({ classId: ship.classId })} onDoubleClick={() => start(ship.classId)}
                 className={`rounded-2xl border text-left transition-colors ${on ? 'border-cyan-300 bg-[#0e2836]' : 'border-slate-700 bg-[#0a1b27] hover:border-slate-500'}`}>
-                <div ref={(el) => { stages.current[i] = el; }} className="h-40 w-full overflow-hidden rounded-t-2xl bg-[radial-gradient(ellipse_at_center,#15394a_0%,transparent_70%)] [@media(max-height:700px)]:h-28" />
+                <div ref={(el) => { stages.current[i] = el; }} className="h-40 w-full overflow-hidden rounded-t-2xl bg-[radial-gradient(ellipse_at_center,#15394a_0%,transparent_70%)] [@media(max-height:700px)]:h-24" />
                 <div className="px-3 pb-2 pt-0.5">
                   <div className="text-base font-bold leading-tight text-white">{ship.title}</div>
                   <div className="text-sm leading-tight text-cyan-200">{ship.role}</div>
@@ -100,7 +103,7 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
           })}
         </div>
 
-        <div className="grid grid-cols-[2fr_3fr] gap-5 text-sm leading-snug text-slate-300">
+        <div className="grid grid-cols-2 gap-6 text-sm leading-snug text-slate-300">
           <div className="space-y-1.5">
             <p className="text-[15px] leading-snug text-slate-100">{PART[choice.classId]}</p>
             <div className="grid grid-cols-2 gap-x-5 gap-y-1 pb-1 text-[13px]">
@@ -111,9 +114,12 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
                 </div>
               ))}
             </div>
+            <div className="grid grid-cols-2 gap-x-5 gap-y-1.5 text-[13px]">
             {ABILITIES[choice.classId].map((text, i) => <p key={text}><b className="text-white">{['E', 'Q'][i]} {i ? chosen.special.name : chosen.skill.name}.</b> {text}.</p>)}
-            {choice.classId === 'works_mason' ? <p><b className="text-white">R Refinery.</b> Builds a refinery beside a moon.</p>
-              : <p><b className="text-white">R Rally.</b> The warships near you go for your target and hit harder.</p>}
+            <p><b className="text-white">R {works ? 'Refinery' : 'Rally'}.</b> {works ? 'Builds a refinery beside a moon' : 'Warships near you go for your target and hit harder'}.</p>
+            <p><b className="text-amber-200">F {ULTIMATES[choice.classId].name}.</b> {ULTIMATES[choice.classId].hint}, from level 6.</p>
+            <p className="col-span-2"><b className="text-white">Always: {PASSIVES[choice.classId].name}.</b> {PASSIVES[choice.classId].hint}.</p>
+            </div>
           </div>
           <div className="grid grid-cols-2 content-start gap-x-5 gap-y-2 text-[13px]">
             {RULES.map(([what, more]) => <p key={what} className="border-l-2 border-cyan-300/50 pl-2.5 leading-snug"><b className="text-white">{what}</b> {more}</p>)}

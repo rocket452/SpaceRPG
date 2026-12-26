@@ -79,7 +79,7 @@ export class Works {
   constructor(private readonly war: WarController, private readonly hero: Hero) {}
 
   get hold(): number {
-    return WORKS.hold[this.hero.ranks.skill];
+    return Math.round(WORKS.hold[this.hero.ranks.skill] * (1 + this.hero.effects.dig));
   }
   get full(): boolean {
     return this.load >= this.hold - 0.01;
@@ -143,7 +143,7 @@ export class Works {
     const seam = this.seamOf(moon);
     const rich = this.atSeam(moon);
     const { ranks, effects } = this.hero;
-    const got = Math.min(moon.left, this.hold - this.load, WORKS.dig[ranks.skill] * (1 + effects.cool) * (rich ? WORKS.seam : 1) * dt);
+    const got = Math.min(moon.left, this.hold - this.load, WORKS.dig[ranks.skill] * (1 + effects.dig) * (rich ? WORKS.seam : 1) * dt);
     moon.left -= got;
     this.load += got;
     if (rich) seam.left -= got;

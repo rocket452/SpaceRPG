@@ -14,7 +14,9 @@ export const WILD = {
   /** Everybody comes back a level higher for every so many minutes of the war, up to so many levels. */
   grow: 4, most: 3,
   /** Seconds until a camp is back: in the belts, and at a moon that nobody took. Never close to somebody. */
-  back: { belt: 150, guard: 240 },
+  back: { belt: 150, guard: 240, rare: 300 },
+  /** When the Relic Keepers come for the first time. */
+  rare: 240,
   clear: 95,
   /** How far they follow somebody away from their camp, and how much further while they were just hurt. */
   leash: 120, grudge: 1.3, sight: 140,
@@ -54,7 +56,7 @@ export const COLOSSUS_DEF: MobDef = {
 export interface CampDef {
   id: string;
   /** In a belt, in front of a moon that is still free, or the one place of the Colossus. */
-  kind: 'belt' | 'guard' | 'great';
+  kind: 'belt' | 'guard' | 'great' | 'rare';
   name: string;
   x: number;
   z: number;
@@ -88,5 +90,7 @@ export const CAMPS_OF_WAR: CampDef[] = [
   ...pair('herd', 'belt', 'Drift Rays', -161, -126, ['ray', 'ray', 'ray'], 1),
   ...pair('outer', 'belt', 'Slag Hauler', 357, -357, ['hauler'], 1),
   ...pair('rim', 'belt', 'Ember Bells', 497, 60, ['jelly', 'jelly'], 2),
+  // Far from everything, and worth the way: whoever clears it finds a relic
+  ...pair('keeper', 'rare', 'Relic Keepers', 432, -214, ['leader', 'hauler', 'mender', 'skiff'], 2),
   { id: 'colossus', kind: 'great', name: 'Glass Colossus', x: -96, z: 0, mobs: ['colossus'], level: 1 },
 ];

@@ -107,7 +107,7 @@ export interface Weapon {
 /** Models of the war, each in the colours of either side. */
 export type WarModel =
   | 'war_miner' | 'war_builder' | 'war_tender' | 'war_frigate' | 'war_cruiser' | 'war_bombard' | 'war_battleship'
-  | 'war_command' | 'war_refinery' | 'war_shipyard' | 'war_drydock' | 'war_lab' | 'war_turret';
+  | 'war_drone' | 'war_command' | 'war_refinery' | 'war_shipyard' | 'war_drydock' | 'war_lab' | 'war_turret';
 
 export type ModelType =
   | 'dreadnought'

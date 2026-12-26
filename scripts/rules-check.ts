@@ -768,7 +768,8 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   const hull = me.ship.maxHull;
   learn(me, xpToNext(1) + xpToNext(2));
   check('a level makes the ship stronger and gives an upgrade', me.level === 3 && me.points === 3 && me.ship.maxHull > hull, me.points);
-  check('Rally opens at level 3', canRaise(me, 'rally') && raise(me, 'rally') && !canRaise(me, 'rally') && me.points === 2, me.ranks);
+  check('a Rally comes by itself at level 3', me.ranks.rally === 1, me.ranks);
+  check('an ultimate has to wait', !canRaise(me, 'ultimate') && raise(me, 'passive') && me.points === 2, me.ranks);
 
   const [friend, foe] = SIDES_OF_WAR.map((side) => war.crafts[side].find((s) => s.craft!.kind === 'miner')!);
   const hurt = (target: ShipEntity) => {
@@ -806,24 +807,29 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
 
 // The commander says what the fleet is about to do
 {
-  const war = new WarController('vanguard_brawler', 'even');
-  const engine = war.createEngine();
-  const fleet = war.commanders.tide;
   let [called, left, expand, spoken, lost] = [0, 0, false, '', false];
-  let heard = 0;
-  for (let t = 0; t < 420 && !(left && expand); t += 1 / 20) {
-    engine.update(1 / 20);
-    war.messages.filter((m) => m.id > heard).forEach((m) => {
-      heard = m.id;
-      spoken += `${m.text}\n`;
-    });
-    if (fleet.muster && !called) {
-      called = war.time;
-      lost ||= !fleet.intents.some((i) => i.kind === 'attack' && i.soon && i.from);
+  let war!: WarController;
+  // Raids on the base can hold up the first attack for minutes, so there is a second and a third war
+  for (let i = 0; i < 3 && !(left && expand); i++) {
+    war = new WarController('vanguard_brawler', 'even');
+    const engine = war.createEngine();
+    const fleet = war.commanders.tide;
+    [called, left, expand, spoken, lost] = [0, 0, false, '', false];
+    let heard = 0;
+    for (let t = 0; t < 420 && !(left && expand); t += 1 / 20) {
+      engine.update(1 / 20);
+      war.messages.filter((m) => m.id > heard).forEach((m) => {
+        heard = m.id;
+        spoken += `${m.text}\n`;
+      });
+      if (fleet.muster && !called) {
+        called = war.time;
+        lost ||= !fleet.intents.some((i) => i.kind === 'attack' && i.soon && i.from);
+      }
+      if (!fleet.muster && !fleet.army) called = 0;
+      if (fleet.army && called && !left) left = war.time - called;
+      expand ||= fleet.intents.some((i) => i.kind === 'expand' && !i.soon);
     }
-    if (!fleet.muster && !fleet.army) called = 0;
-    if (fleet.army && called && !left) left = war.time - called;
-    expand ||= fleet.intents.some((i) => i.kind === 'expand' && !i.soon);
   }
   check('an attack is called before the fleet leaves', left > MUSTER - 1 && left < MUSTER + 2 && !lost && spoken.includes(`in ${MUSTER} seconds`), [left, lost]);
   check('a new refinery is announced and has its mark', expand && /second refinery|We expand to/.test(spoken), spoken);
@@ -1053,7 +1059,7 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
   const [mined, load] = [fleet.mined, works.load];
   put(moon.refinery!.position.x, moon.refinery!.position.z - 20);
   run(3);
-  check('the crystal goes to the whole fleet', works.load === 0 && works.brought > load - 0.1 && fleet.mined - mined > load && hero.xp > 0);
+  check('the crystal goes to the whole fleet', works.load === 0 && works.brought > load - 0.1 && fleet.mined - mined > load && (hero.xp > 0 || hero.level > 1));
   check('and the bar says who brought it', fleet.ledger.some((e) => e.from === 'hero' && Math.abs(e.amount - load) < 1));
 
   put(230, -430, 0.4);

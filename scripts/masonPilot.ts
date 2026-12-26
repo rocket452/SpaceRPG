@@ -4,11 +4,12 @@ import type { SpaceCombatEngine } from '../src/game/spaceCombatEngine';
 import { bearing, gap, health, type Spot } from '../src/game/war/craft';
 import { canRaise, raise, type Track } from '../src/game/war/heroes';
 import { itemById, priceOf } from '../src/game/war/items';
+import { wantsUltimate } from '../src/game/war/ultimates';
 import type { WarController } from '../src/game/war/WarController';
 import { CRAFT, HOME } from '../src/game/war/warData';
 
-const LIST = ['plating', 'bank', 'core', 'crew'];
-const ORDER: Track[] = ['skill', 'rally', 'special', 'guns'];
+const LIST = ['dig', 'plating', 'core', 'bank'];
+const ORDER: Track[] = ['skill', 'passive', 'special'];
 
 export class MasonPilot {
   private rest = 0;
@@ -26,7 +27,7 @@ export class MasonPilot {
     const works = hero.works!;
     if (ship.isDestroyed) return void (this.fleeing = false);
     if (hero.points) {
-      const track = ORDER.filter((t) => canRaise(hero, t)).sort((a, b) => hero.ranks[a] - hero.ranks[b] || ORDER.indexOf(a) - ORDER.indexOf(b))[0];
+      const track = canRaise(hero, 'ultimate') ? 'ultimate' : ORDER.filter((t) => canRaise(hero, t)).sort((a, b) => hero.ranks[a] - hero.ranks[b] || ORDER.indexOf(a) - ORDER.indexOf(b))[0];
       if (track) raise(hero, track);
     }
     for (const id of LIST) {
@@ -41,6 +42,7 @@ export class MasonPilot {
 
     const danger = war.danger('tide', ship.position, 95);
     const friends = war.might('tide', ship.position, 95);
+    if (wantsUltimate(war, hero, null, danger)) war.useUltimate();
     if (danger > friends * 1.1 || (danger > 0 && health(ship) < 0.5)) this.fleeing = true;
     if (this.fleeing && !danger && health(ship) > 0.7) this.fleeing = false;
     const home = { x: HOME.tide.x, z: HOME.tide.z + 45 };

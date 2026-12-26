@@ -12,7 +12,9 @@ export type Order =
   | { do: 'mine' }
   | { do: 'build' }
   /** Flies in a fleet, at its place there. */
-  | { do: 'fleet' };
+  | { do: 'fleet' }
+  /** Stays with a hero and fights whoever comes close. */
+  | { do: 'escort'; hero: string };
 
 export interface Craft {
   /** The camps have ships as well, see Camps.ts. */
@@ -38,6 +40,14 @@ export interface Craft {
   hurtBy: Map<string, number>;
   /** Seconds that its engines are still out. */
   stalled: number;
+  /** Seconds in the dark of a Blackout: it neither flies nor shoots. */
+  muted: number;
+  /** Somebody who draws all its fire, and until when. */
+  drawn: { to: ShipEntity; until: number } | null;
+  /** When it flies home for good. */
+  until: number;
+  /** How fast it works, with a Mason close by. */
+  haste: number;
   /** The other side sees it. */
   seen: boolean;
   /** Miners: what they carry, their refinery and what they do there. */
@@ -65,7 +75,7 @@ const EVEN_POWER = { weapons: 44.44, shields: 45, engines: 62.5, auxiliary: 43 }
 
 export const buildCraftState = (kind: Craft['kind'], side: Craft['side'], at: Spot, def: CraftBase): Craft => ({
   kind, def, side, station: def.size === 'station', built: 1, age: 0, order: { do: 'wait', at }, foe: null, lookIn: Math.random() * 0.5, steerIn: 0, loads: def.guns.map(() => Math.random()),
-  turn: Math.random() < 0.5 ? 1 : -1, lastHit: -99, hurtBy: new Map(), stalled: 0, seen: false, load: 0, works: null, step: 'out', wait: 0, spot: { ...at }, moon: null, making: null, owner: null, patient: null, lead: 1, shelter: 1, lift: 0, liftFor: 0,
+  turn: Math.random() < 0.5 ? 1 : -1, lastHit: -99, hurtBy: new Map(), stalled: 0, muted: 0, drawn: null, until: Infinity, haste: 1, seen: false, load: 0, works: null, step: 'out', wait: 0, spot: { ...at }, moon: null, making: null, owner: null, patient: null, lead: 1, shelter: 1, lift: 0, liftFor: 0,
 });
 
 export function buildCraft(id: string, kind: CraftKind, side: Side, at: Spot, heading: number, armour: number): ShipEntity {
