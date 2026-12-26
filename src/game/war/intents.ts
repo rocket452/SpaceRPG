@@ -1,10 +1,11 @@
 /** What a commander is about to do and is doing: for the list beside the map, and as marks on it. */
+import { COLOSSUS } from './campData';
 import { gap, type Spot } from './craft';
 import type { Commander } from './Commander';
 import type { WarController } from './WarController';
 import { CRAFT, HOME } from './warData';
 
-export type IntentKind = 'defend' | 'attack' | 'clear' | 'raid' | 'expand' | 'build' | 'retreat';
+export type IntentKind = 'defend' | 'attack' | 'clear' | 'raid' | 'gather' | 'expand' | 'build' | 'retreat';
 export interface Intent {
   id: string;
   kind: IntentKind;
@@ -20,10 +21,17 @@ export interface Intent {
 }
 
 export const INTENT_COLORS: Record<IntentKind, string> = {
-  defend: '#ff6a5a', attack: '#ffd05c', raid: '#ffd05c', clear: '#cfa8ff', expand: '#7dffb8', build: '#7dffb8', retreat: '#9fb4c6',
+  defend: '#ff6a5a', attack: '#ffd05c', raid: '#ffd05c', clear: '#cfa8ff', gather: COLOSSUS.color, expand: '#7dffb8', build: '#7dffb8', retreat: '#9fb4c6',
 };
 /** The most important ones first. */
-const ORDER: IntentKind[] = ['defend', 'attack', 'retreat', 'clear', 'raid', 'expand', 'build'];
+const ORDER: IntentKind[] = ['defend', 'attack', 'gather', 'retreat', 'clear', 'raid', 'expand', 'build'];
+
+/** What the fleet waits for in front of the Colossus. */
+function stand(war: WarController, { gathering }: Commander): string {
+  const { due } = war.camps;
+  if (gathering.stand === 'ambush') return due ? `Ambush at the Colossus, it wakes in ${Math.ceil(due)} s` : 'In ambush, until they are busy with the Colossus';
+  return due ? `Gathering for the Colossus, it wakes in ${Math.ceil(due)} s` : 'On the way to the Colossus';
+}
 
 export function intentsOf(war: WarController, c: Commander): Intent[] {
   const list: Intent[] = [];
@@ -39,8 +47,10 @@ export function intentsOf(war: WarController, c: Commander): Intent[] {
   }
   if (army?.ships.length) {
     if (army.prize && army.mode !== 'home') add('attack', 'attack', `${army.mode === 'fight' ? 'Fighting at' : 'On the way to'} the ${war.goalName(army.prize)}`, 'Attack', army.centre(), army.prize.position);
+    else if (army.post) add('gather', 'gather', stand(war, c), c.gathering.stand === 'ambush' ? 'In ambush' : 'Gathers here', army.centre(), army.post, true);
     else if (army.mode === 'home') add('attack', 'retreat', 'The fleet falls back', 'Falls back', army.centre(), army.goal);
   }
+  if (c.gathering.busy && !army) add('gather', 'gather', stand(war, c), c.gathering.stand === 'ambush' ? 'Ambush' : 'Gathers here', c.guard.centre(), c.gathering.post, true);
   if (clear?.ships.length && clear.mode !== 'home') {
     const to = clear.prize?.position ?? clear.goal;
     add('clear', 'clear', `Clearing the guards at ${war.placeOf(to)}`, 'Clear guards', clear.centre(), to);

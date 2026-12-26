@@ -43,6 +43,9 @@ export class Camps implements MobWorld {
   readonly taken: Record<Side, number> = { tide: 0, cinder: 0 };
   /** The side that destroyed the Colossus is stronger for a while. */
   light: { side: Side; until: number } | null = null;
+  /** What each side has done to the Colossus that is out, and how often it stole one that the others had worked on. */
+  toll: Record<Side, number> = { tide: 0, cinder: 0 };
+  readonly past: { at: number; side: Side; toll: Record<Side, number>; stolen: boolean }[] = [];
   private readonly known = new Map<string, Prey>();
   private readonly packs = new Map<Camp, Pack>();
   private engine!: SpaceCombatEngine;
@@ -109,7 +112,18 @@ export class Camps implements MobWorld {
     return this.war.commanders.tide.clearing;
   }
   get colossus(): ShipEntity | null {
-    return this.sites.find((s) => s.def.kind === 'great')!.mobs[0] ?? null;
+    return this.den.mobs[0] ?? null;
+  }
+  private get den(): Site {
+    return this.sites.find((s) => s.def.kind === 'great')!;
+  }
+  /** Where the Colossus is, or comes out. */
+  get lair(): Spot {
+    return this.colossus?.position ?? this.den.def;
+  }
+  /** Seconds until it wakes, 0 while it is out. */
+  get due(): number {
+    return this.colossus ? 0 : Math.max(0, this.den.back - this.time);
   }
   shining(side: Side): boolean {
     return this.light?.side === side;
@@ -191,7 +205,7 @@ export class Camps implements MobWorld {
     const { def } = site;
     if (def.kind === 'great' && !site.mobs.length && !this.warned && this.time > site.back - COLOSSUS.warn) {
       this.warned = true;
-      this.war.announce('Something stirs at the Great Glass', `It comes out in ${COLOSSUS.warn} seconds`, WILD.color);
+      this.war.announce('The Glass Colossus wakes', `It comes out at the Great Glass in ${COLOSSUS.warn} seconds`, COLOSSUS.color);
     }
     if (site.mobs.length || this.time < site.back) return;
     if (def.moon) {
@@ -236,8 +250,8 @@ export class Camps implements MobWorld {
     }
     if (def.kind === 'great') {
       this.warned = false;
-      this.war.announce('The Glass Colossus', 'It is at the Great Glass. Whoever destroys it strengthens their whole fleet', WILD.color);
-      SIDES_OF_WAR.forEach((side) => this.war.tell(side, 'The Glass Colossus is out. We want its light, and so do they.', true));
+      this.toll = { tide: 0, cinder: 0 };
+      this.war.announce('The Glass Colossus', 'It is at the Great Glass. The last hit wins its light for a whole fleet', COLOSSUS.color);
     }
   }
 
@@ -367,6 +381,7 @@ export class Camps implements MobWorld {
     const mob = ship.mob!;
     if (mob.mode === 'return') return;
     mob.hurtAt = this.time;
+    if (mob.def === COLOSSUS_DEF && !by.mob) this.toll[this.war.sideOf(by)] += got.shield + got.hull;
     if (!by.craft?.station) this.provoke(ship, this.preyFor(by), got.shield + got.hull);
     if (!mob.cast || !mob.def.siege) return;
     if (got.side !== 'front') mob.cast.hurt += got.hull;
@@ -432,7 +447,10 @@ export class Camps implements MobWorld {
       const { time, name } = COLOSSUS.light;
       this.light = { side, until: this.time + time };
       const ours = side === 'tide';
-      this.war.announce(ours ? `Your fleet has the ${name}` : `The enemy has the ${name}`,
+      const { tide, cinder } = this.toll;
+      const stolen = (side === 'tide' ? tide : cinder) < COLOSSUS.stolen * (tide + cinder);
+      this.past.push({ at: this.time, side, toll: this.toll, stolen });
+      this.war.announce(stolen ? (ours ? `You stole the ${name}` : `They stole the ${name}`) : ours ? `Your fleet has the ${name}` : `The enemy has the ${name}`,
         ours ? 'All your ships hit harder and take less damage for a while' : 'For a while their ships hit harder. Fight with your fleet around you', ours ? '#8ff7e0' : '#ff9d86');
       return;
     }

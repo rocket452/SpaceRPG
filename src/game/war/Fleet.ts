@@ -17,6 +17,8 @@ export class Fleet {
   /** The station that it is after, or one of a camp. */
   prize: ShipEntity | null = null;
   mode: 'wait' | 'march' | 'fight' | 'home' = 'wait';
+  /** Where it waits for something to begin. */
+  post: Spot | null = null;
   /** Metres in a second that it moves at the moment. */
   drift: Spot = { x: 0, z: 0 };
   /** A hero leads it right now, against this enemy. */
@@ -60,12 +62,20 @@ export class Fleet {
   }
   attack(prize: ShipEntity) {
     this.age = 0;
+    this.post = null;
     this.go(prize.position, prize);
     this.mode = 'march';
     this.order();
   }
+  /** Goes to a spot and stays there until it is told to attack. */
+  wait(post: Spot) {
+    this.post = post;
+    this.go(post, null);
+    this.mode = 'march';
+  }
   goHome() {
     this.mode = 'home';
+    this.post = null;
     this.prize = null;
     this.goal = this.war.commanders[this.side].spot([0, 110]);
   }
@@ -144,18 +154,21 @@ export class Fleet {
       this.age += 0.5;
       // Holds its ground, or closes in on them
       const near = armed.reduce((a, s) => ({ x: a.x + s.position.x / armed.length, z: a.z + s.position.z / armed.length }), { x: 0, z: 0 });
-      this.goal = this.prize && gap(this.prize.position, centre) < 120 ? { x: this.prize.position.x, z: this.prize.position.z } : near;
+      this.goal = this.prize && gap(this.prize.position, centre) < 120 ? { x: this.prize.position.x, z: this.prize.position.z } : this.post ? { ...this.post } : near;
       if (this.led) {
         // Nobody turns back while a hero leads them
         this.age = Math.min(this.age, 2);
         return;
       }
-      if (this.duty !== 'guard' && mine < (war.time > WAR.last * 60 ? 0.1 : war.time > WAR.weary * 60 ? 0.35 : 0.55) * against && this.age > 2) this.retreat();
+      // Nobody gives up the Colossus as easily as another fight
+      const bold = this.prize && this.prize === war.camps.colossus ? 0.6 : 1;
+      if (this.duty !== 'guard' && mine < bold * (war.time > WAR.last * 60 ? 0.1 : war.time > WAR.weary * 60 ? 0.35 : 0.55) * against && this.age > 2) this.retreat();
       return;
     }
     if ((this.quiet += 0.5) < 2.5) return;
     this.age = 0;
-    if (this.duty === 'guard') {
+    if (this.post) this.goal = { ...this.post };
+    if (this.duty === 'guard' || this.post) {
       this.mode = gap(this.at, this.goal) > 12 ? 'march' : 'wait';
       return;
     }

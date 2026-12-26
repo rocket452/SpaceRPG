@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import type { ShipEntity } from '../../types';
 import type { WarController } from '../../game/war/WarController';
-import { WILD } from '../../game/war/campData';
+import { COLOSSUS, WILD } from '../../game/war/campData';
 import { INTENT_COLORS } from '../../game/war/intents';
 import { BELTS, FLEETS, HOME, SIDES_OF_WAR, WAR } from '../../game/war/warData';
 
@@ -13,6 +13,7 @@ interface WarMapProps {
   onFly: (x: number, z: number) => void;
 }
 const NEAR = 215;
+const clock = (seconds: number) => `${Math.floor(Math.ceil(seconds) / 60)}:${String(Math.ceil(seconds) % 60).padStart(2, '0')}`;
 const TINT = { tide: '#5fe0d0', cinder: '#ff7a5c' };
 
 /** Draws itself every time the display does. Forward is up, and left on the map is left in the view. */
@@ -119,13 +120,38 @@ export const WarMap: React.FC<WarMapProps> = ({ war, size, whole = false, onFly 
       pen.restore();
       pen.globalAlpha = 1;
     };
+    // The Colossus is a star of four plates. The ring around it fills up until it wakes
+    const colossus = () => {
+      const { lair, due, colossus: out } = war.camps;
+      const [px, py] = at(lair.x, lair.z);
+      const r = whole ? 9 : 8;
+      const pulse = out || due < 100 ? 0.5 + 0.5 * Math.sin(war.time * 5) : 0;
+      pen.save();
+      pen.translate(px, py);
+      pen.globalAlpha = out ? 1 : 0.75 + 0.25 * pulse;
+      pen.fillStyle = COLOSSUS.color;
+      [0, 1, 2, 3].forEach(() => {
+        pen.beginPath();
+        pen.moveTo(0, -r);
+        pen.lineTo(r * 0.42, -r * 0.42);
+        pen.lineTo(0, -r * 0.12);
+        pen.lineTo(-r * 0.42, -r * 0.42);
+        pen.fill();
+        pen.rotate(Math.PI / 2);
+      });
+      pen.beginPath();
+      pen.arc(0, 0, r + 4 + pulse * 1.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (out ? 1 : 1 - Math.min(1, due / (war.camps.past.length ? COLOSSUS.again : COLOSSUS.first))));
+      pen.strokeStyle = COLOSSUS.color;
+      pen.lineWidth = 2;
+      pen.stroke();
+      pen.restore();
+      if (whole) text(out ? 'Glass Colossus' : `Colossus in ${clock(due)}`, px, py + r + 18, COLOSSUS.color, 700, 12);
+    };
     // Camps are triangles, hollow while nobody is there
     war.camps.sites.forEach(({ def, mobs }) => {
-      const great = def.kind === 'great';
-      if (great && !mobs.length) return;
-      const spot = great ? mobs[0].position : def;
-      const [px, py] = at(spot.x, spot.z);
-      const r = great ? 8 : whole ? 5 : 4.5;
+      if (def.kind === 'great') return colossus();
+      const [px, py] = at(def.x, def.z);
+      const r = whole ? 5 : 4.5;
       pen.beginPath();
       pen.moveTo(px, py - r);
       pen.lineTo(px + r, py + r * 0.75);
@@ -134,11 +160,10 @@ export const WarMap: React.FC<WarMapProps> = ({ war, size, whole = false, onFly 
       pen.fillStyle = pen.strokeStyle = WILD.color;
       pen.lineWidth = 1.2;
       pen.globalAlpha = mobs.length ? 1 : 0.45;
-      if (mobs.length && (whole || great)) pen.fill();
+      if (mobs.length && whole) pen.fill();
       else if (whole || !mobs.length) pen.stroke();
       pen.globalAlpha = 1;
-      if (!whole && !great) mobs.forEach((m) => dot(m.position.x, m.position.z, 2.3, m.id === me.targetId ? '#ffffff' : WILD.color));
-      if (whole && great) text(def.name, px, py - 12, WILD.color, 700, 12);
+      if (!whole) mobs.forEach((m) => dot(m.position.x, m.position.z, 2.3, m.id === me.targetId ? '#ffffff' : WILD.color));
       if (def.kind === 'rare' && mobs.length) {
         pen.beginPath();
         pen.arc(px, py, r + 5, 0, Math.PI * 2);

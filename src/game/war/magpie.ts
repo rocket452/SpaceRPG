@@ -9,8 +9,8 @@ import { otherSide } from './warData';
 export const MAGPIE: WarShip = {
   classId: 'raider_magpie', title: 'Magpie', role: 'Raider',
   pitch: 'Steals crystal from the enemy and strikes from behind. It cannot take much.',
-  hull: 385, shield: 86, ranges: 48, wait: 1.5,
-  weapons: { magpie_claws: { baseDamage: 122, cooldown: 3.6 }, magpie_tail: { baseDamage: 36, cooldown: 3.4 } },
+  hull: 400, shield: 90, ranges: 48, wait: 1.5,
+  weapons: { magpie_claws: { baseDamage: 128, cooldown: 3.6 }, magpie_tail: { baseDamage: 36, cooldown: 3.4 } },
   skill: { name: 'Siphon', hint: 'Pulls crystal out of an enemy miner or refinery' },
   special: { ability: 'slip', name: 'Slip', hint: 'Hides you, and your next hits are much harder from behind', cooldown: 16 },
 };

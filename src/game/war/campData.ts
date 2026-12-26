@@ -28,7 +28,9 @@ export const WILD = {
 
 /** When the Colossus comes, and what the side that destroys it gets. */
 export const COLOSSUS = {
-  first: 8 * 60, warn: 30, again: 6 * 60,
+  first: 8 * 60, warn: 30, again: 6 * 60, color: '#ff9ee0',
+  /** Whoever gets it with less than this share of the damage stole it. */
+  stolen: 0.4,
   light: { name: 'Glass Light', time: 150, damage: 0.2, shelter: 0.15 },
 };
 
@@ -40,12 +42,12 @@ export const RANK: Record<WildKind, { power: number; size: 'small' | 'medium' | 
   hauler: { power: 105, size: 'medium', room: 5 },
   mender: { power: 26, size: 'small', room: 3 },
   jelly: { power: 74, size: 'medium', room: 4 },
-  colossus: { power: 520, size: 'large', room: 9.5 },
+  colossus: { power: 560, size: 'large', room: 9.5 },
 };
 
 export const COLOSSUS_DEF: MobDef = {
   name: 'Glass Colossus', model: 'mob_colossus', hostile: true, creature: true,
-  hull: 4600, shield: 0, xp: 600, speed: 4.5, turn: 17, mass: 6000, aggro: 48, distance: 24, weak: 1.35,
+  hull: 6400, shield: 0, xp: 600, speed: 4.5, turn: 17, mass: 6000, aggro: 48, distance: 24, weak: 1.35,
   sides: { front: 620, port: 620, starboard: 620, back: 620 },
   attack: { damage: 26, cooldown: 2.7, range: 62, color: '#e6d2ff' },
   cast: { name: 'Glare', shape: 'lane', damage: 165, time: 4.4, cooldown: 4.5, length: 84, width: 15, within: 72, color: '#d9b3ff' },

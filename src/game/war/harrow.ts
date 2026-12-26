@@ -11,7 +11,7 @@ export const HARROW: WarShip = {
   pitch: 'Stands still, charges its lance and shoots through everything in line. Slow, and soft from the sides.',
   hull: 520, shield: 130, ranges: 60, wait: 13,
   sides: { front: 1.5, port: 0.85, starboard: 0.85, back: 0.6 },
-  weapons: { harrow_rails: { baseDamage: 96, cooldown: 4.8 }, harrow_port_gun: { baseDamage: 40, cooldown: 4 }, harrow_starboard_gun: { baseDamage: 40, cooldown: 4 } },
+  weapons: { harrow_rails: { baseDamage: 101, cooldown: 4.8 }, harrow_port_gun: { baseDamage: 40, cooldown: 4 }, harrow_starboard_gun: { baseDamage: 40, cooldown: 4 } },
   skill: { name: 'Lance', hint: 'Locks you in place, charges and fires along your nose' },
   special: { ability: 'shove', name: 'Shove', hint: 'Throws everything close to you away', cooldown: 16 },
 };

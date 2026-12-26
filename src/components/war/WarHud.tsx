@@ -5,6 +5,8 @@ import { JUMP } from '../../game/jumpDrive';
 import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { canRaise, type Hero, HERO, MOST, type Track, upgradeOf, xpToNext } from '../../game/war/heroes';
 import { COLOSSUS, COLOSSUS_DEF, WILD } from '../../game/war/campData';
+import { health } from '../../game/war/craft';
+import { GATHER } from '../../game/war/gathering';
 import { GRADES, itemById, ITEMS, priceOf, ROOM } from '../../game/war/items';
 import { INTENT_COLORS } from '../../game/war/intents';
 import { followers, LEAD } from '../../game/war/rally';
@@ -64,6 +66,20 @@ const Camp: React.FC<{ war: WarController; side: Side }> = ({ war, side }) => {
         {light?.side === side ? <b style={{ color: WILD.color }} title={`From the Glass Colossus: ${COLOSSUS.light.damage * 100}% more damage, ${COLOSSUS.light.shelter * 100}% less taken`}>{COLOSSUS.light.name} for {Math.max(0, Math.ceil(light.until - war.time))} s</b>
           : <>{ships} {ships === 1 ? 'warship' : 'warships'}, {moons} {moons === 1 ? 'moon' : 'moons'}</>}
       </div>
+    </div>
+  );
+};
+
+/** The Glass Colossus: how long until it wakes, then what is left of it. */
+const Countdown: React.FC<{ war: WarController }> = ({ war }) => {
+  const { colossus, due } = war.camps;
+  const soon = !colossus && due <= GATHER.call;
+  return (
+    <div className={`mt-0.5 flex items-center justify-center gap-1 text-xs ${soon ? 'animate-pulse' : ''}`} style={{ color: COLOSSUS.color }} title={colossus ? 'What is left of the Glass Colossus. Whoever hits it last gets its light' : 'Until the Glass Colossus wakes in the middle of the map'}>
+      <svg viewBox="-10 -10 20 20" className="h-3 w-3 shrink-0" fill="currentColor" aria-hidden>
+        {[0, 90, 180, 270].map((turn) => <path key={turn} d="M0-10 4.2-4.2 0-1.2-4.2-4.2Z" transform={`rotate(${turn})`} />)}
+      </svg>
+      {colossus ? `${Math.max(1, Math.ceil(health(colossus) * 100))}%` : minutes(Math.ceil(due))}
     </div>
   );
 };
@@ -191,7 +207,10 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
         <div className={`${PANEL} relative z-10 space-y-1.5 px-3 pb-1.5 pt-2`}>
           <div className="flex items-center gap-3">
             <Camp war={war} side="tide" />
-            <span className="w-11 text-center text-sm font-semibold tabular-nums text-slate-200" title="How long the war has lasted">{minutes(war.time)}</span>
+            <div className="w-14 text-center text-sm font-semibold tabular-nums text-slate-200">
+              <span title="How long the war has lasted">{minutes(war.time)}</span>
+              <Countdown war={war} />
+            </div>
             <Camp war={war} side="cinder" />
           </div>
           <CrystalBar war={war} />
@@ -386,6 +405,7 @@ const BigMap: React.FC<{ war: WarController; onClose: () => void }> = ({ war, on
               <div className="flex items-center gap-2"><i className="h-2 w-2 rounded-full bg-slate-200" />Ship</div>
               <div className="flex items-center gap-2"><i className="h-3 w-3 rounded-full border-2 border-white bg-[#ff4a3a]" />Enemy hero</div>
               <div className="flex items-center gap-2"><i className="h-2.5 w-3 [clip-path:polygon(50%_0,100%_100%,0_100%)]" style={{ background: WILD.color }} />Camp, hollow once it is cleared</div>
+              <div className="flex items-center gap-2"><i className="h-3 w-3 [clip-path:polygon(50%_0,62%_38%,100%_50%,62%_62%,50%_100%,38%_62%,0_50%,38%_38%)]" style={{ background: COLOSSUS.color }} />Glass Colossus, last hit wins</div>
               <div className="flex items-center gap-2"><i className="h-0 w-4 border-t-2 border-dashed border-[#ffd05c]" />Plans of your fleet</div>
               <div className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full border-2 border-[#ffe08a]" />Relic Keepers, they drop a relic</div>
             </div>

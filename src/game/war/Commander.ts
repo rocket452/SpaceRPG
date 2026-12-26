@@ -4,6 +4,7 @@ import { bearing, type Craft, gap, health, plate, roll, type Spot } from './craf
 import type { Site } from './Camps';
 import { HERO } from './heroes';
 import { Fleet } from './Fleet';
+import { Gathering } from './gathering';
 import { type Intent, intentsOf } from './intents';
 import { type Opening, OPENING } from './opening';
 import { LEAD } from './rally';
@@ -99,6 +100,7 @@ export class Commander {
   built: Partial<Record<CraftKind, number>> = {};
   lost: Partial<Record<CraftKind, number>> = {};
   /** What this one likes better: more moons, more ships, or better ones. */
+  readonly gathering: Gathering;
   readonly mood = { greed: roll(-1, 1), nerve: roll(-1, 1), craft: roll(-1, 1) };
   private thinkIn = Math.random();
   private raidAt = roll(190, 260);
@@ -111,6 +113,7 @@ export class Commander {
 
   constructor(private readonly war: WarController, readonly side: Side, readonly income: number) {
     this.guard = new Fleet(war, side, 'guard', this.spot(RALLY));
+    this.gathering = new Gathering(war, this);
   }
 
   /** A place seen from the command station, with the enemy ahead. */
@@ -240,6 +243,7 @@ export class Commander {
     if (this.kept) this.saving.fleet = 'Waits for you';
     else this.train();
     this.lead();
+    this.gathering.update();
     this.explain();
   }
 
@@ -596,15 +600,12 @@ export class Commander {
       } else if (target.isDestroyed) this.muster = null;
       else if (time >= at && !(time < at + LEAD.patience && war.heroesOf(side).some((h) => h.joining && gap(h.ship.position, guard.centre()) > HERO.rally.reach * 0.8))) {
         this.muster = null;
-        this.army = new Fleet(war, side, 'army', guard.centre());
-        guard.ships.forEach((s) => this.army!.join(s));
-        guard.ships = [];
-        this.army.attack(target);
+        this.send().attack(target);
         war.tell(side, `All ships, go. Our goal is the ${war.goalName(target)}.`, true);
       }
-    } else if (!this.army && !threat && time > this.rest && minutes > 2.6 - MUSTER / 60
+    } else if (!this.army && !this.gathering.busy && !threat && time > this.rest && minutes > 2.6 - MUSTER / 60
       && (chance || (guard.might > enough && (guard.might > 0.72 * against || full || minutes > WAR.weary)))) {
-      // The Colossus is worth more than any station, if there are enough of them
+      // The Colossus is worth more than any station, if there are enough of them. It may be out since a while
       const { colossus } = war.camps;
       const target = colossus && guard.might > 1.35 * war.mightOf(colossus) ? colossus : this.target(guard.might);
       if (target) {
@@ -615,7 +616,7 @@ export class Commander {
     }
 
     // A few frigates after the miners
-    if (!this.raid && !this.army && !this.muster && !threat && time > this.raidAt) {
+    if (!this.raid && !this.army && !this.muster && !this.gathering.busy && !threat && time > this.raidAt) {
       this.raidAt = time + roll(120, 190);
       const quick = guard.ships.filter((s) => s.craft!.kind === 'frigate').slice(0, 4);
       const [prey] = war.crafts[foe].filter((s) => s.craft!.kind === 'refinery' && war.might(foe, s.position, 110) < 1.3 * quick.reduce((sum, q) => sum + war.mightOf(q), 0))
@@ -629,10 +630,19 @@ export class Commander {
     }
   }
 
+  /** All ships at home set out as one fleet. */
+  send(): Fleet {
+    const { guard } = this;
+    this.army = new Fleet(this.war, this.side, 'army', guard.centre());
+    guard.ships.forEach((s) => this.army!.join(s));
+    guard.ships = [];
+    return this.army;
+  }
+
   /** Sends as many ships as it takes against the guards of the moon that it wants. The hero may be there already. */
   private clearMoon() {
     const { war, side, guard, clearing } = this;
-    if (!clearing?.mobs.length || this.clear || this.army || this.muster || this.threat || (clearing === this.opening?.guards && war.time < OPENING.patience)) return;
+    if (!clearing?.mobs.length || this.clear || this.army || this.muster || this.gathering.busy || this.threat || (clearing === this.opening?.guards && war.time < OPENING.patience)) return;
     const { def } = clearing;
     const help = war.heroesOf(side).filter((h) => gap(h.ship.position, def) < 120).reduce((sum, h) => sum + war.mightOf(h.ship), 0);
     const need = Math.max(30, 1.45 * war.camps.might(clearing) - 0.8 * help);

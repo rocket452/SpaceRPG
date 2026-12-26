@@ -5,9 +5,10 @@
  */
 import { soundManager } from '../src/audio/soundManager';
 import { SIDES } from '../src/game/shieldRecharge';
-import { WILD } from '../src/game/war/campData';
+import { COLOSSUS, WILD } from '../src/game/war/campData';
 import { gap, health } from '../src/game/war/craft';
 import { canRaise, type Hero, HERO, learn, MOST, raise, TRACKS, tune, upgradeOf, xpToNext } from '../src/game/war/heroes';
+import { GATHER } from '../src/game/war/gathering';
 import { ITEMS, itemById, itemsFor, ROOM } from '../src/game/war/items';
 import { PASSIVE, PASSIVES } from '../src/game/war/passives';
 import { RELIC, RELICS } from '../src/game/war/relics';
@@ -345,6 +346,39 @@ const own = (hero: Hero, id: string, grade = 1) => {
   first.shields.front.current = 0;
   war.hit(me, first, 100, 'phaser_beam');
   check('a Pirate Crown pays the fleet', war.commanders.tide.mined - mined === RELIC.crown, war.commanders.tide.mined - mined);
+}
+
+// ---------------------------------------------------------------- The Glass Colossus
+{
+  const { war, engine, me, add, run } = arena('vanguard_brawler');
+  const { camps, commanders } = war;
+  check('everybody can see when the Colossus wakes', near(camps.due, COLOSSUS.first) && camps.lair.x === -96);
+  ([['cinder', 'battleship'], ['tide', 'cruiser']] as const).forEach(([side, kind]) => Array.from({ length: 9 }, (_, i) => add(side, kind, 200 + i * 20, side === 'tide' ? -300 : 420)).forEach((s) => commanders[side].guard.join(s)));
+  war.time = COLOSSUS.first - GATHER.call - 1;
+  const spoken: string[] = [];
+  const listen = (seconds: number) => {
+    for (let t = 0; t < seconds; t += 0.5) {
+      run(0.5);
+      war.messages.forEach((m) => spoken.includes(m.text) || spoken.push(m.text));
+    }
+  };
+  check('nobody gathers before the call', !commanders.tide.gathering.stand);
+  listen(3);
+  const [weak, strong] = [commanders.tide.gathering, commanders.cinder.gathering];
+  check('the stronger fleet takes it on, the weaker one lies in wait', strong.stand === 'take' && weak.stand === 'ambush', [strong.stand, weak.stand]);
+  check('the commander says so, and it is on the map', spoken.some((t) => t.includes('wakes in') && t.includes('strike once')) && commanders.tide.intents.some((i) => i.kind === 'gather' && i.soon), spoken);
+  listen(GATHER.call - GATHER.leave);
+  check('the ships set out in time', !!commanders.tide.army?.post && !!commanders.cinder.army?.post, [commanders.tide.threat?.at.id, commanders.cinder.threat?.at.id, commanders.tide.guard.ships.length, commanders.cinder.guard.ships.length, camps.due]);
+  camps.sites.find((s) => s.def.kind === 'great')!.back = war.time;
+  run(0.6);
+  const great = camps.colossus!;
+  check('nothing pays before the last hit', !!great && camps.due === 0 && !camps.light);
+  great.hull = 200;
+  SIDES.forEach((k) => (great.shields[k].current = 0));
+  camps.toll.cinder = 9000;
+  Object.assign(me.ship.position, { x: great.position.x, z: great.position.z - 30 });
+  for (let i = 0; i < 40 && !great.isDestroyed; i++) engine.applyDamage(me.ship, great, 60, 'phaser_beam');
+  check('whoever hits it last has its light, even as a thief', camps.shining('tide') && camps.past[0].stolen && war.banner!.title.startsWith('You stole'), camps.past);
 }
 
 // ---------------------------------------------------------------- What a victory is worth

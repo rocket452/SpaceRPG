@@ -18,6 +18,7 @@ import { poseColossus } from './colossusModel';
 import { buildWarModel } from './warModels';
 import { SeamMark } from './SeamMark';
 import { TrickMarks } from './TrickMarks';
+import { Omen } from './Omen';
 import { UltimateMarks } from './UltimateMarks';
 import { WarLabels } from './WarLabels';
 import { WarScenery } from './WarScenery';
@@ -44,6 +45,7 @@ export class WarView implements MapView {
   private readonly marks: MobMarks;
   private readonly tricks: TrickMarks;
   private readonly ultimates: UltimateMarks;
+  private readonly omen: Omen;
   /** Only for a Mason. */
   private readonly seam: SeamMark | null;
   private readonly before: { fog: THREE.Scene['fog'] };
@@ -57,7 +59,8 @@ export class WarView implements MapView {
     this.marks = new MobMarks(war.camps);
     this.tricks = new TrickMarks(war);
     this.ultimates = new UltimateMarks(war);
-    this.group.add(this.tricks.group, this.ultimates.group);
+    this.omen = new Omen(war);
+    this.group.add(this.tricks.group, this.ultimates.group, this.omen.group);
     this.seam = war.player.works ? new SeamMark() : null;
     if (this.seam) this.group.add(this.seam.group);
     [this.ring, this.care, ...this.rallies].forEach((mesh) => (mesh.rotation.x = -Math.PI / 2));
@@ -161,6 +164,7 @@ export class WarView implements MapView {
     this.seam?.update(war, dt);
     this.tricks.update(dt);
     this.ultimates.update(dt);
+    this.omen.update(dt);
 
     const target = war.find(me.targetId);
     this.ring.visible = !!target;

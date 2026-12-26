@@ -9,7 +9,7 @@ export const RAMPART: WarShip = {
   pitch: 'Shields its fleet with a wall of light and drags enemies out of their group. Its own guns are weak.',
   hull: 680, shield: 175, ranges: 52, wait: 13,
   sides: { front: 1.35, port: 1, starboard: 1, back: 0.75 },
-  weapons: { rampart_bow: { baseDamage: 98, cooldown: 3.8 }, rampart_port_turret: { baseDamage: 68, cooldown: 3.6 }, rampart_starboard_turret: { baseDamage: 68, cooldown: 3.6 } },
+  weapons: { rampart_bow: { baseDamage: 94, cooldown: 3.8 }, rampart_port_turret: { baseDamage: 65, cooldown: 3.6 }, rampart_starboard_turret: { baseDamage: 65, cooldown: 3.6 } },
   skill: { name: 'Wall', hint: 'A wall of light in front of you that stops enemy shots' },
   special: { ability: 'tow', name: 'Tow', hint: 'Drags an enemy in front of your guns', cooldown: 15 },
 };
