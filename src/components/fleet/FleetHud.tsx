@@ -9,7 +9,7 @@ import { FlightPanel } from '../FlightPanel';
 import { aimHint, buttonsOf, flyTo, isCarrier } from './controls';
 import { FleetRadar } from './FleetRadar';
 import { CrewList, LeviathanPanel } from './LeviathanPanel';
-import { CameraMode, Fighters, FleetHudProps, news, POWER, Starbases, Target, VIEWS } from './parts';
+import { CameraMode, Fighters, FleetHudProps, news, POWER, POWER_KEY, Starbases, Target, VIEWS } from './parts';
 
 const KEY = 'rounded bg-black/50 px-1.5 py-0.5 font-sans font-semibold text-white';
 
@@ -22,9 +22,9 @@ const Keys: React.FC<{ onClose: () => void; onLayout: () => void; carrier: boole
     <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 max-sm:grid-cols-1">
       <span><kbd className={KEY}>W</kbd> <kbd className={KEY}>S</kbd> faster and slower, <kbd className={KEY}>X</kbd> stop</span>
       <span><kbd className={KEY}>A</kbd> <kbd className={KEY}>D</kbd> turn, <kbd className={KEY}>Shift</kbd> slide on while turning</span>
-      <span><kbd className={KEY}>Space</kbd> fires every gun that points at an enemy{duel && <>, <kbd className={KEY}>1</kbd> <kbd className={KEY}>2</kbd> one gun</>}</span>
+      <span><kbd className={KEY}>Space</kbd> fires every gun that points at an enemy, <kbd className={KEY}>1</kbd> <kbd className={KEY}>2</kbd> <kbd className={KEY}>3</kbd> one gun</span>
       <span><kbd className={KEY}>C</kbd> boost for 3 seconds{!duel && <>, <kbd className={KEY}>Tab</kbd> next target</>}</span>
-      <span>{!duel && <><kbd className={KEY}>1</kbd> to <kbd className={KEY}>4</kbd> power, </>}<kbd className={KEY}>5</kbd> stops moving shields</span>
+      <span>{!duel && <><kbd className={KEY}>6</kbd> to <kbd className={KEY}>9</kbd> power, </>}<kbd className={KEY}>5</kbd> stops moving shields</span>
       <span className="col-span-full"><kbd className={KEY}>Arrow keys</kbd> let one shield side take strength from the other three for 10 seconds. It works again 20 seconds later</span>
       <span className="col-span-full">A right click in space or a click on the radar flies the ship there.{carrier && ' The fighters go there too.'} <kbd className={KEY}>P</kbd> pauses. The other keys are on the buttons.</span>
       <button onClick={onLayout} className="col-span-full w-fit text-cyan-300 hover:text-cyan-100">Show buttons for a touch screen</button>
@@ -124,7 +124,7 @@ export const FleetHud: React.FC<FleetHudProps> = (props) => {
           </div>
           <div className="flex flex-col items-center gap-2 pb-0.5">
             {aim && !(duel && advice) && <div className={`rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold ${aim.urgent ? 'text-red-300' : 'text-amber-300'}`}>{aim.text}</div>}
-            <GunKeys guns={guns} keys={!!duel} onFire={fire} />
+            <GunKeys guns={guns} keys onFire={fire} />
             <div className="pointer-events-auto flex gap-1.5">
               <FireSlot guns={guns} wide={wide(true)} onFire={() => fire()} />
               {buttons.map(({ id, main, ...button }) => <Slot key={id} wide={wide(main)} {...button} />)}
@@ -132,9 +132,9 @@ export const FleetHud: React.FC<FleetHudProps> = (props) => {
             <div className="pointer-events-auto flex items-center gap-1 rounded-lg bg-[#071621]/80 p-1 text-xs">
               {duel ? <span className="px-1.5 text-slate-200"><kbd className="font-sans font-semibold text-white">Arrow keys</kbd> move shield strength to one side</span> : <span className="px-1.5 text-slate-300">Power</span>}
               {!duel && POWER.map(({ preset, name, hint }, i) => (
-                <button key={preset} onClick={() => engine.setPowerPreset(player, preset)} title={`${hint} (${i + 1})`} aria-pressed={profile === preset}
+                <button key={preset} onClick={() => engine.setPowerPreset(player, preset)} title={`${hint} (${i + POWER_KEY})`} aria-pressed={profile === preset}
                   className={`whitespace-nowrap rounded-md px-2 py-1 font-semibold ${profile === preset ? 'bg-amber-300 text-slate-950' : 'bg-[#12384a] text-white hover:bg-[#1b4f66]'}`}>
-                  <span className={`mr-1 font-normal ${profile === preset ? 'text-slate-800' : 'text-slate-300'}`}>{i + 1}</span>{name}
+                  <span className={`mr-1 font-normal ${profile === preset ? 'text-slate-800' : 'text-slate-300'}`}>{i + POWER_KEY}</span>{name}
                 </button>
               ))}
               <button onClick={() => engine.rechargeSide(null)} title="Stops moving shield strength to one side (5)" className="ml-1 whitespace-nowrap rounded-md bg-[#12384a] px-2 py-1 font-semibold text-white hover:bg-[#1b4f66]"><span className="mr-1 font-normal text-slate-300">5</span>Stop shift</button>

@@ -28,11 +28,13 @@ import { acquire, fitModule, type FitIds, fitOf, missing, moduleOf, MODULES, own
 import { rollRewards, takeReward } from '../src/game/raid/raidRewards';
 import { MOBS, type MobKind, ZONE_SHIPS, type ZoneShip, zoneShipFor } from '../src/game/zone/zoneData';
 import { burnOut, drifting } from '../src/game/zone/zoneShips';
-import { ShipModelBuilder } from '../src/game/shipModelBuilder';
+import { createWeaponArcs } from '../src/fx/weaponArcs';
+import { LOADOUTS } from '../src/game/duel/duelData';
+import { gunColor, gunsOf } from '../src/game/gunOrder';
 import { loadProgress, newProgress, saveProgress } from '../src/game/zone/zoneProgress';
 import { SIDES } from '../src/game/shieldRecharge';
 import { ShipFlightController } from '../src/game/ShipFlightController';
-import type { ShieldArcKey, ShipEntity } from '../src/types';
+import type { ShieldArcKey, ShipEntity, Weapon } from '../src/types';
 
 (globalThis as any).window ??= {}; // the sound manager looks for an audio context
 
@@ -142,21 +144,33 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
     zone.fire(engine, 1);
     check('its own key fires it anyway', fired() === 'bow_stall,turret_beam', fired());
   }
-  // What the shipyard and the game draw on the ground has to be where the gun shoots
-  const spots: [string, number, number][] = [['front', 0, 20], ['left', 20, 0], ['right', -20, 0], ['back', 0, -20]];
-  for (const { classId, title } of ZONE_SHIPS) {
-    for (const gun of playerShip(classId).guns!) {
-      const [arc] = ShipModelBuilder.createWeaponArcVisualizer([gun]).children as THREE.Mesh<THREE.RingGeometry>[];
+}
+
+{
+  // Every gun has an arc of its own on the ground, in the colour of its button, and exactly where it shoots
+  (globalThis as any).document ??= { createElement: () => ({ getContext: () => ({ strokeText() {}, fillText() {} }) }) };
+  const flown: [string, Weapon[]][] = [
+    ...ZONE_SHIPS.map((s): [string, Weapon[]] => [`Haven Reach, ${s.title}`, playerShip(s.classId).guns!]),
+    ...WAR_SHIPS.map((s): [string, Weapon[]] => [`Glass Moons, ${s.title}`, new WarController(s.classId, 'even').player.ship.weapons]),
+    ...Object.values(LOADOUTS).map((l): [string, Weapon[]] => [`duel, ${l.name}`, l.weapons]),
+  ];
+  for (const [name, weapons] of flown) {
+    const guns = gunsOf(weapons);
+    const drawn = createWeaponArcs(weapons, 5.5, true).children.filter((c) => c.userData.gun !== undefined);
+    const arcs = drawn.filter((c) => !c.userData.number) as THREE.Mesh<THREE.RingGeometry>[];
+    check(`${name}: an arc for each gun, and a number if there are several`, arcs.length === guns.length && drawn.length - arcs.length === (guns.length > 1 ? guns.length : 0), [arcs.length, drawn.length]);
+    check(`${name}: each in the colour of its button, and no two the same`, guns.every(({ index }, i) => arcs.find((a) => a.userData.gun === index)!.userData.baseColor === new THREE.Color(gunColor(i)).getHex()) && new Set(arcs.map((a) => a.userData.baseColor)).size === guns.length);
+    const wrong = guns.filter(({ weapon, index }) => {
+      const arc = arcs.find((a) => a.userData.gun === index)!;
       const { thetaStart, thetaLength } = arc.geometry.parameters;
-      const shoots = spots.filter(([, x, z]) => SpaceCombatEngine.isInFiringArc({ x: 0, y: 0, z: 0 }, 0, { x, y: 0, z }, gun.firingArc, gun)).map(([name]) => name).join();
-      if (gun.arcAngleDegrees === 360) {
-        check(`${title}: the ${gun.id} shoots all the way round`, shoots === 'front,left,right,back' && Math.abs(thetaLength - 2 * Math.PI) < 0.01, { shoots, thetaLength });
-        continue;
-      }
-      const middle = new THREE.Vector3(Math.cos(thetaStart + thetaLength / 2), Math.sin(thetaStart + thetaLength / 2), 0).applyEuler(arc.rotation);
-      const drawn = spots.find(([, x, z]) => Math.hypot(middle.x - x / 20, middle.z - z / 20) < 0.01)?.[0];
-      check(`${title}: the ${gun.id} shoots where its arc is drawn`, drawn === shoots, { drawn, shoots });
-    }
+      return Array.from({ length: 72 }, (_, i) => ((i + 0.5) * Math.PI) / 36).some((way) => { // seen from the bow, +X is on the left
+        const at = new THREE.Vector3(Math.sin(way), 0, Math.cos(way));
+        const flat = at.clone().applyEuler(new THREE.Euler(Math.PI / 2, 0, 0)); // back into the plane that it was drawn in
+        const inside = ((Math.atan2(flat.y, flat.x) - thetaStart + 8 * Math.PI) % (2 * Math.PI)) < thetaLength;
+        return inside !== SpaceCombatEngine.isInFiringArc({ x: 0, y: 0, z: 0 }, 0, { x: at.x * 20, y: 0, z: at.z * 20 }, weapon.firingArc, weapon);
+      });
+    });
+    check(`${name}: exactly where they shoot`, !wrong.length, wrong.map(({ weapon }) => weapon.id));
   }
 }
 

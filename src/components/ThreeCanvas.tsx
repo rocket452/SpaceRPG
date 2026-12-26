@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { RotateCcw } from 'lucide-react';
 import { SpaceCombatEngine, DRONE_CONTROL_RANGE } from '../game/spaceCombatEngine';
 import { ShipModelBuilder } from '../game/shipModelBuilder';
-import { FiringArc } from '../types';
 import { FullscreenButton } from './FullscreenButton';
 import { CombatEffects } from '../fx/CombatEffects';
 import { PostFx } from '../fx/PostFx';
@@ -16,7 +15,9 @@ import { HollowSunRaid } from '../game/hollowSun/HollowSunRaid';
 import { SunView } from '../game/hollowSun/view/SunView';
 import { SingingStormRaid } from '../game/singingStorm/SingingStormRaid';
 import { StormView } from '../game/singingStorm/view/StormView';
+import { type ArcData, createWeaponArcs } from '../fx/weaponArcs';
 import { playerGuns } from '../game/gunnery';
+import { isGun } from '../game/gunOrder';
 import { setCourse } from '../game/helm';
 import { WarController } from '../game/war/WarController';
 import { WarView } from '../game/war/view/WarView';
@@ -818,7 +819,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         shipGroup.add(hitArea);
 
         // Add Weapon Firing Arcs Visualizer
-        const weaponArcVisualizer = ShipModelBuilder.createWeaponArcVisualizer(ship.weapons, shieldRadius);
+        const weaponArcVisualizer = createWeaponArcs(ship.weapons, shieldRadius, ship.isPlayer || !combatEngine.openMap);
         weaponArcVisualizer.scale.set(1.0 / sX, 1.0 / sY, 1.0 / sZ);
         shipGroup.add(weaponArcVisualizer);
         weaponArcMeshesRef.current.set(ship.id, weaponArcVisualizer);
@@ -836,7 +837,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         !!ship.hangarState;
 
       let ringGroup = droneRangeRingMeshesRef.current.get(ship.id);
-      if (isCarrier) {
+      // The Osprey shows how far its own fighters go (AirView)
+      if (isCarrier && !combatEngine.openMap) {
         if (!ringGroup || ringGroup.parent !== scene) {
           if (ringGroup && ringGroup.parent) ringGroup.parent.remove(ringGroup);
 
@@ -854,7 +856,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
           const outerMat = new THREE.MeshBasicMaterial({
             color: ringColor,
             side: THREE.DoubleSide,
-            transparent: true,
+            transparent: true, depthWrite: false,
             opacity: 0.45,
             blending: THREE.AdditiveBlending,
           });
@@ -868,7 +870,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
           const innerMat = new THREE.MeshBasicMaterial({
             color: ringColor,
             side: THREE.DoubleSide,
-            transparent: true,
+            transparent: true, depthWrite: false,
             opacity: 0.25,
             blending: THREE.AdditiveBlending,
           });
@@ -882,7 +884,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
             const tickGeo = new THREE.BoxGeometry(1.2, 0.2, 3.5);
             const tickMat = new THREE.MeshBasicMaterial({
               color: ringColor,
-              transparent: true,
+              transparent: true, depthWrite: false,
               opacity: 0.8,
             });
             const tickMesh = new THREE.Mesh(tickGeo, tickMat);
@@ -901,7 +903,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
           const fieldMat = new THREE.MeshBasicMaterial({
             color: ringColor,
             side: THREE.DoubleSide,
-            transparent: true,
+            transparent: true, depthWrite: false,
             opacity: 0.02,
           });
           const fieldMesh = new THREE.Mesh(fieldGeo, fieldMat);
@@ -989,7 +991,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         if (cannons) {
           const inside = bears(ship, combatEngine.player, cannons);
           weaponArcVisualizer.children.forEach((child) => {
-            child.visible = child.userData.arcType === cannons.firingArc;
+            child.visible = child.userData.id === cannons.id && !child.userData.number;
             if (child.visible) lightZone(child as THREE.Mesh, 0xff4a3d, inside ? 0.06 : 0.03, inside ? 0.3 : 0.13, false);
           });
         }
@@ -1017,78 +1019,30 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
             : Infinity;
 
           weaponArcVisualizer.children.forEach((child) => {
-            if (child instanceof THREE.Mesh) {
-              const arcType = child.userData.arcType as FiringArc;
-
-              let isInArcAndRange = false;
-              let isWeaponReady = true;
-
-              if (ship.weapons && ship.weapons.length > 0) {
-                const matchingWeapons = ship.weapons.filter((w) => w.firingArc === arcType);
-                if (matchingWeapons.length > 0) {
-                  isWeaponReady = matchingWeapons.some((w) => w.currentCooldown <= 0);
-                }
-              }
-
-              const arcLabel = (child.userData.label || arcType) as string;
-              if (currentTarget && !currentTarget.isDestroyed) {
-                if (ship.weapons && ship.weapons.length > 0) {
-                  const matchingWeapons = ship.weapons.filter(
-                    (w) => w.firingArc === arcType || w.firingArc === arcLabel
-                  );
-                  if (matchingWeapons.length > 0) {
-                    isInArcAndRange = matchingWeapons.some(
-                      (w) =>
-                        targetDist <= w.range &&
-                        SpaceCombatEngine.isInFiringArc(
-                          ship.position,
-                          ship.rotation.y,
-                          currentTarget.position,
-                          w.firingArc,
-                          w
-                        )
-                    );
-                  } else {
-                    const inArc = SpaceCombatEngine.isInFiringArc(
-                      ship.position,
-                      ship.rotation.y,
-                      currentTarget.position,
-                      arcLabel
-                    );
-                    const maxArcRange = ship.weapons.length > 0
-                      ? Math.max(...ship.weapons.map((w) => w.range || 88))
-                      : 88;
-                    isInArcAndRange = inArc && targetDist <= maxArcRange;
-                  }
-                } else {
-                  isInArcAndRange = SpaceCombatEngine.isInFiringArc(
-                    ship.position,
-                    ship.rotation.y,
-                    currentTarget.position,
-                    arcLabel
-                  );
-                }
-              }
-
-              const baseColor = child.userData.baseColor ?? 0x38bdf8;
-
-              const isLane = !!child.userData.isTorpedoLine;
-              const gun = guns.find((g) => g.weapon.firingArc === arcType);
-              if (gun) {
-                // The pilot fires: a lit arc means that a shot would hit, amber that this is a good moment
-                const lit = gun.ready && !gun.held;
-                const [fill, line] = lit ? [arcType === 'broadside_360' ? 0.03 : combatEngine.duel ? 0.15 : 0.28, child.userData.rim ? 1.4 : 0.8]
-                  : gun.mark && combatEngine.duel ? [0.1, child.userData.rim ? 0.8 : 0.34] // on target, but still loading
-                  : [0.05 * rest, (child.userData.rim ? 0.45 : 0.2) * rest];
-                lightZone(child, lit && gun.open ? 0xffb52e : baseColor, fill, line, false);
-              } else if (isInArcAndRange && isWeaponReady) {
-                // Target in arc, in range and weapon ready: bright, with light running outwards
-                if (combatEngine.duel) lightZone(child, baseColor, 0.12, child.userData.rim ? 0.9 : 0.34, false);
-                else lightZone(child, baseColor, isLane ? 0.5 : 0.2, 0.85, true);
-              } else {
-                lightZone(child, baseColor, (isLane ? 0.12 : 0.05) * rest, (child.userData.rim ? 0.45 : 0.2) * rest, false);
-              }
+            const { arcType, baseColor, gun: index, whole, rim, wide, lane, number } = child.userData as ArcData;
+            const gun = guns.find((g) => g.index === index);
+            const lit = !!gun?.ready && !gun.held;
+            if (number) {
+              (child as THREE.Sprite).material.opacity = lit ? 1 : 0.75;
+              return;
             }
+            const mesh = child as THREE.Mesh;
+            if (gun) {
+              // The pilot fires: a lit arc means that a shot would hit. Light runs outwards when it is a good moment
+              const [fill, line] = lit ? [whole ? 0.03 : combatEngine.duel ? 0.15 : wide ? 0.16 : 0.28, rim ? 1.4 : 0.8]
+                : gun.mark && combatEngine.duel ? [0.1, rim ? 0.8 : 0.34] // on target, but still loading
+                : [(wide ? 0.03 : 0.05) * rest, (rim ? 0.45 : 0.2) * rest];
+              const open = lit && gun.open;
+              lightZone(mesh, baseColor, open ? fill * 1.5 : fill, open ? line * 1.5 : line, open);
+              return;
+            }
+            const hits = !!currentTarget && ship.weapons.some((w) =>
+              !isGun(w) && w.firingArc === arcType && w.currentCooldown <= 0 && targetDist <= w.range &&
+              SpaceCombatEngine.isInFiringArc(ship.position, ship.rotation.y, currentTarget.position, w.firingArc, w));
+            if (!hits) lightZone(mesh, baseColor, (lane ? 0.12 : 0.05) * rest, 0.2 * rest, false);
+            // Target in arc, in range and weapon ready: bright, with light running outwards
+            else if (combatEngine.duel) lightZone(mesh, baseColor, 0.12, 0.34, false);
+            else lightZone(mesh, baseColor, lane ? 0.5 : 0.2, 0.85, true);
           });
         }
       }

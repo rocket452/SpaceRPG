@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { createSector } from '../../fx/zones';
 import { A } from '../../game/auroraFleet';
+import { gunColor } from '../../game/gunOrder';
 import { Kit, type V } from '../../game/lowPolyKit';
 import { ShipModelBuilder } from '../../game/shipModelBuilder';
 import { mountWeapons } from '../../game/weaponModels';
@@ -115,10 +116,10 @@ export class YardStage {
     dispose(this.arcs);
     this.arcs.clear();
     HULLS[classId].forEach(({ id, facing, turret }, i) => {
-      const { color, arcAngleDegrees, range } = guns[i];
+      const { arcAngleDegrees, range } = guns[i];
       const on = id === chosen;
       const length = (arcAngleDegrees! * Math.PI) / 180;
-      const arc = createSector(4.6 * size, (on ? REACH : REACH - 0.5) * size * (range / setup.ranges), 1.5 * Math.PI + facing - length / 2, length, new THREE.Color(color).getHex());
+      const arc = createSector(4.6 * size, (on ? REACH : REACH - 0.5) * size * (range / setup.ranges), 1.5 * Math.PI + facing - length / 2, length, new THREE.Color(gunColor(i)).getHex());
       const { uFill, uEdge } = (arc.material as THREE.ShaderMaterial).uniforms;
       // A circle around everything else stays faint
       uFill.value = on ? 0.5 : turret ? 0 : chosen ? 0.1 : 0.24;

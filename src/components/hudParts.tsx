@@ -1,6 +1,7 @@
 import React from 'react';
 import type { AimedGun } from '../game/gunnery';
 import { JUMP, type Jump } from '../game/jumpDrive';
+import { gunColor } from '../game/gunOrder';
 import { gunName } from '../game/shipGuns';
 
 /** Look of all panels over the battle. */
@@ -67,26 +68,28 @@ export const FireSlot: React.FC<{ guns: AimedGun[]; hotkey?: string; wide?: stri
   );
 };
 
-/** One button for each gun, if there are several. `keys` shows the numbers that fire them. */
+/** One button for each gun, if there are several, in the colour of its arc on the ground. `keys` shows the numbers that fire them. */
 export const GunKeys: React.FC<{ guns: AimedGun[]; keys?: boolean; onFire: (gun: number) => void }> = ({ guns, keys, onFire }) =>
   guns.length < 2 ? null : (
     <div className="pointer-events-auto flex gap-2">
-      {guns.map(({ weapon, index, mark, open, held }, i) => (
-        <GunKey key={index} held={held} slim={guns.length > 3} name={gunName(weapon)} hotkey={keys ? String(i + 1) : ''} wait={Math.max(0, weapon.currentCooldown)} total={weapon.cooldown} aimed={!!mark} open={open} onFire={() => onFire(i)} />
-      ))}
+      {guns.map((gun, i) => <GunKey key={gun.index} gun={gun} color={gunColor(i)} slim={guns.length > 3} hotkey={keys ? String(i + 1) : ''} onFire={() => onFire(i)} />)}
     </div>
   );
 
-/** A gun that the player fires: green when it points at an enemy, amber when the hit does extra damage. A torpedo stays dark while a shield is in its way. */
-const GunKey: React.FC<{ name: string; hotkey: string; wait: number; total: number; aimed: boolean; open: boolean; held?: boolean; slim?: boolean; onFire: () => void }> = ({ name, hotkey, wait, total, aimed, open, held, slim, onFire }) => {
-  const ready = wait <= 0;
-  const look = !aimed ? 'border-slate-600 bg-[#071621]/85 opacity-60' : !ready || held ? 'border-slate-500 bg-[#071621]/85' : open ? 'border-amber-200 bg-[#8a5f10]' : 'border-emerald-300 bg-[#1f6b58]';
+/** A gun that the player fires: filled when it is ready and points at an enemy, with a white border when the hit does extra damage. A torpedo stays dark while a shield is in its way. */
+const GunKey: React.FC<{ gun: AimedGun; color: string; hotkey: string; slim?: boolean; onFire: () => void }> = ({ gun: { weapon, mark, open, held }, color, hotkey, slim, onFire }) => {
+  const [name, wait, total] = [gunName(weapon), Math.max(0, weapon.currentCooldown), weapon.cooldown];
+  const lit = !!mark && !wait && !held;
+  const mix = (share: number) => `color-mix(in srgb, ${color} ${share}%, #071621)`;
   return (
-    <button onPointerDown={onFire} title={`${name}: every ${Number(total.toFixed(1))} s. ${!aimed ? 'No enemy in its arc' : held ? 'A shield would stop it' : ''}`} className={`relative h-9 ${slim ? 'w-[108px]' : 'w-28'} overflow-hidden rounded-lg border ${look}`}>
-      {!ready && <span className="absolute inset-y-0 left-0 bg-[#1d4a5f]" style={{ width: percent(total - wait, total) }} />}
-      <span className="relative flex h-full items-center justify-between whitespace-nowrap px-1.5 text-white">
-        <span className="text-xs font-semibold">{name}</span>
-        <span className="text-xs tabular-nums text-slate-200">{ready ? hotkey : wait < 9.95 ? wait.toFixed(1) : Math.ceil(wait)}</span>
+    <button onPointerDown={onFire} title={`${name}: every ${Number(total.toFixed(1))} s. ${!mark ? 'No enemy in its arc' : held ? 'A shield would stop it' : ''}`}
+      className={`relative flex h-9 ${slim ? 'w-[108px]' : 'w-[116px]'} overflow-hidden rounded-lg border text-left`}
+      style={{ borderColor: lit && open ? '#ffffff' : mix(lit ? 100 : 55), background: mix(lit ? (open ? 65 : 45) : 8), boxShadow: lit && open ? `0 0 10px ${color}` : undefined }}>
+      <span className="flex w-5 shrink-0 items-center justify-center text-[13px] font-bold text-slate-950" style={{ background: mix(lit ? 100 : 75) }}>{hotkey}</span>
+      <span className={`relative flex min-w-0 flex-1 flex-col justify-center whitespace-nowrap px-1.5 leading-tight ${mark ? 'text-white' : 'text-slate-300'}`}>
+        {wait > 0 && <span className="absolute inset-y-0 left-0" style={{ width: percent(total - wait, total), background: mix(28) }} />}
+        <span className="relative text-xs font-semibold">{name}</span>
+        {wait > 0 && <span className="relative text-[11px] tabular-nums text-slate-200">{wait < 9.95 ? wait.toFixed(1) : Math.ceil(wait)} s</span>}
       </span>
     </button>
   );

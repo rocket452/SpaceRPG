@@ -5,7 +5,7 @@ import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import type { ShieldArcKey, ShipEntity } from '../../types';
 import { PAD, useGamepad } from '../useGamepad';
 import { buttonsOf } from './controls';
-import { POWER } from './parts';
+import { POWER, POWER_KEY } from './parts';
 
 const ABILITIES = ['E', 'R', 'T', 'Q', 'F', 'G'];
 const NUMPAD: Record<string, ShieldArcKey> = { Numpad8: 'front', Numpad2: 'back', Numpad4: 'port', Numpad6: 'starboard' };
@@ -58,8 +58,8 @@ export function useFleetControls(engine: SpaceCombatEngine | null, active: boole
       if (player.isDestroyed) return;
       const side = SIDE_KEYS[e.code] ?? NUMPAD[e.code];
       const digit = e.code.startsWith('Digit') ? +e.code.slice(5) : 0;
-      const preset = duel ? undefined : POWER[digit - 1]?.preset;
-      const gun = duel && digit > 0 && digit < 4;
+      const preset = duel ? undefined : POWER[digit - POWER_KEY]?.preset;
+      const gun = digit > 0 && digit < 5;
       const key = e.code.replace('Key', '');
       if (!side && !preset && !gun && !ABILITIES.includes(key) && !['Space', 'Digit5', 'Numpad5', 'Tab', 'KeyH'].includes(e.code)) return;
       e.preventDefault();

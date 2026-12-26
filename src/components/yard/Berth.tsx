@@ -1,5 +1,6 @@
 /** What the shipyard and the ship screen of Haven Reach share: the ship with the arcs of its guns, the list of its guns, and dragging parts. */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { gunColor } from '../../game/gunOrder';
 import { GUNS, gunOf, HULLS } from '../../game/zone/hulls';
 import { zoneShipFor } from '../../game/zone/zoneData';
 import { percent } from '../hudParts';
@@ -156,12 +157,12 @@ export const Berth: React.FC<BerthProps> = ({ classId, chosen, onChoose }) => {
     <>
       <div ref={host} className="absolute inset-0" />
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        {HULLS[classId].map((m) => {
+        {HULLS[classId].map((m, i) => {
           const on = m.id === chosen;
           return (
             <button key={m.id} ref={(el) => { marks.current[m.id] = el; }} onClick={() => onChoose(on ? null : m.id)} aria-pressed={on} aria-label={m.name}
               className="group pointer-events-auto absolute left-0 top-0 flex h-8 w-8 items-center justify-center">
-              <span className={`h-4 w-4 rounded-full border-2 ${on ? 'border-cyan-200 bg-cyan-300/40' : 'border-white/60 group-hover:border-white'}`} />
+              <span className={`flex h-[18px] w-[18px] items-center justify-center rounded-full text-[11px] font-bold text-slate-950 ${on ? 'ring-2 ring-white' : 'group-hover:ring-2 group-hover:ring-white/70'}`} style={{ background: gunColor(i) }}>{i + 1}</span>
               <span className={`absolute left-full top-1/2 -translate-y-1/2 group-data-[left=true]:left-auto group-data-[left=true]:right-full whitespace-nowrap rounded px-1.5 py-0.5 text-xs ${on ? 'bg-cyan-300 font-semibold text-slate-950' : 'bg-[#071621]/80 text-slate-100'}`}>{m.name}</span>
             </button>
           );
@@ -180,9 +181,9 @@ export const GunList: React.FC<BerthProps> = ({ classId, chosen, onChoose }) => 
         <button key={mount.id} onClick={() => onChoose(on ? null : mount.id)} aria-pressed={on}
           className={`block w-full rounded-lg border px-2 py-1 text-left ${on ? 'border-cyan-300 bg-[#0e2836]' : 'border-transparent bg-[#0a1b27] hover:border-slate-500'}`}>
           <span className="flex items-center gap-2">
-            <ArcIcon arc={gun.arcAngleDegrees!} color={gun.color} size={24} turn={mount.facing} />
+            <ArcIcon arc={gun.arcAngleDegrees!} color={gunColor(i)} size={24} turn={mount.facing} />
             <span className="min-w-0 flex-1 text-[13px] font-semibold text-white">{mount.name}</span>
-            <kbd className="font-sans text-xs text-slate-400">{i + 1}</kbd>
+            <kbd className="flex h-5 w-5 items-center justify-center rounded font-sans text-xs font-bold text-slate-950" style={{ background: gunColor(i) }}>{i + 1}</kbd>
           </span>
           {on && <span className="mt-0.5 block text-xs leading-snug text-slate-300"><b className="text-white">{gun.baseDamage}</b> damage every {gun.cooldown} s, {gun.range} m. {GUNS[mount.gun].about}.</span>}
         </button>

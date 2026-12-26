@@ -1,4 +1,5 @@
 import type { ShipEntity, Weapon } from '../types';
+import { isGun } from './gunOrder';
 import { ShipModelBuilder } from './shipModelBuilder';
 import { SpaceCombatEngine } from './spaceCombatEngine';
 
@@ -28,9 +29,7 @@ const SHORT: Record<string, string> = {
   duel_cannons: 'Cannons',
 };
 
-export const isHeal = (w: Weapon): boolean => !!(w.isHealHull || w.isHealShield);
-/** Fired with the gun keys: every gun, and torpedoes from the shipyard. The others have keys of their own. */
-export const isGun = (w: Weapon): boolean => (!w.isTorpedo || !!w.disables) && !isHeal(w);
+export { isGun, isHeal } from './gunOrder';
 export const gunName = (w: Weapon): string => SHORT[w.id] ?? w.name;
 
 /** Whether a weapon can hit from here. */

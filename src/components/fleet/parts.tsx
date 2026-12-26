@@ -6,6 +6,8 @@ import { ShieldArcs, shieldColor } from '../ShieldArcs';
 
 export type CameraMode = 'follow' | 'target' | 'isometric';
 export const VIEWS: Record<CameraMode, string> = { follow: 'behind the ship', isometric: 'from above', target: 'towards the target' };
+/** The first of the keys that set the power. The numbers before it fire single guns, as on every map. */
+export const POWER_KEY = 6;
 export const POWER: { preset: PowerPreset; name: string; hint: string }[] = [
   { preset: 'weapons', name: 'Weapons', hint: 'More damage' },
   { preset: 'engines', name: 'Engines', hint: 'Faster, and turns better' },

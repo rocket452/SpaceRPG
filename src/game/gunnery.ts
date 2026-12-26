@@ -1,6 +1,7 @@
 /** How the player fires guns, the same in every map: nothing fires without a press. */
 import type { ShipEntity, Weapon } from '../types';
-import { bears, isGun } from './shipGuns';
+import { gunsOf } from './gunOrder';
+import { bears } from './shipGuns';
 import { SpaceCombatEngine } from './spaceCombatEngine';
 
 /** A key that is pressed this many seconds too early still counts. */
@@ -26,15 +27,10 @@ export interface AimedGun {
 
 /** The guns of a ship from left to right, as the keys 1, 2 and 3 fire them. */
 export function aimGuns(ship: ShipEntity, markFor: (weapon: Weapon) => ShipEntity | undefined, isOpen: (mark: ShipEntity, weapon: Weapon) => boolean): AimedGun[] {
-  return ship.weapons
-    .map((weapon, index) => ({ weapon, index }))
-    .filter(({ weapon }) => isGun(weapon))
-    // Ships from the shipyard already have them in order
-    .sort((a, b) => (a.weapon.mountAt ? 0 : (b.weapon.localFacingAngle ?? 0) - (a.weapon.localFacingAngle ?? 0)))
-    .map(({ weapon, index }) => {
-      const mark = ship.isDestroyed ? undefined : markFor(weapon);
-      return { weapon, index, mark, ready: !!mark && weapon.currentCooldown <= 0, open: !!mark && isOpen(mark, weapon) };
-    });
+  return gunsOf(ship.weapons).map(({ weapon, index }) => {
+    const mark = ship.isDestroyed ? undefined : markFor(weapon);
+    return { weapon, index, mark, ready: !!mark && weapon.currentCooldown <= 0, open: !!mark && isOpen(mark, weapon) };
+  });
 }
 
 /** Turns presses into shots, and remembers the ones that came a moment too early. */
