@@ -1346,6 +1346,7 @@ export class SpaceCombatEngine {
         position: sourcePos,
         velocity: { x: forwardDir.x * speed, y: 0, z: forwardDir.z * speed },
         damage: finalDamage,
+        make: weapon.make,
         isTorpedo: true,
         hasLaunched: true,
         color: weapon.color,
@@ -1374,6 +1375,7 @@ export class SpaceCombatEngine {
             position: { ...sourcePos },
             velocity: { x: 0, y: 0, z: 0 },
             damage: damagePerPulse,
+            make: weapon.make,
             isTorpedo: false,
             isPulse: true,
             launchDelay: i * 0.08,
@@ -1400,6 +1402,7 @@ export class SpaceCombatEngine {
           position: { ...sourcePos },
           velocity: { x: 0, y: 0, z: 0 },
           damage: damagePerPulse,
+          make: weapon.make,
           isTorpedo: false,
           isPulse: true,
           launchDelay: i * 0.08, // 0.00s, 0.08s, 0.16s rapid burst
@@ -1480,7 +1483,7 @@ export class SpaceCombatEngine {
 
       soundManager.playPhaserBeam(weapon.color);
       this.createImpactSparks(impactPos, weapon.color, 8);
-      this.applyDamage(shooter, actualTarget, finalDamage, weapon.type, impactPos, beamDuration, beamId);
+      this.applyDamage(shooter, actualTarget, finalDamage, weapon.type, impactPos, beamDuration, beamId, weapon.make);
     }
 
     return true;
@@ -1648,7 +1651,9 @@ export class SpaceCombatEngine {
     weaponType: string,
     customImpactPos?: { x: number; y: number; z: number },
     impactDuration: number = 0.4,
-    beamId?: string
+    beamId?: string,
+    /** Make of the weapon, only Haven Reach has them. */
+    make?: string
   ) {
     if (target.isDestroyed) return;
     this.listen(target.position);
@@ -1662,7 +1667,7 @@ export class SpaceCombatEngine {
       this.bossRaidController?.damageGenerator(target, rawDamage, weaponType, shooter, this, customImpactPos);
       return;
     }
-    if (this.huntingZone?.interceptDamage(this, shooter, target, rawDamage, weaponType, customImpactPos, impactDuration, beamId)) return;
+    if (this.huntingZone?.interceptDamage(this, shooter, target, rawDamage, weaponType, customImpactPos, impactDuration, beamId, make)) return;
 
     // Single-Pool Omnidirectional Minion Unit System Resolution
     if (target.minionHealth) {
@@ -3000,7 +3005,7 @@ export class SpaceCombatEngine {
 
           // Impact!
           if (projOwner) {
-            this.applyDamage(projOwner, target, proj.damage, proj.weaponType, impactPos);
+            this.applyDamage(projOwner, target, proj.damage, proj.weaponType, impactPos, undefined, undefined, proj.make);
           }
           this.createImpactSparks(impactPos, proj.color, proj.isPulse ? 10 : 18);
           this.projectiles.splice(i, 1);

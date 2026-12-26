@@ -1,19 +1,20 @@
 /**
- * Compares everything that fits into the engine or the shield slot, in fights without graphics.
+ * Compares everything that fits into the engine or the shield slot, or all makes of guns or torpedoes, in fights without graphics.
  *
- *   npx tsx scripts/slot-sim.ts engine|shield [fights] [Meridian|Wisp|Solace] [level]
+ *   npx tsx scripts/slot-sim.ts engine|shield|guns|tubes [fights] [Meridian|Wisp|Solace] [level]
  *   HARD=1 ONLY=engine,comet npx tsx ...     a golden hauler and one more enemy in every group, and only these ids
  *
- * Every line is one engine or shield, every column a kind of fight: seconds to win, and how much hull and shield is left
+ * Every line is one engine, shield or make (on all guns or torpedoes of the ship), every column a kind of fight: seconds to win, and how much hull and shield is left
  * in percent, for a pilot who keeps flying ("moves") and one who only stops and shoots ("stands"). Lost fights stand behind it.
  * The pilots pick the side towards the enemy with the arrow keys and boost out of marked ground, with an Ember drive also in
  * between. Nobody is good at everything here, that is the point: what is best in every column needs a higher price.
  */
 import { spawn } from 'node:child_process';
 import { cpus } from 'node:os';
+import { MAKES } from '../src/game/zone/makes';
 import { MODULES } from '../src/game/zone/modules';
 
-const slot = process.argv[2] === 'shield' ? 'shield' : 'engine';
+const slot = process.argv[2] ?? 'engine';
 const fights = process.argv[3] ?? '24';
 const ship = process.argv[4] ?? 'Meridian';
 const level = process.argv[5] ?? '3';
@@ -39,7 +40,8 @@ const read = (line = '') => {
   return won === undefined ? '?' : `${time} s ${left}%${won === of ? '' : ` -${Number(of) - Number(won)}`}`;
 };
 
-const modules = MODULES.filter((m) => m.slot === slot && (!only || only.includes(m.id)));
+const list = slot === 'guns' ? MAKES.filter((m) => m.only !== 'torpedoes') : slot === 'tubes' ? MAKES.filter((m) => m.only !== 'guns') : MODULES.filter((m) => m.slot === slot);
+const modules = list.filter((m) => !only || only.includes(m.id));
 const jobs = modules.flatMap((m) => FIGHTS.map(([, args], i) => ({ m, i, args })));
 const cells = new Map<string, string>();
 await Promise.all(Array.from({ length: Math.min(4, cpus().length) }, async () => {

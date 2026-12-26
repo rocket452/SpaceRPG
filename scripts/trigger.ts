@@ -2,7 +2,9 @@ import { SpaceCombatEngine as Engine, type SpaceCombatEngine } from '../src/game
 import type { ShipEntity } from '../src/types';
 import type { AimedGun } from '../src/game/gunnery';
 import type { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
-import { loadout } from '../src/game/zone/arsenal';
+import { loadout, mountWeapon, take } from '../src/game/zone/arsenal';
+import { makeOf } from '../src/game/zone/makes';
+import { yardWeapon } from '../src/game/zone/shipyard';
 import { fitModule, moduleOf } from '../src/game/zone/modules';
 import { chooseSide } from '../src/game/shieldRecharge';
 import type { Part } from '../src/game/zone/parts';
@@ -20,9 +22,21 @@ export function countKnocks(zone: HuntingZoneController) {
   knocks.taken += fresh(zone.player.hurt);
 }
 
-/** ENGINE=gyro SHIELD=prow before the command puts these into the slots, see MODULES. Call `useSlots` in every step to make use of them. */
+/**
+ * ENGINE=gyro SHIELD=prow before the command puts these into the slots, see MODULES. Call `useSlots` in every step to make use of them.
+ * GUNS=heavy TUBES=swift turns all guns and torpedoes on board into that make, see MAKES.
+ */
 export function chooseSlots(zone: HuntingZoneController) {
-  const { ENGINE, SHIELD } = process.env;
+  const { ENGINE, SHIELD, GUNS, TUBES } = process.env;
+  loadout(zone.progress).forEach(({ mount, weapon }) => {
+    const make = weapon.disables ? TUBES : GUNS;
+    if (!make || make === 'plain') return;
+    const other = yardWeapon(`${weapon.kind}.${make}`);
+    if (!makeOf(make) || !other) throw new Error(`There is no ${make} ${weapon.kind}`);
+    take(zone.progress, other);
+    mountWeapon(zone.progress, other.id, mount.id);
+  });
+  if (GUNS || TUBES) zone.refit();
   [ENGINE, SHIELD].filter(Boolean).forEach((id) => {
     const module = moduleOf(id);
     if (!module) throw new Error(`There is no engine or shield called ${id}`);
@@ -62,7 +76,7 @@ export function choosePart(zone: HuntingZoneController) {
   const kind = { engines: 'stall', weapons: 'jam', shields: 'drain' }[PART ?? ''];
   if (!PART) return;
   const { progress } = zone;
-  loadout(progress).filter(({ weapon }) => weapon.disables).forEach(({ item }) => (item.kind = kind ?? 'pulse'));
+  loadout(progress).filter(({ weapon }) => weapon.disables).forEach(({ mount }) => mountWeapon(progress, kind ?? 'pulse', mount.id));
   zone.refit();
 }
 

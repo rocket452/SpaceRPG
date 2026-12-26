@@ -134,16 +134,18 @@ The player's ship turns only when the player steers (A and D, holding the right 
 
 ### Weapons in Haven Reach
 
-The player's ship is a hull with hardpoints from the shipyard, and its weapons are items (`zone/arsenal.ts`). All of them are in one hold (`progress.weapons`), and every hull has its own loadout of them (`progress.loadouts`).
+The player's ship is a hull with hardpoints from the shipyard. Every weapon comes in makes (`zone/makes.ts`): a wide beam, a steady battery, a lasting jam torpedo. Makes are a choice, not progress: each gives something and costs something, none has a level, a rarity or a bonus that is simply more, and the plain ones stay good for ever. Keep it that way.
 
-- Each hull gets standard weapons the first time it flies (`outfit`). They cannot be sold, so no ship ends up unarmed for good.
-- `MobDef.carries` says which weapons an enemy can leave behind, `ZONE_TUNING.weaponChance` how often. The first two come early (kills 2 and 8), loaded enemies always have one. The rules check wants every weapon to be carried by somebody.
-- A find has a damage bonus from the level of the enemy and its rarity, and one trait (`TRAITS`) for each step of rarity. `weaponOf` puts both into a `YardWeapon`, so the shipyard code works with finds as well.
+- `ALL_WEAPONS` in `zone/shipyard.ts` has every kind in every make that suits it. The id is the kind for a plain weapon and `kind.make` for the others. Numbers (damage, reload, arc, range) are in the weapon already. What depends on the moment of the hit (`bonus`, `siphon`, `burst`, `down`, `against`) travels as `Weapon.make` through the projectile into `hurtMob`.
+- A bonus that depends on how the ship is flown turns the gun button amber while it counts (`pays`, `isOpen`). Cards show both numbers of damage, and the bars of firepower count the lower one.
+- The plain weapons belong to everybody. The others are found or bought once (`progress.weapons`, `zone/arsenal.ts`) and can then be mounted as often as the pilot likes, on every hull. `progress.loadouts` remembers what each hull has on which hardpoint, `progress.fresh` what was not looked at yet.
+- `MobDef.carries` says which kinds an enemy leaves behind, `MobDef.makes` which makes it mostly has, `ZONE_TUNING.weaponChance` how often. The first two come early (kills 2 and 8), loaded enemies always have one. It is something new as long as there is anything new, otherwise `SPARE` credits. The rules check wants every weapon to be carried by somebody.
 - The inventory (`I`, `components/zone/Inventory.tsx`) stops the time. Weapons change between fights only (`canRefit`). `refit()` gives them to the ship in flight, and `ship.refits` tells `ThreeCanvas` to build the ship and its arcs again.
-- The dock, the cards and the dragging are shared with the shipyard (`components/yard/WeaponDock.tsx`). A click on a card does the same as a drag, and a finger still scrolls the list.
-- The outpost sells weapons (`zone/shop.ts`, `B`, a second page of the inventory): six different offers, one of them always rare, new ones every 25 kills. The player can keep one offer for later. Anybody can look, but only a ship inside the ring can buy (`canBuy`). Prices are a multiple of what a weapon sells for; two or three purchases in ten minutes is the aim.
+- The dock, the cards, the list and the dragging are shared with the shipyard (`components/yard/WeaponDock.tsx`, `WeaponList.tsx`). A click on a card does the same as a drag, and a finger still scrolls the list.
+- The outpost sells weapons (`zone/shop.ts`, `B`, a second page of the inventory): two light guns, two heavy ones and two torpedoes, all for the same price and none that the pilot has, new ones every 25 kills. The player can keep one offer for later. Anybody can look, but only a ship inside the ring can buy (`canBuy`). Two or three purchases in ten minutes is the aim.
+- Old saves had weapons with a rarity, a bonus and traits. `tidyArsenal` turns each trait into the make that comes closest, and the rest into credits.
 - The first page of gear only has damage and hull left. Engines and shields have slots of their own, see below.
-- Weapons from the shipyard do not come to Haven Reach, otherwise nobody would need finds.
+- The shipyard and the combat test have every make. Builds from the shipyard do not come to Haven Reach, otherwise nobody would need finds.
 - Computer pilots and the raids still use the fixed weapons of `ZONE_SHIPS`.
 
 ### Engine slot and shield slot
@@ -162,8 +164,9 @@ Compare them after every change of a number. No line should be the best in every
 
     npx tsx scripts/slot-sim.ts shield 16 Wisp           # engine or shield, fights, ship, level
     HARD=1 ONLY=engine,comet npx tsx scripts/slot-sim.ts engine 24   # harder fights, only these
+    npx tsx scripts/slot-sim.ts guns 16 Meridian         # every make of gun on all hardpoints, or tubes for torpedoes
 
-The pilots there pick the side towards the enemy and boost out of marked ground, but they always fly at the same share of their top speed. So a fast engine looks worse than it is, because they do not slow down for a turn.
+The pilots there pick the side towards the enemy and boost out of marked ground, but they always fly at the same share of their top speed. So a fast engine looks worse than it is, because they do not slow down for a turn. They also do not fly in the way that a make asks for, so read "stands" for a steady gun and "moves" for a running one.
 
 ## Shipyard
 

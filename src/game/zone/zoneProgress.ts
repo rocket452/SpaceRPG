@@ -1,5 +1,5 @@
 /** What a player keeps between visits to the hunting zone. */
-import { type Found, tidyArsenal } from './arsenal';
+import { tidyArsenal } from './arsenal';
 import { type FitIds, tidyModules } from './modules';
 import { type Shop, tidyShop } from './shop';
 import { AreaId, CONTRACTS, ContractDef, GearSlot, MobKind, xpToNext, ZONE_TUNING } from './zoneData';
@@ -18,21 +18,24 @@ export interface ZoneProgress {
   credits: number;
   materials: Partial<Record<MobKind, number>>;
   gear: Partial<Record<GearSlot, GearPiece>>;
-  /** Everything in the hold and on the ships, and what each hull has on which hardpoint, see arsenal.ts. */
-  weapons: Found[];
+  /** Ids of the weapons that the pilot has besides the plain ones, those not looked at yet, and what each hull has on which hardpoint, see arsenal.ts. */
+  weapons: string[];
+  fresh: string[];
   loadouts: Record<string, Record<string, string>>;
   /** Engines and shields that the pilot has besides the standard ones, and which hull has which of them in its slots, see modules.ts. */
   modules: string[];
   fits: Record<string, FitIds>;
   /** Credits that came for old pieces of gear, until the pilot was told. */
   traded?: number;
+  /** Had weapons with rarities, and was not told yet what became of them. */
+  remade?: boolean;
   /** Knows about the engine and shield slots. */
   taughtSlots?: boolean;
   /** What the outpost sells, see shop.ts. Missing until the first look. */
   shop?: Shop;
   /** Knows that there is a shop. */
   taughtShop?: boolean;
-  /** Weapons found so far. */
+  /** Weapons left behind by enemies so far. */
   finds: number;
   contracts: { id: string; have: number }[];
   /** Contracts finished, the most recent last. */
@@ -42,7 +45,7 @@ export interface ZoneProgress {
   met: MobKind[];
   /** Knows what a broken side is good for, see parts.ts. */
   taughtParts?: boolean;
-  /** Knows that weapons go into the hold. */
+  /** Knows where to find new weapons. */
   taughtHold?: boolean;
   visited: AreaId[];
 }
@@ -52,7 +55,7 @@ const ACTIVE_CONTRACTS = 2;
 
 export function newProgress(classId: string): ZoneProgress {
   const progress: ZoneProgress = {
-    classId, level: 1, xp: 0, credits: 0, materials: {}, gear: {}, weapons: [], loadouts: {}, modules: [], fits: {}, finds: 0, contracts: [], finished: [], kills: 0, met: [], visited: [],
+    classId, level: 1, xp: 0, credits: 0, materials: {}, gear: {}, weapons: [], fresh: [], loadouts: {}, modules: [], fits: {}, finds: 0, contracts: [], finished: [], kills: 0, met: [], visited: [],
   };
   refillContracts(progress);
   return progress;

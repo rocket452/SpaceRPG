@@ -1,149 +1,97 @@
 /**
- * Weapons that a player finds, keeps and mounts. What a weapon can do and where it fits is in shipyard.ts.
+ * The weapons that a player has in Haven Reach. What a weapon can do and where it fits is in shipyard.ts and makes.ts.
  *
- * All weapons are in one hold, and every hull has its own loadout of them: a weapon can be on several hulls, because
- * only one of them flies at a time. Each hull comes with standard weapons that cannot be sold, so no ship is ever unarmed.
+ * The plain ones belong to everybody. The other makes are found or bought once, and can then be mounted as often as the
+ * player likes, on every hull. Each hull remembers what is on its hardpoints.
  */
-import { firstMounts, fits, type Fitted, type Hardpoint, hullOf, shipWith, type YardWeapon, yardWeapon } from './shipyard';
-import { MOBS, type MobKind, RARITY, zoneShipFor, type ZoneShip } from './zoneData';
+import { PLAIN } from './makes';
+import { ALL_WEAPONS, firstMounts, fitted, type Fitted, hullOf, makesFor, moved, shipWith, type YardWeapon, yardWeapon } from './shipyard';
+import { MOBS, type MobKind, zoneShipFor, type ZoneShip } from './zoneData';
 import type { ZoneProgress } from './zoneProgress';
 
-export type Trait = 'wide' | 'quick' | 'far' | 'strong';
-/** What makes a good find special. The numbers are factors. */
-export const TRAITS: Record<Trait, { text: string; arc?: number; cooldown?: number; reach?: number; damage?: number }> = {
-  wide: { text: '+25% arc', arc: 1.25 },
-  quick: { text: '12% faster', cooldown: 0.88 },
-  far: { text: '+12% range', reach: 1.12 },
-  strong: { text: '+10% damage', damage: 1.1 },
-};
+/** Credits for one that the player has already, and for what older saves had to sell. */
+export const SPARE = 40;
 
-export interface Found {
-  id: string;
-  /** One of YARD_WEAPONS. */
-  kind: string;
-  /** Place in RARITY, and the number of its traits. */
-  rarity: number;
-  /** Extra damage as a share, 0.06 is +6%. Grows with the level of the enemy that carried it. */
-  bonus: number;
-  traits: Trait[];
-  /** Came with a hull. */
-  standard?: boolean;
-  /** Not looked at yet. */
-  fresh?: boolean;
-}
+export const has = (progress: ZoneProgress, weapon: YardWeapon) => weapon.make === PLAIN || progress.weapons.includes(weapon.id);
 
-/** More than this does not fit into the hold. */
-export const HOLD = 40;
-
-let serial = 0;
-const newId = () => `w${Date.now().toString(36)}${(++serial).toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
-
-/** The weapon with everything that this piece adds. */
-export function weaponOf({ kind, bonus, traits }: Found): YardWeapon {
-  const base = yardWeapon(kind)!;
-  const times = (what: 'arc' | 'cooldown' | 'reach' | 'damage') => traits.reduce((all, t) => all * (TRAITS[t][what] ?? 1), 1);
-  return {
-    ...base,
-    damage: base.damage * (1 + bonus) * times('damage'),
-    cooldown: Math.round(base.cooldown * times('cooldown') * 10) / 10,
-    arc: Math.round(base.arc * times('arc')),
-    reach: times('reach'),
-  };
-}
-export const foundName = ({ kind, rarity, standard }: Found) => `${standard ? 'Standard' : RARITY[rarity].name} ${yardWeapon(kind)!.name.toLowerCase()}`;
-
-/** Makes sure that the hull has a loadout: its standard weapons, the first time that it flies. */
+/** Makes sure that the hull has a loadout: its first weapons, the first time that it flies. */
 export function outfit(progress: ZoneProgress) {
-  const { classId, loadouts, weapons } = progress;
-  if (loadouts[classId]) return;
-  loadouts[classId] = Object.fromEntries(Object.entries(firstMounts(classId)).map(([mount, kind]) => {
-    const item: Found = { id: newId(), kind, rarity: 0, bonus: 0, traits: [], standard: true };
-    weapons.push(item);
-    return [mount, item.id];
-  }));
+  progress.loadouts[progress.classId] ??= { ...firstMounts(progress.classId) };
 }
 
 /** What is mounted on the ship that the player flies, in the order of the number keys. */
-export function loadout(progress: ZoneProgress): (Fitted & { item: Found })[] {
-  const rack = progress.loadouts[progress.classId] ?? {};
-  return hullOf(progress.classId).mounts.flatMap((mount) => {
-    const item = progress.weapons.find((w) => w.id === rack[mount.id]);
-    return item ? [{ mount, weapon: weaponOf(item), item }] : [];
-  });
-}
+export const loadout = ({ classId, loadouts }: ZoneProgress): Fitted[] => fitted({ classId, mounts: loadouts[classId] ?? {} });
 export const shipIn = (progress: ZoneProgress): ZoneShip => shipWith(progress.classId, zoneShipFor(progress.classId).title, loadout(progress));
 
-/** What is not on this ship, the newest and the best first. */
-export function inHold(progress: ZoneProgress): Found[] {
-  const mounted = new Set(Object.values(progress.loadouts[progress.classId] ?? {}));
-  return progress.weapons.filter((w) => !mounted.has(w.id))
-    .sort((a, b) => Number(!!b.fresh) - Number(!!a.fresh) || Number(!!a.standard) - Number(!!b.standard) || b.rarity - a.rarity || b.bonus - a.bonus);
+/** Puts a weapon that the player has on a hardpoint, or takes one off when it goes `over` nothing. Returns whether anything changed. */
+export function mountWeapon(progress: ZoneProgress, id: string, over: string | null, from?: string): boolean {
+  const { classId, loadouts } = progress;
+  const weapon = yardWeapon(id);
+  if (!weapon || !has(progress, weapon)) return false;
+  const before = JSON.stringify(loadouts[classId]);
+  loadouts[classId] = moved(classId, loadouts[classId], id, over, from);
+  return JSON.stringify(loadouts[classId]) !== before;
 }
 
-const mountOf = (progress: ZoneProgress, id: string): Hardpoint => hullOf(progress.classId).mounts.find((m) => m.id === id)!;
-export const fitsOn = (mount: Hardpoint, item: Found) => fits(mount, yardWeapon(item.kind)!);
-
-/** Puts a weapon on a hardpoint. What was there goes to where this one came from, or into the hold. */
-export function mountFound(progress: ZoneProgress, mountId: string, itemId: string): boolean {
-  const rack = progress.loadouts[progress.classId];
-  const item = progress.weapons.find((w) => w.id === itemId);
-  if (!item || !fitsOn(mountOf(progress, mountId), item)) return false;
-  const from = Object.keys(rack).find((m) => rack[m] === itemId);
-  if (from === mountId) return false;
-  const other = progress.weapons.find((w) => w.id === rack[mountId]);
-  if (from) delete rack[from];
-  rack[mountId] = itemId;
-  if (from && other && fitsOn(mountOf(progress, from), other)) rack[from] = other.id;
+/** Gives the player a new weapon. False if there was nothing new about it. */
+export function take(progress: ZoneProgress, weapon: YardWeapon): boolean {
+  if (has(progress, weapon)) return false;
+  progress.weapons.push(weapon.id);
+  progress.fresh.push(weapon.id);
   return true;
 }
-export function takeOff(progress: ZoneProgress, mountId: string) {
-  delete progress.loadouts[progress.classId][mountId];
+
+/** Whether an enemy leaves this behind more often than others do. */
+const isTypical = (mob: MobKind, { kind, make }: YardWeapon) => MOBS[mob].carries.includes(kind) && MOBS[mob].makes.includes(make.id);
+/** The enemies to hunt for a weapon: those that have a liking for it, or else all that carry its kind. */
+export function sourcesOf(weapon: YardWeapon): string[] {
+  const kinds = Object.keys(MOBS) as MobKind[];
+  const typical = kinds.filter((mob) => isTypical(mob, weapon));
+  return (typical.length ? typical : kinds.filter((mob) => MOBS[mob].carries.includes(weapon.kind))).map((mob) => MOBS[mob].name);
 }
 
-/** The hulls that carry it. */
-export const carriers = ({ loadouts }: ZoneProgress, id: string): string[] =>
-  Object.keys(loadouts).filter((classId) => Object.values(loadouts[classId]).includes(id)).map((classId) => zoneShipFor(classId).title);
-export const priceOf = ({ rarity, bonus }: Found) => Math.round(8 * RARITY[rarity].factor + bonus * 200);
-export const canSell = (progress: ZoneProgress, item: Found) => !item.standard && !carriers(progress, item.id).length;
-
-/** Sells what can be sold of these, and returns the credits. */
-export function sell(progress: ZoneProgress, items: Found[]): number {
-  const gone = new Set(items.filter((item) => canSell(progress, item)));
-  const credits = [...gone].reduce((sum, item) => sum + priceOf(item), 0);
-  progress.weapons = progress.weapons.filter((w) => !gone.has(w));
-  progress.credits += credits;
-  return credits;
-}
-
-/** Who carries a kind of weapon. */
-export const sourcesOf = (kind: string): string[] => Object.values(MOBS).filter((m) => m.carries.includes(kind)).map((m) => m.name);
-
+/** How often an enemy leaves one of its own makes behind and not just any. */
+const TYPICAL = 0.7;
 const pick = <X>(list: X[]): X => list[Math.floor(Math.random() * list.length)];
-/** A new piece. The bonus grows with the level and the rarity, and every step of rarity adds a trait. */
-export function forge(kind: string, level: number, rarity: number): Found {
-  const traits = (Object.keys(TRAITS) as Trait[]).map((trait) => ({ trait, luck: Math.random() })).sort((a, b) => a.luck - b.luck);
-  const bonus = (2 + 0.9 * level) * RARITY[rarity].factor * (0.9 + Math.random() * 0.2);
-  return { id: newId(), kind, rarity, bonus: Math.round(bonus) / 100, traits: traits.slice(0, rarity).map((t) => t.trait) };
-}
-/** What an enemy of this level leaves behind. `least` is the lowest rarity. */
-export function rollFound(mob: MobKind, level: number, least = 0): Found {
-  const weights = RARITY.map((r, i) => (i < least ? 0 : r.weight));
-  let left = Math.random() * weights.reduce((sum, w) => sum + w, 0);
-  const rarity = Math.max(least, weights.findIndex((w) => (left -= w) < 0));
-  return { ...forge(pick(MOBS[mob].carries), level, rarity), fresh: true };
+/**
+ * What an enemy leaves behind: a kind that it carries, mostly in one of its own makes. As long as there is something
+ * that the player does not have yet, it is that.
+ */
+export function rollWeapon(progress: ZoneProgress, mob: MobKind): YardWeapon {
+  const all = ALL_WEAPONS.filter((w) => w.make !== PLAIN && MOBS[mob].carries.includes(w.kind));
+  const typical = all.filter((w) => isTypical(mob, w));
+  const news = (list: YardWeapon[]) => list.filter((w) => !has(progress, w));
+  const pools = Math.random() < TYPICAL ? [news(typical), news(all), typical] : [news(all), typical];
+  return pick(pools.find((pool) => pool.length)!);
 }
 
-/** Drops whatever does not belong into a saved hold, such as weapons that no longer exist. */
+/** A weapon from when they had rarities, levels and traits. */
+interface OldFind { id: string; kind: string; traits?: unknown; standard?: boolean }
+const OLD_TRAITS: Record<string, [gun: string, torpedo: string]> = { wide: ['wide', 'wide'], quick: ['quick', 'quick'], far: ['long', 'long'], strong: ['focused', 'heavy'] };
+
+/** Drops whatever does not belong into a save, and turns old finds into the makes that come closest: one for each trait. */
 export function tidyArsenal(progress: ZoneProgress) {
-  const { weapons, loadouts } = progress;
-  progress.weapons = (Array.isArray(weapons) ? weapons : []).filter((w) => w && typeof w.id === 'string' && yardWeapon(w.kind) && RARITY[w.rarity] && Number.isFinite(w.bonus))
-    .map((w) => ({ ...w, traits: (Array.isArray(w.traits) ? w.traits : []).filter((t) => t in TRAITS) }));
+  const plain = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
+  const saved: unknown[] = Array.isArray(progress.weapons) ? progress.weapons : [];
+  const old = saved.filter((w): w is OldFind => plain(w) && !!yardWeapon(w.kind));
+  const became = new Map<string, string>();
+  progress.weapons = [...new Set(saved.filter((id): id is string => typeof id === 'string' && !!yardWeapon(id) && yardWeapon(id)!.make !== PLAIN))];
+  progress.fresh = (Array.isArray(progress.fresh) ? progress.fresh : []).filter((id) => progress.weapons.includes(id));
+  old.forEach((find) => {
+    const base = yardWeapon(find.kind)!;
+    const makes = (Array.isArray(find.traits) ? find.traits : []).flatMap((t) => OLD_TRAITS[t]?.[base.disables ? 1 : 0] ?? []);
+    const weapons = makes.map((make) => yardWeapon(`${base.kind}.${make}`)!).filter((w) => makesFor(base).includes(w.make));
+    became.set(find.id, weapons[0]?.id ?? base.kind);
+    const news = weapons.filter((w) => take(progress, w));
+    if (!find.standard && !news.length) progress.credits += SPARE;
+  });
+  if (old.some((find) => !find.standard)) progress.remade = true;
+
+  const loadouts = plain(progress.loadouts) ? progress.loadouts : {};
   progress.loadouts = {};
-  Object.entries(loadouts && typeof loadouts === 'object' ? loadouts : {}).forEach(([classId, rack]) => {
-    if (hullOf(classId).classId !== classId || !rack) return;
-    progress.loadouts[classId] = Object.fromEntries(hullOf(classId).mounts.flatMap((mount) => {
-      const item = progress.weapons.find((w) => w.id === rack[mount.id]);
-      return item && fitsOn(mount, item) ? [[mount.id, item.id]] : [];
-    }));
+  Object.entries(loadouts).forEach(([classId, rack]) => {
+    if (hullOf(classId).classId !== classId || !plain(rack)) return;
+    const mounts = Object.fromEntries(Object.entries(rack).map(([mount, id]) => [mount, became.get(id) ?? id]));
+    progress.loadouts[classId] = Object.fromEntries(fitted({ classId, mounts }).filter(({ weapon }) => has(progress, weapon)).map(({ mount, weapon }) => [mount.id, weapon.id]));
   });
 }

@@ -9,7 +9,10 @@ import { arcOn, type Fitted, hullOf, toWeapon } from '../../game/zone/shipyard';
 import { zoneShipFor } from '../../game/zone/zoneData';
 import { classOf } from '../../game/zone/zoneShips';
 
-const REACH = 8.6;
+/** Length of an arc here. In flight they are longer still, but then the ship would be too small to work on. */
+const REACH = 12;
+/** From how far away it is seen: all arcs are on the screen. */
+const FAR = 48;
 
 function dispose(object: THREE.Object3D) {
   object.traverse((child) => {
@@ -19,32 +22,37 @@ function dispose(object: THREE.Object3D) {
   });
 }
 
+const PAD = 8.4;
 /** A landing pad with lights around it. Dark, so that the ship stands out. */
 function buildDock(): THREE.Group {
   const k = new Kit();
-  const [plate, edge, deep] = [0x17303f, 0x24495c, 0x0d1d28];
-  const pad = Array.from({ length: 12 }, (_, i) => { const a = ((i + 0.5) / 12) * Math.PI * 2; return [Math.sin(a) * 9.7, Math.cos(a) * 9.7] as [number, number]; });
+  const [plate, edge, deep] = [0x122734, 0x1a3645, 0x0b1922];
+  const pad = Array.from({ length: 12 }, (_, i) => { const a = ((i + 0.5) / 12) * Math.PI * 2; return [Math.sin(a) * PAD, Math.cos(a) * PAD] as [number, number]; });
   k.disc([0, -2.6, 0], pad, [[0, 0.9], [-0.25, 1], [-0.7, 0.94]], (l, i) => (l === -1 ? deep : l < 0 ? deep : i % 3 ? plate : edge));
   k.lamps(pad.filter((_, i) => i % 3 === 1).map(([x, z]) => [x * 0.95, -2.68, z * 0.95] as V), 0.13, A.warm);
   return k.finish('dock');
 }
+
+/** Smaller hulls are seen from closer, with shorter arcs, so that there is room for their hardpoints. */
+const sizeOf = (classId: string) => (classId === 'vector_dragoon' ? 0.72 : 1);
 
 export class YardStage {
   private readonly renderer = new THREE.WebGLRenderer({ antialias: true });
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(32, 1, 0.5, 120);
   private ship: THREE.Object3D | null = null;
-  private arcs = new THREE.Group();
+  private readonly dock = buildDock();
+  private readonly arcs = new THREE.Group();
   /** The hull, and what stands on it. */
   private classId = '';
   private built = '';
   private frame = 0;
-  private readonly view = { yaw: Math.PI, pitch: 0.95, far: 27 };
+  private readonly view = { yaw: Math.PI, pitch: 1.08, far: 1 };
   private readonly watch: ResizeObserver;
   private readonly clear: (() => void)[] = [];
 
-  /** `place` is told where each hardpoint is on the screen, in pixels, whenever that changes. */
-  constructor(private readonly host: HTMLElement, private readonly place: (id: string, x: number, y: number) => void) {
+  /** `place` is told where each hardpoint is on the screen, in pixels, whenever that changes, and on which side of the ship. */
+  constructor(private readonly host: HTMLElement, private readonly place: (id: string, x: number, y: number, left: boolean) => void) {
     const { renderer, scene } = this;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     Object.assign(renderer.domElement.style, { width: '100%', height: '100%', display: 'block', cursor: 'grab', touchAction: 'none' });
@@ -55,7 +63,7 @@ export class YardStage {
     sun.position.set(6, 12, -4);
     const rim = new THREE.DirectionalLight(0x4fc3ff, 1.1);
     rim.position.set(-6, 2, 9);
-    scene.add(sun, rim, buildDock(), this.arcs);
+    scene.add(sun, rim, this.dock, this.arcs);
     this.watch = new ResizeObserver(() => this.redraw());
     this.watch.observe(host);
     this.listen(renderer.domElement);
@@ -84,13 +92,12 @@ export class YardStage {
     on('pointercancel', drop);
     on('wheel', (e) => {
       e.preventDefault();
-      this.view.far = Math.min(38, Math.max(15, this.view.far * (1 + Math.sign(e.deltaY) * 0.08)));
+      this.view.far = Math.min(1.25, Math.max(0.35, this.view.far * (1 + Math.sign(e.deltaY) * 0.08)));
       this.redraw();
     });
   }
 
   show(classId: string, weapons: Fitted[], chosen: string) {
-    if (this.classId !== classId) this.view.far = classId === 'vector_dragoon' ? 23 : 26; // the Wisp is small
     this.classId = classId;
     const built = [classId, ...weapons.map(({ mount, weapon }) => `${mount.id}:${weapon.id}`)].join();
     if (this.built !== built) {
@@ -106,15 +113,18 @@ export class YardStage {
       this.scene.add(this.ship);
       this.built = built;
     }
+    const size = sizeOf(classId);
+    this.dock.scale.set(size, 1, size);
     dispose(this.arcs);
     this.arcs.clear();
     weapons.forEach(({ mount, weapon }) => {
       const on = mount.id === chosen;
       const length = (arcOn(mount, weapon) * Math.PI) / 180;
-      const arc = createSector(4.6, (on ? REACH : REACH - 0.5) * (weapon.reach ?? 1), 1.5 * Math.PI + mount.facing - length / 2, length, new THREE.Color(weapon.color).getHex());
+      const round = length > 6.28; // a circle around everything else stays faint
+      const arc = createSector(4.6 * size, (on ? REACH : REACH - 0.5) * size * (weapon.reach ?? 1), 1.5 * Math.PI + mount.facing - length / 2, length, new THREE.Color(weapon.color).getHex());
       const { uFill, uEdge } = (arc.material as THREE.ShaderMaterial).uniforms;
-      uFill.value = on ? 0.5 : mount.turret ? 0 : 0.2;
-      uEdge.value = on ? 0.9 : mount.turret ? 0.14 : 0.4;
+      uFill.value = on ? 0.5 : round ? 0 : 0.2;
+      uEdge.value = on ? 0.9 : round ? 0.14 : 0.4;
       arc.rotation.x = -Math.PI / 2;
       arc.position.y = on ? -1.5 : -1.6;
       this.arcs.add(arc);
@@ -136,7 +146,7 @@ export class YardStage {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    const far = view.far / Math.min(1, camera.aspect * 0.92); // narrow windows see it from further away
+    const far = (view.far * FAR * sizeOf(classId)) / Math.min(1, camera.aspect * 0.92); // narrow windows see it from further away
     camera.position.set(Math.sin(view.yaw) * Math.cos(view.pitch) * far, Math.sin(view.pitch) * far, Math.cos(view.yaw) * Math.cos(view.pitch) * far);
     camera.lookAt(0, -0.6, 0);
     camera.updateProjectionMatrix();
@@ -144,7 +154,7 @@ export class YardStage {
     renderer.render(this.scene, camera);
     hullOf(classId).mounts.forEach(({ id, at }) => {
       const spot = new THREE.Vector3(at[0], at[1] + 0.4, at[2]).project(camera);
-      this.place(id, ((spot.x + 1) / 2) * width, ((1 - spot.y) / 2) * height);
+      this.place(id, ((spot.x + 1) / 2) * width, ((1 - spot.y) / 2) * height, spot.x < -0.02);
     });
   }
 

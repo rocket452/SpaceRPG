@@ -3,9 +3,11 @@
  *
  * Guns break the shield of a side, torpedoes do the work behind it: a shield stops nearly all of a torpedo, but on the
  * bare hull it hits hard and knocks out the part that it is made for. Guns knock nothing out themselves, otherwise
- * nobody would need torpedoes. In Haven Reach the weapons are found and kept in a hold, see arsenal.ts.
+ * nobody would need torpedoes. Every weapon comes in several makes, see makes.ts. In Haven Reach they are found and
+ * bought first, see arsenal.ts.
  */
 import type { Weapon, WeaponType } from '../../types';
+import { type Make, MAKES, PLAIN } from './makes';
 import type { Part } from './parts';
 import { zoneShipFor, type ZoneShip } from './zoneData';
 
@@ -68,7 +70,10 @@ export const HULLS: Hull[] = [
 ];
 
 export interface YardWeapon {
+  /** Its kind for a plain one, otherwise with its make: "battery.steady". */
   id: string;
+  kind: string;
+  make: Make;
   name: string;
   /** For the buttons in a fight, after the name of the hardpoint. */
   short: string;
@@ -84,7 +89,7 @@ export interface YardWeapon {
   arc: number;
   pulses?: number;
   thickness?: number;
-  /** Factor for its range, for good finds. */
+  /** Factor for its range. */
   reach?: number;
   /** A torpedo, and the part that it knocks out. */
   disables?: Part;
@@ -94,7 +99,8 @@ export const TURRET = { damage: 0.8 };
 /** How a torpedo flies: metres per second, degrees per second, seconds. It outranges the guns a little. */
 const TORPEDO = { damage: 150, cooldown: 11, arc: 70, reach: 1.15, guided: { speed: 26, turn: 60, life: 3.4 } };
 
-export const YARD_WEAPONS: YardWeapon[] = [
+/** The plain ones, one of each kind. */
+export const YARD_WEAPONS: YardWeapon[] = ([
   { id: 'beam', name: 'Beam', short: 'beam', size: 'light', type: 'phaser_beam', color: '#38bdf8', damage: 38, cooldown: 3.8, arc: 100, thickness: 1.4, about: 'Wide arc, never misses.' },
   { id: 'pulse', name: 'Pulse gun', short: 'pulse', size: 'light', type: 'heavy_cannon', color: '#f97316', damage: 47, cooldown: 3.8, arc: 70, pulses: 3, about: 'More damage, narrower arc.' },
   { id: 'breaker', name: 'Shield breaker', short: 'breaker', size: 'light', type: 'breaker_beam', color: '#10b981', damage: 42, cooldown: 3.8, arc: 90, thickness: 1.6, about: 'Strips shields, weak against a hull.' },
@@ -103,7 +109,17 @@ export const YARD_WEAPONS: YardWeapon[] = [
   { id: 'stall', name: 'Stall torpedo', short: 'stall', size: 'heavy', type: 'stall_torpedo', color: '#eab308', damage: TORPEDO.damage, cooldown: TORPEDO.cooldown, arc: TORPEDO.arc, disables: 'engines', about: 'Knocks out the engines.' },
   { id: 'jam', name: 'Jam torpedo', short: 'jam', size: 'heavy', type: 'jam_torpedo', color: '#ec4899', damage: TORPEDO.damage, cooldown: TORPEDO.cooldown, arc: TORPEDO.arc, disables: 'weapons', about: 'Knocks out the weapons.' },
   { id: 'drain', name: 'Drain torpedo', short: 'drain', size: 'heavy', type: 'drain_torpedo', color: '#38bdf8', damage: TORPEDO.damage, cooldown: TORPEDO.cooldown, arc: TORPEDO.arc, disables: 'shields', about: 'Knocks out all four shield sides.' },
-];
+] as Omit<YardWeapon, 'kind' | 'make'>[]).map((w) => ({ ...w, kind: w.id, make: PLAIN }));
+
+/** The makes that a kind of weapon comes in, the plain one first. */
+export const makesFor = ({ disables }: YardWeapon) => MAKES.filter(({ only }) => !only || (only === 'torpedoes') === !!disables);
+
+/** Every weapon there is, in all its makes. */
+export const ALL_WEAPONS: YardWeapon[] = YARD_WEAPONS.flatMap((plain) => makesFor(plain).map((make) => (make === PLAIN ? plain : {
+  ...plain, make, id: `${plain.kind}.${make.id}`, name: `${make.name} ${plain.name.toLowerCase()}`, reach: make.reach,
+  damage: plain.damage * (make.damage ?? 1), cooldown: Math.round(plain.cooldown * (make.cooldown ?? 1) * 10) / 10, arc: Math.round(plain.arc * (make.arc ?? 1)),
+})));
+const byId = new Map(ALL_WEAPONS.map((w) => [w.id, w]));
 
 /** What a weapon does to a shield and to a hull, for those that treat them differently. By type, because a hit only knows that. */
 export const AGAINST: Partial<Record<string, { shield: number; hull: number }>> = {
@@ -124,10 +140,16 @@ export interface Build {
 }
 
 export const hullOf = (classId: string): Hull => HULLS.find((h) => h.classId === classId) ?? HULLS[0];
-export const yardWeapon = (id: string | undefined) => YARD_WEAPONS.find((w) => w.id === id);
+export const yardWeapon = (id: string | undefined) => byId.get(id ?? '');
 export const fits = (mount: Hardpoint, weapon: YardWeapon) => mount.size === 'heavy' || weapon.size === 'light';
-export const arcOn = (mount: Hardpoint, weapon: YardWeapon) => (mount.turret ? 360 : weapon.arc);
+export const arcOn = (mount: Hardpoint, weapon: YardWeapon) => Math.min(360, mount.turret ? 360 * (weapon.make.arc ?? 1) : weapon.arc);
 export const damageOn = (mount: Hardpoint, weapon: YardWeapon) => Math.round(weapon.damage * (mount.turret ? TURRET.damage : 1));
+
+/** Damage of a shot. Two numbers for a make whose damage depends on how the ship is flown: without the bonus and with it. */
+export const shotsOn = (mount: Hardpoint, weapon: YardWeapon): number[] => {
+  const { bonus } = weapon.make;
+  return (bonus ? [bonus.less, bonus.more] : [1]).map((factor) => Math.round(damageOn(mount, weapon) * factor));
+};
 
 /** A weapon on its hardpoint. */
 export interface Fitted {
@@ -136,21 +158,36 @@ export interface Fitted {
 }
 
 /** What is mounted, in the order of the number keys. */
-export const fitted = (build: Build): Fitted[] =>
+export const fitted = (build: Pick<Build, 'classId' | 'mounts'>): Fitted[] =>
   hullOf(build.classId).mounts.flatMap((mount) => {
     const weapon = yardWeapon(build.mounts[mount.id]);
     return weapon && fits(mount, weapon) ? [{ mount, weapon }] : [];
   });
 
+/** What is mounted after a weapon was put on a hardpoint, or dropped `over` nothing. One that comes `from` another hardpoint changes places with what was there. */
+export function moved(classId: string, mounts: Build['mounts'], id: string, over: string | null, from?: string): Build['mounts'] {
+  const place = (mountId?: string | null) => hullOf(classId).mounts.find((m) => m.id === mountId);
+  const suits = (weaponId: string | undefined, mountId?: string | null) => !!place(mountId) && !!yardWeapon(weaponId) && fits(place(mountId)!, yardWeapon(weaponId)!);
+  const after = { ...mounts };
+  if (from) delete after[from];
+  if (!over) return after;
+  if (!suits(id, over)) return mounts;
+  if (from && suits(mounts[over], from)) after[from] = mounts[over];
+  return { ...after, [over]: id };
+}
+
 export function toWeapon(mount: Hardpoint, weapon: YardWeapon, ranges: number): Weapon {
-  const { disables, type, color, cooldown, pulses, thickness } = weapon;
+  const { disables, type, color, cooldown, pulses, thickness, kind, make } = weapon;
+  const arc = arcOn(mount, weapon);
+  const { speed, turn, life } = TORPEDO.guided;
+  const flight = make.flight ?? { speed: 1, turn: 1 };
   return {
-    id: `${mount.id}_${weapon.id}`, name: disables && !mount.facing ? weapon.name : `${mount.short} ${weapon.short}`, type, color, cooldown, thickness,
-    firingArc: mount.turret ? 'broadside_360' : `mount_${mount.id}`,
-    arcAngleDegrees: arcOn(mount, weapon), localFacingAngle: mount.facing, mountAt: mount.at, model: weapon.id,
+    id: `${mount.id}_${weapon.id}`, name: disables && !mount.facing ? yardWeapon(kind)!.name : `${mount.short} ${weapon.short}`, type, color, cooldown, thickness,
+    firingArc: arc >= 360 ? 'broadside_360' : `mount_${mount.id}`,
+    arcAngleDegrees: arc, localFacingAngle: mount.facing, mountAt: mount.at, model: kind, ...(make !== PLAIN && { make: make.id }),
     baseDamage: damageOn(mount, weapon), currentCooldown: 0, energyCost: 0, range: Math.round(ranges * (disables ? TORPEDO.reach : 1) * (weapon.reach ?? 1)),
     isTorpedo: !!disables, isPulse: !!pulses, pulseCount: pulses, soundName: disables ? 'torpedo' : 'phaser',
-    ...(disables && { disables, guided: TORPEDO.guided }),
+    ...(disables && { disables, guided: { speed: speed * flight.speed, turn: turn * flight.turn, life: (life * (weapon.reach ?? 1)) / flight.speed } }),
   };
 }
 
@@ -162,11 +199,11 @@ export function shipWith(classId: string, title: string, weapons: Fitted[]): Zon
 export const shipOf = (build: Build): ZoneShip => shipWith(build.classId, build.name, fitted(build));
 
 const off = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
-/** Damage per second of all guns that reach straight ahead, left, right and back. Torpedoes do not count. */
+/** Damage per second of all guns that reach straight ahead, left, right and back, without bonuses. Torpedoes do not count. */
 export function firepower(weapons: Fitted[]): { front: number; left: number; right: number; back: number } {
   const towards = (way: number) => weapons
-    .filter(({ mount, weapon }) => !weapon.disables && (mount.turret || off(mount.facing, way) <= (weapon.arc * Math.PI) / 360))
-    .reduce((sum, { mount, weapon }) => sum + damageOn(mount, weapon) / weapon.cooldown, 0);
+    .filter(({ mount, weapon }) => !weapon.disables && off(mount.facing, way) <= (arcOn(mount, weapon) * Math.PI) / 360)
+    .reduce((sum, { mount, weapon }) => sum + shotsOn(mount, weapon)[0] / weapon.cooldown, 0);
   return { front: towards(0), left: towards(LEFT), right: towards(-LEFT), back: towards(Math.PI) };
 }
 

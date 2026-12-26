@@ -1,14 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import {
-  type Build, fits, fitted, hullOf, HULLS, loadBuilds, MOST_BUILDS, newBuild, saveBuilds, YARD_WEAPONS, type YardWeapon, yardWeapon,
+  type Build, fits, fitted, hullOf, HULLS, loadBuilds, MOST_BUILDS, moved, newBuild, saveBuilds, type YardWeapon, yardWeapon,
 } from '../../game/zone/shipyard';
 import { zoneShipFor } from '../../game/zone/zoneData';
 import type { Mission } from '../../types';
 import { FullscreenButton } from '../FullscreenButton';
 import { MissionSelectModal } from '../MissionSelectModal';
 import { CombatTest } from '../zone/CombatTest';
-import { Dock, Firepower, Ghost, LIST, useCarry, WeaponCard } from './WeaponDock';
+import { Dock, Firepower, Ghost, LIST, useCarry } from './WeaponDock';
+import { WeaponList } from './WeaponList';
 
 const quiet = 'rounded-lg border border-slate-600 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800';
 
@@ -40,14 +41,7 @@ export const Shipyard: React.FC<ShipyardProps> = ({ mission, onSelectMission }) 
   };
   const can = (id: string, mountId: string) => fits(hull.mounts.find((m) => m.id === mountId)!, yardWeapon(id)!);
   /** What the ship has after a drop. A weapon from another hardpoint changes places with the one there. */
-  const dropped = (id: string, over: string, from?: string): Build['mounts'] => {
-    const mounts = { ...build.mounts };
-    const there = mounts[over];
-    if (from) delete mounts[from];
-    if (over === LIST) return mounts;
-    if (from && there && can(there, from)) mounts[from] = there;
-    return { ...mounts, [over]: id };
-  };
+  const dropped = (id: string, over: string, from?: string) => moved(build.classId, build.mounts, id, over === LIST ? null : over, from);
   const { carry, grab, ghost } = useCarry(can, (id, over, from) => {
     change({ mounts: dropped(id, over, from) });
     if (over !== LIST) setSpot(over);
@@ -69,11 +63,6 @@ export const Shipyard: React.FC<ShipyardProps> = ({ mission, onSelectMission }) 
 
   if (flying) return <CombatTest mission={mission} onSelectMission={onSelectMission} builds={builds} start={build} onBack={() => setFlying(false)} />;
 
-  const offer = (w: YardWeapon) => {
-    const ok = fits(mount, w);
-    const place = ok ? mount : hull.mounts.find((m) => fits(m, w))!;
-    return <WeaponCard key={w.id} weapon={w} mount={place} on={mounted === w} dim={!ok} title={ok ? undefined : 'Needs a heavy hardpoint'} onPick={() => (ok ? put(w) : setSpot(place.id))} onGrab={(e) => grab(e, w.id)} />;
-  };
   const armed = Object.keys(build.mounts).length > 0;
 
   return (
@@ -104,6 +93,7 @@ export const Shipyard: React.FC<ShipyardProps> = ({ mission, onSelectMission }) 
         )}
         <div className="mt-auto flex flex-col gap-2">
           <button onClick={() => setShowMissions(true)} className={quiet}>Other missions</button>
+          <button onClick={() => setFlying(true)} disabled={!armed} title={armed ? undefined : 'Mount a weapon first'} className="rounded-xl bg-cyan-300 px-4 py-2.5 text-lg font-bold text-slate-950 enabled:hover:bg-cyan-200 disabled:opacity-40">Test flight</button>
         </div>
       </aside>
 
@@ -117,7 +107,7 @@ export const Shipyard: React.FC<ShipyardProps> = ({ mission, onSelectMission }) 
               onChange={(e) => change({ name: e.target.value })}
               onBlur={() => !build.name.trim() && change({ name: 'No name' })}
               className="w-60 rounded-lg border border-transparent bg-transparent px-2 py-0.5 text-xl font-bold text-white hover:border-slate-600 focus:border-cyan-300 focus:bg-[#071621] focus:outline-none" />
-            <p className="px-2 text-sm leading-snug text-slate-300">{hull.about}</p>
+            <p className="px-2 text-sm leading-snug text-slate-300">{hull.about} {setup.hull} hull, {setup.shield} shield on each side.</p>
           </div>
           <div className="pointer-events-auto flex gap-2">
             {builds.length > 1 && (
@@ -130,27 +120,20 @@ export const Shipyard: React.FC<ShipyardProps> = ({ mission, onSelectMission }) 
           </div>
         </div>
 
-        <div className="pointer-events-none absolute inset-x-3 bottom-4 flex items-end justify-between gap-4">
+        <div className="pointer-events-none absolute inset-x-3 bottom-4 flex">
           <Firepower now={weapons} then={shown} />
-          <div className="pointer-events-auto flex flex-col items-end gap-2">
-            <div className="text-right text-xs text-slate-300">{setup.hull} hull, {setup.shield} shield on each side</div>
-            <button onClick={() => setFlying(true)} disabled={!armed} title={armed ? undefined : 'Mount a weapon first'} className="rounded-xl bg-cyan-300 px-8 py-3 text-lg font-bold text-slate-950 enabled:hover:bg-cyan-200 disabled:opacity-40">Test flight</button>
-          </div>
         </div>
       </main>
 
-      <aside data-list className="min-h-0 space-y-1.5 overflow-y-auto p-4 pl-2">
+      <aside data-list className="flex min-h-0 flex-col gap-1.5 p-4 pl-2">
         <div className="flex items-baseline justify-between">
           <h2 className="text-lg font-bold text-white">{mount.name}</h2>
           <span className="text-sm text-cyan-200">{mount.size === 'heavy' ? 'Heavy hardpoint' : 'Light hardpoint'}</span>
         </div>
         {mount.turret && <p className="pb-0.5 text-xs text-slate-300">Shoots all the way round, with a fifth less damage.</p>}
-        {YARD_WEAPONS.filter((w) => !w.disables).map(offer)}
-        <div className="pt-1.5">
-          <h3 className="text-sm font-bold text-white">Torpedoes</h3>
-          <p className="text-xs leading-snug text-slate-300">A shield stops nearly all of it. On the bare hull it hits hard and knocks out a part for 12 s.</p>
+        <div className="-mr-2 min-h-0 flex-1 overflow-y-auto pr-2">
+          <WeaponList classId={build.classId} mount={mount} mounted={mounted} onPick={put} onSpot={setSpot} onGrab={(e, w) => grab(e, w.id)} />
         </div>
-        {YARD_WEAPONS.filter((w) => w.disables).map(offer)}
         {mounted && <button onClick={() => put()} className="w-full pt-1 text-xs text-slate-300 hover:text-white">Leave this hardpoint empty</button>}
       </aside>
       <Ghost at={ghost} weapon={yardWeapon(carry?.id)} />

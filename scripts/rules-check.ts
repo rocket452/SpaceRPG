@@ -5,11 +5,12 @@
  */
 import * as THREE from 'three';
 import { SpaceCombatEngine } from '../src/game/spaceCombatEngine';
-import { canSell, type Found, forge, HOLD, priceOf, inHold, loadout, mountFound, rollFound, sell, sourcesOf, takeOff, weaponOf } from '../src/game/zone/arsenal';
+import { has, loadout, mountWeapon, rollWeapon, sourcesOf, SPARE, take } from '../src/game/zone/arsenal';
+import { MAKES, PLAIN } from '../src/game/zone/makes';
 import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { PART_TUNING, PARTS, POINTS, runParts } from '../src/game/zone/parts';
-import { type Build, fits, HULLS, toWeapon, YARD_WEAPONS, yardWeapon } from '../src/game/zone/shipyard';
-import { buy, costOf, SHOP, shopOf, whyNot } from '../src/game/zone/shop';
+import { AGAINST, ALL_WEAPONS, arcOn, type Build, fits, hullOf, HULLS, toWeapon, YARD_WEAPONS, type YardWeapon, yardWeapon } from '../src/game/zone/shipyard';
+import { buy, offers, SHOP, shopOf, whyNot } from '../src/game/zone/shop';
 import { acquire, fitModule, fitOf, missing, moduleOf, MODULES, owns, STANDARD } from '../src/game/zone/modules';
 import { rollRewards, takeReward } from '../src/game/raid/raidRewards';
 import { MOBS, type MobKind, zoneShipFor } from '../src/game/zone/zoneData';
@@ -125,8 +126,8 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   // What the shipyard and the game draw on the ground has to be where the weapon shoots
   const spots: [string, number, number][] = [['front', 0, 20], ['left', 20, 0], ['right', -20, 0], ['back', 0, -20]];
   for (const hull of HULLS) {
-    for (const mount of hull.mounts.filter((m) => !m.turret)) {
-      for (const weapon of ['beam', 'stall'].map((id) => yardWeapon(id)!).filter((w) => fits(mount, w))) {
+    for (const mount of hull.mounts) {
+      for (const weapon of (mount.turret ? [] : ['beam', 'stall', 'pulse.wide', 'beam.focused']).map((id) => yardWeapon(id)!).filter((w) => fits(mount, w))) {
         const gun = toWeapon(mount, weapon, 50);
         const [arc] = ShipModelBuilder.createWeaponArcVisualizer([gun]).children as THREE.Mesh<THREE.RingGeometry>[];
         const { thetaStart, thetaLength } = arc.geometry.parameters;
@@ -139,55 +140,184 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   }
 }
 
-// Weapons that are found: the hold, the hardpoints and changing them in flight
+// The makes of weapons: a choice and not progress, and what each of them does
 {
-  const item = (id: string, kind: string, more: Partial<Found> = {}): Found => ({ id, kind, rarity: 0, bonus: 0, traits: [], ...more });
+  const makes = MAKES.filter((m) => m !== PLAIN);
+  check('every make gives something and costs something', makes.every((m) => m.gives && m.costs));
+  check('there are 12 of each gun and 8 of each torpedo', YARD_WEAPONS.every((w) => ALL_WEAPONS.filter((o) => o.kind === w.kind).length === (w.disables ? 8 : 12)), ALL_WEAPONS.length);
+  check('a plain weapon is what it always was', yardWeapon('battery') === YARD_WEAPONS.find((w) => w.id === 'battery') && yardWeapon('battery.no') === undefined);
+  // Damage in the long run stays close to a plain one: more of it needs a condition, a narrower arc or slower shots
+  const worth = (w: YardWeapon) => (w.damage / w.cooldown) * (w.make.bonus ? (w.make.bonus.more + w.make.bonus.less) / 2 : 1);
+  const off = ALL_WEAPONS.filter((w) => !w.disables).map((w) => ({ id: w.id, worth: worth(w) / worth(yardWeapon(w.kind)!) })).filter((w) => w.worth < 0.74 || w.worth > 1.26);
+  check('no make is far stronger or weaker than the plain gun', !off.length, off);
+  const hull = hullOf('vanguard_brawler');
+  const [bow, turret] = ['bow', 'turret'].map((id) => hull.mounts.find((m) => m.id === id)!);
+  check('a focused gun loses part of the circle on a turret, a wide one gains nothing', arcOn(turret, yardWeapon('beam.focused')!) === 216 && arcOn(turret, yardWeapon('beam.wide')!) === 360 && arcOn(turret, yardWeapon('beam')!) === 360);
+  const narrow = toWeapon(turret, yardWeapon('beam.focused')!, 50);
+  const reaches = (degrees: number) => SpaceCombatEngine.isInFiringArc({ x: 0, y: 0, z: 0 }, 0, { x: 20 * Math.sin((degrees * Math.PI) / 180), y: 0, z: 20 * Math.cos((degrees * Math.PI) / 180) }, narrow.firingArc, narrow);
+  const [drawn] = ShipModelBuilder.createWeaponArcVisualizer([narrow]).children as THREE.Mesh<THREE.RingGeometry>[];
+  check('and it is drawn that way', [0, 100, -100].every(reaches) && ![115, -115, 180].some(reaches) && Math.abs(drawn.geometry.parameters.thetaLength - (216 * Math.PI) / 180) < 0.01, drawn.geometry.parameters);
+  const swift = toWeapon(bow, yardWeapon('stall.swift')!, 50).guided!;
+  const slow = toWeapon(bow, yardWeapon('stall')!, 50).guided!;
+  check('a swift torpedo flies as far, only faster', swift.speed > slow.speed * 1.5 && Math.abs(swift.speed * swift.life - slow.speed * slow.life) < 1 && swift.turn < slow.turn, swift);
+}
+{
+  const stage = (lineup = 'mender', count = 1) => {
+    const zone = new HuntingZoneController(newProgress('vanguard_brawler'), { classId: 'vanguard_brawler', lineup, count });
+    const engine = zone.createEngine();
+    const [foe] = zone.mobs;
+    zone.mobs.forEach((m) => (m.hull = m.maxHull = 1e6));
+    engine.player.targetId = foe.id;
+    Object.assign(foe.position, { x: 0, z: 0 });
+    foe.rotation.y = 0;
+    const place = (x: number, z: number, share = 0) => {
+      Object.assign(engine.player.position, { x, z });
+      engine.player.speed = engine.player.shipClass.maxSpeed * share;
+    };
+    /** Average damage of a hit on the bare hull. */
+    const hit = (make: string, type = 'phaser_beam', shield = 0) => {
+      let sum = 0;
+      for (let i = 0; i < 300; i++) {
+        SIDES.forEach((side) => (foe.shields[side].current = shield));
+        foe.hull = foe.maxHull;
+        const before = foe.hull + SIDES.reduce((s, side) => s + foe.shields[side].current, 0);
+        engine.applyDamage(engine.player, foe, 1000, type, { ...engine.player.position }, 0.1, undefined, make);
+        sum += before - foe.hull - SIDES.reduce((s, side) => s + foe.shields[side].current, 0);
+      }
+      return sum / 300;
+    };
+    return { zone, engine, foe, place, hit };
+  };
+  const { zone, engine, foe, place, hit } = stage();
+  /** How much more a make does than a plain one, from a place and at a share of the top speed. */
+  const more = (make: string, x: number, z: number, share = 0) => {
+    place(x, z, share);
+    return hit(make) / hit('plain');
+  };
+  const near = (value: number, wanted: number) => Math.abs(value - wanted) < 0.05;
+  const seen = {
+    close: [more('close', 0, 15), more('close', 0, 30)], flank: [more('flank', 0, -20), more('flank', 0, 20), more('flank', 20, 0)],
+    steady: [more('steady', 0, 20, 0.3), more('steady', 0, 20, 0.7)], running: [more('running', 0, 20, 0.9), more('running', 0, 20, 0.5)],
+  };
+  check('a point-blank gun is good up close only', near(seen.close[0], 1.4) && near(seen.close[1], 0.75), seen.close);
+  check('a flanking gun is good from behind only', near(seen.flank[0], 1.4) && near(seen.flank[1], 0.85) && near(seen.flank[2], 0.85), seen.flank);
+  check('a steady gun is good at slow speed only', near(seen.steady[0], 1.3) && near(seen.steady[1], 0.8), seen.steady);
+  check('a running gun is good at high speed only', near(seen.running[0], 1.3) && near(seen.running[1], 0.8), seen.running);
+
+  // The gun on its key says so before the shot
+  const { progress } = zone;
+  take(progress, yardWeapon('beam.steady')!);
+  mountWeapon(progress, 'beam.steady', 'turret');
+  const refitted = new HuntingZoneController(progress);
+  const flying = refitted.createEngine();
+  const prey = refitted.mobs[0];
+  refitted.player.safe = false;
+  Object.assign(flying.player.position, { x: prey.position.x, z: prey.position.z - 20 });
+  flying.player.targetId = prey.id;
+  const pays = (share: number) => {
+    flying.player.speed = flying.player.shipClass.maxSpeed * share;
+    return refitted.guns().find((g) => g.weapon.make === 'steady')?.open;
+  };
+  check('its key lights up while the bonus counts', pays(0.2) === true && pays(0.9) === false, refitted.guns().map((g) => [g.weapon.make, g.open]));
+
+  place(0, 20);
+  const { ship } = zone.player;
+  SIDES.forEach((side) => (ship.shields[side].current = ship.shields[side].max * (side === 'back' ? 0.2 : 0.6)));
+  const back = ship.shields.back.current;
+  const others = SIDES.filter((side) => side !== 'back').map((side) => ship.shields[side].current);
+  foe.hull = foe.maxHull;
+  const hull = foe.hull;
+  engine.applyDamage(ship, foe, 200, 'phaser_beam', { ...ship.position }, 0.1, undefined, 'siphon');
+  const gain = ship.shields.back.current - back;
+  check('a siphon gun fills the weakest side', gain > 0 && Math.abs(gain - 0.2 * (hull - foe.hull)) < 2 && SIDES.filter((side) => side !== 'back').every((side, i) => ship.shields[side].current === others[i]), [gain, hull - foe.hull]);
+
+  const lasting = (make?: string) => {
+    Object.assign(foe.mob!.parts.down, { engines: 0 });
+    SIDES.forEach((side) => (foe.shields[side].current = 0));
+    engine.applyDamage(ship, foe, 100, 'stall_torpedo', { ...ship.position }, 0.1, undefined, make);
+    return foe.mob!.parts.down.engines;
+  };
+  check('a lasting torpedo keeps the part out for 18 s', lasting('lasting') === 18 && lasting() === PART_TUNING.down, [lasting('lasting'), lasting()]);
+  foe.mob!.parts.down.engines = 15;
+  SIDES.forEach((side) => (foe.shields[side].current = 0));
+  engine.applyDamage(ship, foe, 100, 'stall_torpedo', { ...ship.position });
+  check('a plain one after it does not make that shorter', foe.mob!.parts.down.engines === 15);
+  const shielded = hit('blast', 'stall_torpedo', 1e6) / hit('', 'stall_torpedo', 1e6);
+  const bare = hit('blast', 'stall_torpedo') / hit('', 'stall_torpedo');
+  check('a blast torpedo is for shields', near(shielded, 5) || shielded > 4.5, shielded);
+  check('and weaker against a hull', near(bare, 0.7 / AGAINST.stall_torpedo.hull), bare);
+  const hold = () => { Object.assign(foe.mob!.parts.down, { engines: 0 }); hit('blast', 'stall_torpedo', 1e6); return foe.mob!.parts.down.engines; };
+  check('but knocks nothing out through a shield', hold() === 0);
+
+  const pack = stage('skiff', 3);
+  const [first, second, third] = pack.zone.mobs;
+  pack.place(0, 20);
+  Object.assign(second.position, { x: 10, z: 0 });
+  if (third) Object.assign(third.position, { x: 40, z: 0 });
+  const health = () => pack.zone.mobs.map((m) => m.hull + SIDES.reduce((s, side) => s + m.shields[side].current, 0));
+  pack.zone.mobs.forEach((m) => (m.mob!.mode = 'idle'));
+  let before = health();
+  second.mob!.mode = 'idle';
+  second.mob!.camp = { ...second.mob!.camp, id: 'elsewhere' };
+  pack.engine.applyDamage(pack.engine.player, first, 300, 'phaser_beam', { ...pack.engine.player.position }, 0.1, undefined, 'burst');
+  check('a bursting gun leaves those alone who are not in the fight', health()[1] === before[1], [before, health()]);
+  pack.zone.provoke(second, pack.zone.player, 1);
+  before = health();
+  pack.engine.applyDamage(pack.engine.player, first, 300, 'phaser_beam', { ...pack.engine.player.position }, 0.1, undefined, 'burst');
+  const now = health();
+  check('and hits those in the fight who are close', now[1] < before[1] && before[1] - now[1] < before[0] - now[0], [before, now]);
+}
+
+// Weapons that are found: once found they fit on every hull as often as the player likes
+{
   const on = (zone: HuntingZoneController) => loadout(zone.progress).map((w) => `${w.mount.id}:${w.weapon.id}`).join();
   const progress = newProgress('vanguard_brawler');
-  progress.weapons.push(item('lance', 'lance', { rarity: 2, bonus: 0.1, traits: ['wide', 'far'] }), item('pulse', 'pulse'), item('spare', 'beam'));
+  const lance = yardWeapon('lance.wide')!;
   const zone = new HuntingZoneController(progress);
   const engine = zone.createEngine();
   const guns = () => engine.player.weapons.filter((w) => w.mountAt).map((w) => w.model).join();
-  check('a new hull comes with its standard weapons', on(zone) === 'left:battery,bow:stall,turret:beam,right:battery,stern:beam', on(zone));
-  check('a heavy weapon does not go on a light hardpoint', !mountFound(progress, 'turret', 'lance') && on(zone).includes('turret:beam'), on(zone));
-  check('a weapon goes from the hold onto the ship', mountFound(progress, 'left', 'lance') && on(zone).startsWith('left:lance'), on(zone));
-  check('and what was there goes into the hold', inHold(progress).some((w) => w.kind === 'battery' && w.standard), inHold(progress));
-  const rear = progress.loadouts.vanguard_brawler.stern;
-  mountFound(progress, 'left', rear);
-  check('a heavy weapon does not change places onto a light hardpoint', on(zone) === 'left:beam,bow:stall,turret:beam,right:battery', on(zone));
-  mountFound(progress, 'stern', 'pulse');
-  mountFound(progress, 'turret', 'pulse');
-  check('two weapons on the ship change places', on(zone) === 'left:beam,bow:stall,turret:pulse,right:battery,stern:beam', on(zone));
-  mountFound(progress, 'right', 'lance');
+  check('a new hull comes with plain weapons', on(zone) === 'left:battery,bow:stall,turret:beam,right:battery,stern:beam', on(zone));
+  check('nobody mounts what they do not have', !mountWeapon(progress, lance.id, 'left') && on(zone).startsWith('left:battery'), on(zone));
+  check('a weapon can be taken once', take(progress, lance) && !take(progress, lance) && progress.weapons.join() === lance.id && progress.fresh.join() === lance.id && !take(progress, yardWeapon('beam')!));
+  check('a heavy weapon does not go on a light hardpoint', !mountWeapon(progress, lance.id, 'turret') && on(zone).includes('turret:beam'), on(zone));
+  check('it goes on two hardpoints at once', mountWeapon(progress, lance.id, 'left') && mountWeapon(progress, lance.id, 'right') && on(zone) === 'left:lance.wide,bow:stall,turret:beam,right:lance.wide,stern:beam', on(zone));
+  mountWeapon(progress, 'beam', 'left', 'stern');
+  check('a heavy weapon does not change places onto a light hardpoint', on(zone) === 'left:beam,bow:stall,turret:beam,right:lance.wide', on(zone));
+  mountWeapon(progress, 'pulse', 'turret');
+  mountWeapon(progress, 'pulse', 'left', 'turret');
+  check('two weapons on the ship change places', on(zone) === 'left:pulse,bow:stall,turret:beam,right:lance.wide', on(zone));
+  mountWeapon(progress, 'beam', 'stern');
   engine.player.weapons.find((w) => w.model === 'stall')!.currentCooldown = 5;
   const others = engine.player.weapons.filter((w) => !w.mountAt).length;
   zone.refit();
-  check('the ship in flight has them too', guns() === 'beam,stall,pulse,lance,beam' && engine.player.weapons.filter((w) => !w.mountAt).length === others, guns());
+  check('the ship in flight has them too', guns() === 'pulse,stall,beam,lance,beam' && engine.player.weapons.filter((w) => !w.mountAt).length === others, guns());
   check('what stayed keeps its cooldown', engine.player.weapons.find((w) => w.model === 'stall')!.currentCooldown === 5);
-  const lance = engine.player.weapons.find((w) => w.model === 'lance')!;
-  check('its traits count in flight', lance.arcAngleDegrees === 50 && lance.baseDamage === 139 && lance.range > engine.player.weapons.find((w) => w.model === 'beam')!.range, lance);
+  const gun = engine.player.weapons.find((w) => w.model === 'lance')!;
+  check('its make counts in flight', gun.make === 'wide' && gun.arcAngleDegrees === lance.arc && gun.baseDamage === Math.round(yardWeapon('lance')!.damage * 0.9), gun);
   zone.player.calm = false;
   check('nothing can be changed in a fight', !zone.canRefit);
-  const { credits } = progress;
-  sell(progress, progress.weapons);
-  check('only spare weapons that did not come with a ship can be sold', progress.credits > credits && !progress.weapons.some((w) => w.id === 'spare') && progress.weapons.filter((w) => w.standard).length === 5 && progress.weapons.some((w) => w.id === 'lance'), progress.weapons);
-  takeOff(progress, 'right');
-  check('until they are taken off', canSell(progress, progress.weapons.find((w) => w.id === 'lance')!));
-
-  Object.values(progress.loadouts.vanguard_brawler).length && Object.keys(progress.loadouts.vanguard_brawler).forEach((m) => takeOff(progress, m));
+  Object.keys(progress.loadouts.vanguard_brawler).forEach((m) => mountWeapon(progress, progress.loadouts.vanguard_brawler[m], null, m));
   zone.refit();
   zone.fire(engine);
   zone.update(1 / 60, engine);
   check('a ship without weapons still flies', zone.guns().length === 0);
 
   // Everything can be found somewhere, and enemies only carry weapons that exist
-  check('somebody carries each weapon', YARD_WEAPONS.every((w) => sourcesOf(w.id).length > 0), YARD_WEAPONS.filter((w) => !sourcesOf(w.id).length));
-  const finds = (Object.keys(MOBS) as MobKind[]).flatMap((mob) => Array.from({ length: 300 }, () => rollFound(mob, 8)));
-  check('every find is a real weapon with as many traits as its rarity', finds.every((f) => weaponOf(f).damage > 0 && f.traits.length === f.rarity && new Set(f.traits).size === f.rarity));
-  check('golden enemies carry nothing common', Array.from({ length: 200 }, () => rollFound('hauler', 5, 1)).every((f) => f.rarity > 0));
+  const special = ALL_WEAPONS.filter((w) => w.make !== PLAIN);
+  check('somebody carries each weapon', special.every((w) => sourcesOf(w).length > 0), special.filter((w) => !sourcesOf(w).length).map((w) => w.id));
+  check('enemies only like makes that exist', (Object.keys(MOBS) as MobKind[]).every((mob) => MOBS[mob].makes.every((make) => MOBS[mob].carries.some((kind) => !!yardWeapon(`${kind}.${make}`)))));
+  check('every make has somebody who likes it', MAKES.every((m) => m === PLAIN || Object.values(MOBS).some((mob) => mob.makes.includes(m.id))));
+  const owner = newProgress('vector_dragoon');
+  (Object.keys(MOBS) as MobKind[]).forEach((mob) => {
+    const all = special.filter((w) => MOBS[mob].carries.includes(w.kind));
+    const news = all.filter(() => take(owner, rollWeapon(owner, mob))).length;
+    check(`${mob}: always leaves something new behind while there is anything`, news === all.length || all.every((w) => has(owner, w)), [news, all.length]);
+    check(`${mob}: and something that it carries after that`, MOBS[mob].carries.includes(rollWeapon(owner, mob).kind) && rollWeapon(owner, mob).make !== PLAIN);
+  });
+  check('everything can be collected', special.every((w) => has(owner, w)));
 }
 {
-  // Finds: two early ones, and money instead of weapons when the hold is full
+  // Finds: two early ones, and money for something that the player has already
   const progress = newProgress('vector_dragoon');
   const zone = new HuntingZoneController(progress);
   const engine = zone.createEngine();
@@ -197,10 +327,12 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   });
   kill(9);
   check('two weapons in the first kills', progress.finds >= 2, progress.finds);
-  progress.weapons.push(...Array.from({ length: HOLD }, (_, i): Found => ({ id: `f${i}`, kind: 'beam', rarity: 0, bonus: 0, traits: [] })));
-  const [count, { credits }] = [progress.weapons.length, { ...progress }];
-  (zone as any).stow(rollFound('ray', 1));
-  check('a full hold sells what does not fit', progress.weapons.length === count && progress.credits > credits);
+  const { credits } = progress;
+  const known = progress.weapons.length;
+  (zone as any).stow(yardWeapon('beam.siphon'));
+  check('a new one goes into the inventory', progress.weapons.length === known + 1 && progress.credits === credits);
+  (zone as any).stow(yardWeapon('beam.siphon'));
+  check('a second one becomes credits', progress.weapons.length === known + 1 && progress.credits === credits + SPARE);
 }
 {
   // The shop at the outpost
@@ -208,26 +340,27 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   const zone = new HuntingZoneController(progress);
   const engine = zone.createEngine();
   const shop = shopOf(progress);
-  const kinds = shop.stock.map((w) => w.kind);
-  check('the shop has six different weapons, one of them rare, the cheapest first',
-    new Set(kinds).size === 6 && shop.stock.filter((w) => w.rarity === 2).length === 1 && shop.stock.every((w, i, all) => !i || costOf(all[i - 1]) <= costOf(w)), shop.stock);
+  const goods = (stock: string[]) => stock.map((id) => yardWeapon(id)!);
+  const groups = (stock: string[]) => goods(stock).map((w) => (w.disables ? 't' : w.size[0])).join('');
+  check('the shop has two light guns, two heavy ones and two torpedoes, all of different makes', groups(shop.stock) === 'llhhtt' && new Set(goods(shop.stock).map((w) => w.kind)).size === 6 && new Set(goods(shop.stock).map((w) => w.make.id)).size === 6, shop.stock);
   const [cheap, , , , , dear] = shop.stock;
-  check('nothing is sold without credits', buy(progress, dear.id) === null && progress.weapons.length === 3 && shop.stock.length === 6);
-  progress.credits = costOf(cheap) + 5;
-  check('a sale costs what it says', buy(progress, cheap.id) === cheap && progress.credits === 5 && progress.weapons.includes(cheap) && !shop.stock.includes(cheap), progress.credits);
-  check('and cannot be repeated', buy(progress, cheap.id) === null && progress.credits === 5);
+  check('nothing is sold without credits', !buy(progress, dear) && !progress.weapons.length && !!whyNot(progress));
+  progress.credits = SHOP.price + 5;
+  check('a sale costs what it says', buy(progress, cheap) && progress.credits === 5 && progress.weapons.join() === cheap && !offers(progress).some((w) => w.id === cheap), progress.credits);
   progress.credits = 9999;
-  const hold = progress.weapons;
-  progress.weapons = [...hold, ...Array.from({ length: HOLD }, () => forge('beam', 1, 0))];
-  check('a full hold buys nothing', buy(progress, dear.id) === null && progress.credits === 9999 && !!whyNot(progress, dear));
-  progress.weapons = hold;
-  shop.kept = dear.id;
+  check('and cannot be repeated', !buy(progress, cheap) && progress.credits === 9999);
+  take(progress, yardWeapon(shop.stock[0])!);
+  check('what was found meanwhile is not for sale any more', offers(progress).length === 4 && !buy(progress, shop.stock[0]), offers(progress));
+  shop.kept = dear;
   progress.kills += SHOP.every - 1;
   check('the offers stay for a while', shopOf(progress) === shop);
   progress.kills++;
   const next = shopOf(progress);
-  check('then come new ones, but the kept one stays', next !== shop && next.stock.length === 6 && next.stock.includes(dear) && next.kept === dear.id && next.stock.filter((w) => shop.stock.includes(w)).length === 1 && new Set(next.stock.map((w) => w.kind)).size === 6, next);
-  check('buying to sell never pays', YARD_WEAPONS.every((w) => [1, 5, 10].every((level) => [0, 1, 2].every((rarity) => { const item = forge(w.id, level, rarity); return costOf(item) > 3 * priceOf(item); }))));
+  check('then come new ones, but the kept one stays', next !== shop && next.stock.length === 6 && next.stock.includes(dear) && next.kept === dear && groups(next.stock) === 'llhhtt' && new Set(goods(next.stock).map((w) => w.kind)).size === 6, next);
+  check('and nothing that the player has', next.stock.every((id) => !progress.weapons.includes(id)));
+  ALL_WEAPONS.forEach((w) => take(progress, w));
+  progress.kills += SHOP.every;
+  check('a pilot who has everything finds an empty shop', shopOf(progress).stock.length === 0 && offers(progress).length === 0);
   zone.update(1 / 60, engine);
   check('the shop is open at the outpost', zone.player.safe && zone.canBuy);
   engine.player.position.x = 200;
@@ -362,19 +495,20 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   // Saves
   const store: Record<string, string> = {};
   (globalThis as any).localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } };
-  const { weapons, loadouts, finds, ...old } = { ...newProgress('sanctuary_support'), level: 5, credits: 77 };
+  const { weapons, fresh, loadouts, finds, ...old } = { ...newProgress('sanctuary_support'), level: 5, credits: 77 };
   store['spacerpg.zone.v1'] = JSON.stringify(old);
   const loaded = loadProgress()!;
   new HuntingZoneController(loaded);
   check('a save from before weapons were found still loads', loaded?.level === 5 && loaded.credits === 77 && loadout(loaded).length === 4, loaded);
-  loaded.weapons.push({ id: 'gone', kind: 'no such weapon', rarity: 0, bonus: 0, traits: [] });
-  loaded.loadouts.sanctuary_support.left = 'gone';
+  loaded.weapons.push('no such weapon', 'beam', 'pulse.heavy', 'pulse.heavy');
+  loaded.fresh.push('beam.wide', 'pulse.heavy');
+  loaded.loadouts.sanctuary_support.left = 'no such weapon';
   saveProgress(loaded);
   const again = loadProgress()!;
   shopOf(again);
   saveProgress(again);
   check('the shop is the same after a break', JSON.stringify(loadProgress()!.shop) === JSON.stringify(again.shop));
-  again.shop!.stock[0].kind = 'no such weapon';
+  again.shop!.stock[0] = 'no such weapon';
   saveProgress(again);
   check('a shop that makes no sense is filled anew', !loadProgress()!.shop);
   // Engines and shields used to be gear that only made numbers bigger
@@ -390,7 +524,19 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   check('which the pilot then has', loadProgress()!.modules.includes(prize[2].module!.id));
   saveProgress({ ...traded, modules: MODULES.map((m) => m.id) });
   check('or credits, for those who have everything', !!rollRewards('normal', 'Sunforged')[2].credits);
-  check('weapons that no longer exist disappear', again.weapons.length === 4 && loadout(again).length === 3, again.loadouts);
+  check('weapons that no longer exist disappear', again.weapons.join() === 'pulse.heavy' && again.fresh.join() === 'pulse.heavy' && loadout(again).length === 3, again);
+  // Weapons used to have a rarity, a damage bonus and traits
+  const find = (id: string, kind: string, traits: string[] = [], more = {}) => ({ id, kind, rarity: traits.length, bonus: 0.1, traits, ...more });
+  const wreck = { ...old, classId: 'vanguard_brawler', credits: 10, gear: {}, shop: { stock: [find('s', 'beam', ['wide'])], until: 50 },
+    weapons: [find('a', 'battery', [], { standard: true }), find('b', 'lance', ['far', 'wide']), find('c', 'beam', ['strong']), find('d', 'beam'), find('e', 'stall', ['strong']), find('f', 'beam', ['strong']), find('g', 'gone', ['wide'])],
+    loadouts: { vanguard_brawler: { left: 'a', right: 'b', turret: 'c', stern: 'd', bow: 'e' } } };
+  store['spacerpg.zone.v1'] = JSON.stringify(wreck);
+  const remade = loadProgress()!;
+  check('old finds become the makes that come closest', [...remade.weapons].sort().join() === 'beam.focused,lance.long,lance.wide,stall.heavy', remade.weapons);
+  check('and stay where they were', JSON.stringify(remade.loadouts.vanguard_brawler) === JSON.stringify({ left: 'battery', bow: 'stall.heavy', turret: 'beam.focused', right: 'lance.long', stern: 'beam' }) , remade.loadouts);
+  check('common and spare ones become credits', remade.credits === 10 + 2 * SPARE && remade.remade === true && !remade.shop, remade.credits);
+  saveProgress(remade);
+  check('only once', JSON.stringify(loadProgress()) === JSON.stringify(remade));
 }
 
 console.log(failed ? `${failed} failed` : 'all fine');

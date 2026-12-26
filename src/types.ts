@@ -99,6 +99,8 @@ export interface Weapon {
   /** Hardpoint of a ship from the shipyard: where it sits on the hull, and what is drawn there (weaponModels.ts). */
   mountAt?: [number, number, number];
   model?: string;
+  /** Its make, for what cannot be put into the numbers here (zone/makes.ts). */
+  make?: string;
 }
 
 export type ModelType =
@@ -348,6 +350,8 @@ export interface Projectile {
   homing?: number;
   /** Leans towards a side of its target that has no shield. */
   seeksGap?: boolean;
+  /** Make of the weapon that fired it. */
+  make?: string;
 }
 
 export interface BeamEffect {

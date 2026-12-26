@@ -8,7 +8,7 @@ import type { HuntingZoneController } from '../../game/zone/HuntingZoneControlle
 import { type Fit, fitOf, type Module, MODULES, type ModuleSlot, owns, SLOTS, STANDARD } from '../../game/zone/modules';
 import { MOBS } from '../../game/zone/zoneData';
 import { classOf, shieldAt } from '../../game/zone/zoneShips';
-import { Bars, type Carry } from '../yard/WeaponDock';
+import { Bars, type Carry, GiveTake } from '../yard/WeaponDock';
 
 export const SLOT_NAMES: Record<ModuleSlot, string> = { engine: 'Engine', shield: 'Shield' };
 const ICONS: Record<string, LucideIcon> = {
@@ -93,8 +93,7 @@ export const ModuleList: React.FC<ListProps> = ({ zone, slot, chosen, onPick, on
             <ModuleIcon module={module} />
             <span className="min-w-0 flex-1 text-xs leading-snug">
               <span className="block text-sm font-semibold text-white">{name}</span>
-              <span className="block text-emerald-200">{costs ? '+ ' : ''}{gives}</span>
-              {costs && <span className="block text-orange-200">− {costs}</span>}
+              <GiveTake gives={gives} costs={costs} />
             </span>
             <span className="w-[3.6rem] shrink-0 text-right text-xs leading-tight text-slate-300">
               {on ? <b className="text-cyan-200">On board</b> : mine ? 'Yours'

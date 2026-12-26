@@ -165,7 +165,7 @@ export const ZoneHud: React.FC<ZoneHudProps> = (props) => {
           <div className="pointer-events-auto flex gap-1">
             <button onClick={() => props.onHold?.('hold')} title="Inventory (I)" aria-label="Inventory" className={`${icon} relative`}>
               <Package size={16} />
-              {p.weapons.some((w) => w.fresh) && <i className="absolute right-1 top-1 h-2 w-2 rounded-full bg-amber-300" />}
+              {p.fresh.length > 0 && <i className="absolute right-1 top-1 h-2 w-2 rounded-full bg-amber-300" />}
             </button>
             <button onClick={props.onShips} title="Change ship" aria-label="Change ship" className={icon}><Rocket size={16} /></button>
             <button onClick={props.onToggleMap} title="Map (M)" aria-label="Map" className={icon}><MapIcon size={16} /></button>

@@ -9,9 +9,9 @@
 import { dropCourse, setCourse } from '../src/game/helm';
 import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { CAMPS, ZONE_SHIPS, zoneShipFor } from '../src/game/zone/zoneData';
-import { fitsOn, inHold, loadout, mountFound, weaponOf } from '../src/game/zone/arsenal';
-import type { YardWeapon } from '../src/game/zone/shipyard';
-import { buy, shopOf, whyNot } from '../src/game/zone/shop';
+import { loadout, mountWeapon } from '../src/game/zone/arsenal';
+import { fits, yardWeapon } from '../src/game/zone/shipyard';
+import { buy, offers } from '../src/game/zone/shop';
 import { acquire, fitModule, fitOf, MODULES, owns, shortName, SLOTS } from '../src/game/zone/modules';
 import { newProgress } from '../src/game/zone/zoneProgress';
 import { ShipEntity } from '../src/types';
@@ -23,30 +23,23 @@ const STEP = 1 / 30;
 const gap = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-const dps = (w: YardWeapon) => w.damage / w.cooldown;
-/** Mounts every find that is better than what is there: a gun for a gun, a torpedo for a torpedo. */
-function useFinds(zone: HuntingZoneController) {
+/** Tries everything new on the first hardpoint in turn that suits it, as somebody would who is curious. No make is better than the others, so this says nothing about skill. */
+function useFinds(zone: HuntingZoneController, turn: { at: number }) {
   const { progress } = zone;
   let changed = false;
-  inHold(progress).filter((item) => item.fresh).forEach((item) => {
-    item.fresh = false;
-    const weapon = weaponOf(item);
-    const [worst] = loadout(progress).filter((on) => fitsOn(on.mount, item) && !!on.weapon.disables === !!weapon.disables && dps(on.weapon) < dps(weapon))
-      .sort((a, b) => dps(a.weapon) - dps(b.weapon));
-    if (worst) changed = mountFound(progress, worst.mount.id, item.id) || changed;
+  progress.fresh.forEach((id) => {
+    const weapon = yardWeapon(id)!;
+    const spots = loadout(progress).filter((on) => fits(on.mount, weapon) && !!on.weapon.disables === !!weapon.disables && !(on.mount.turret && weapon.make.arc! > 1));
+    if (spots.length) changed = mountWeapon(progress, id, spots[turn.at++ % spots.length].mount.id) || changed;
   });
+  progress.fresh = [];
   if (changed) zone.refit();
 }
 
-/** Buys what improves the ship most as soon as it can pay for it. It does not fly home for that, so it buys more than people do. */
-function shopping(zone: HuntingZoneController): number {
-  const { progress } = zone;
-  const [best] = shopOf(progress).stock.filter((item) => !whyNot(progress, item)).map((item) => {
-    const weapon = weaponOf(item);
-    const gains = loadout(progress).filter((on) => fitsOn(on.mount, item) && !!on.weapon.disables === !!weapon.disables).map((on) => dps(weapon) / dps(on.weapon));
-    return { item, gain: Math.max(0, ...gains) };
-  }).filter(({ gain }) => gain > 1.05).sort((a, b) => b.gain - a.gain);
-  return best && buy(progress, best.item.id) ? 1 : 0;
+/** Buys a weapon that suits the ship as soon as it can pay for it. It does not fly home for that, so it buys more than people do. */
+function shopping({ progress }: HuntingZoneController): number {
+  const best = offers(progress).find((w) => loadout(progress).some((on) => fits(on.mount, w)));
+  return best && buy(progress, best.id) ? 1 : 0;
 }
 
 /** Gets every engine and shield as soon as it can, and changes them now and then as somebody would who tries them out. */
@@ -70,6 +63,7 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
   const levelAt: number[] = [0];
   let deaths = 0;
   let bought = 0;
+  const turn = { at: 0 };
   const got: string[] = [];
   let wasLost = false;
   let fighting = 0;
@@ -128,7 +122,7 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
       // Weapons and parts compete for the same credits, so the pilot takes turns
       if (Math.floor(time / 60) % 2) slots(zone, got, time / 60);
       else bought += shopping(zone);
-      useFinds(zone);
+      useFinds(zone, turn);
     }
 
     // Rests when hurt, as people do
@@ -194,7 +188,7 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
     level: p.level, kills: p.kills, deaths, perKill: fighting / Math.max(1, p.kills), fightShare: fighting / (minutes * 60),
     low: lows / Math.max(1, packs), packTime: fighting / Math.max(1, packs), credits: p.credits, levelAt, contracts: p.finished.length,
     gear: Object.values(p.gear).map((g) => `${g!.slot} +${Math.round(g!.bonus * 100)}%`).join(', '),
-    finds: `${p.finds} found, ${bought} bought, on board: ${loadout(p).map(({ item, weapon }) => `${item.standard ? '' : ['', 'fine ', 'rare '][item.rarity] + '+' + Math.round(item.bonus * 100) + '% '}${weapon.short}`).join(', ')}`,
+    finds: `${p.finds} found, ${bought} bought, on board: ${loadout(p).map(({ weapon }) => weapon.id).join(', ')}, has ${p.weapons.length}`,
     slots: `minute of each part: ${got.join(', ') || 'none'}; left over: ${Object.entries(p.materials).map(([kind, count]) => `${count} ${kind}`).join(', ')}`,
     captains: zone.pilots.filter((c) => c.captain).map((c) => (c.ship.isDestroyed ? 'lost' : 'alive')).join(' '),
   };
