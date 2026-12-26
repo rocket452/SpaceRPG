@@ -22,7 +22,7 @@ import { AGAINST } from '../zone/shipyard';
 import { AIR, Hangar } from './osprey';
 import { COLOSSUS } from './campData';
 import { FANG_MOONS } from './twinFangs';
-import { awayFromRock, beltAt, nextTurn, rockGap, walled } from './belts';
+import { awayFromRock, beltAt, nearRock, nextTurn, rockGap, walled } from './belts';
 import { Camps } from './Camps';
 import { Captain } from './captain';
 import { Commander } from './Commander';
@@ -258,7 +258,7 @@ export class WarController implements OpenMap {
     this.heroesOf(foe).forEach(({ ship }) => close(ship) && this.canSee(side, ship) && list.push(ship));
     list.push(...this.camps.near(side, at, reach, wild));
     // Nobody notices what is behind a belt
-    return rockGap(at.x, at.z) > reach ? list : list.filter((s) => !walled(at, s.position));
+    return !nearRock(at.x, at.z, reach) ? list : list.filter((s) => !walled(at, s.position));
   }
 
   /** What a ship is worth in a fight. */
@@ -348,8 +348,8 @@ export class WarController implements OpenMap {
   /** Nobody gets into the rock: it takes the speed towards it and leaves the rest. */
   keepOut(ship: ShipEntity, room: number) {
     const { x, z } = ship.position;
+    if (!nearRock(x, z, room)) return;
     const inside = room - rockGap(x, z);
-    if (inside <= 0) return;
     const way = awayFromRock(x, z);
     ship.position.x += way.x * inside;
     ship.position.z += way.z * inside;
@@ -550,7 +550,7 @@ export class WarController implements OpenMap {
       if (shot.isTorpedo && this.near(shot.position)) this.engine.emitEffect({ kind: 'bloom', position: { ...shot.position, y: 1 }, color: shot.color, size: 4.5 });
       return true;
     }
-    if (rockGap(shot.position.x, shot.position.z) < -1) {
+    if (nearRock(shot.position.x, shot.position.z, -1)) {
       this.fizzle(shot.position, null);
       return true;
     }
@@ -570,7 +570,7 @@ export class WarController implements OpenMap {
   /** Everything that flies into a belt or the wall of a Rampart ends there. */
   private stopShots() {
     this.engine.projectiles = this.engine.projectiles.filter((shot) => {
-      if (shot.own || !shot.hasLaunched || rockGap(shot.position.x, shot.position.z) > -1) return true;
+      if (shot.own || !shot.hasLaunched || !nearRock(shot.position.x, shot.position.z, -1)) return true;
       this.fizzle(shot.position, null);
       if (shot.isTorpedo && this.near(shot.position)) this.engine.emitEffect({ kind: 'bloom', position: { ...shot.position, y: 1 }, color: shot.color, size: 6 });
       return false;
@@ -1113,7 +1113,7 @@ export class WarController implements OpenMap {
     const { docked } = hero;
     hero.docked = !!base && gap(ship.position, base.position) < WAR.dock;
     if (docked !== hero.docked) this.revision++;
-    hero.hidden = rockGap(ship.position.x, ship.position.z) < WAR.shadow && this.time - hero.lastShot > 3;
+    hero.hidden = nearRock(ship.position.x, ship.position.z, WAR.shadow) && this.time - hero.lastShot > 3;
     hero.calm = this.time - Math.max(hero.lastHit, hero.lastShot) > WAR.calmAfter;
     const share = hero.docked && this.time - hero.lastHit > 1.5 ? WAR.dockRepair : 0;
     ship.hull = Math.min(ship.maxHull, ship.hull + ship.maxHull * (share + hero.effects.repair) * dt);

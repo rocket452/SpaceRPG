@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { rockGap } from '../belts';
 import { bearing, gap } from '../craft';
 import { MOON_DEPTH } from '../WarController';
 import type { Hangar } from '../osprey';
@@ -14,6 +15,9 @@ function aircraft() {
   geometry.computeVertexNormals();
   return geometry;
 }
+
+/** How high the rocks of the belts reach. */
+const ROCK = 17;
 
 /** A single batch for four flights of up to six aircraft each. */
 export class AirView {
@@ -43,8 +47,8 @@ export class AirView {
     for (const f of air.flights) for (const [i, p] of f.planes.entries()) {
       if (p.home || p.hp <= 0 || p.delay > 0) continue;
       const height = 0.9 + Math.min(1, gap(ship.position, p) / 12) * (3 + i * 0.38);
-      // Climb above the surface on routes across a moon.
-      let y = height;
+      // Climb above the surface on routes across a moon or a belt.
+      let y = height + ROCK * THREE.MathUtils.smoothstep(-rockGap(p.x, p.z), -14, 6);
       for (const { def: moon } of air.war.moons) {
         const d = gap(p, moon);
         if (d < moon.radius) y = Math.max(y, Math.sqrt(moon.radius ** 2 - d ** 2) - MOON_DEPTH + height);

@@ -32,17 +32,33 @@ export const HOLLOWS: (Spot & { radius: number })[] = [{ x: 432, z: -214, radius
 const ROUND = 11;
 const TURN = Math.PI / 180;
 
+/** The same walls, ready for the sums below. */
+const PIECES = WALLS.map(({ radius, wide, from, to }) => ({ radius, wide, middle: wrap(((from + to) / 2) * TURN), half: ((to - from) / 2) * TURN }));
+const RINGS = [...new Map(WALLS.map((w) => [w.radius, w])).values()];
+
+/** Never more than the metres to the nearest rock, and quick to find out: as if the walls had no passes. */
+function ringGap(x: number, z: number): number {
+  const out = Math.sqrt(x * x + z * z);
+  let least = Infinity;
+  for (const { radius, wide } of RINGS) least = Math.min(least, Math.abs(out - radius) - wide);
+  return least;
+}
+
+/** The rock is closer than this. */
+export const nearRock = (x: number, z: number, room: number): boolean => ringGap(x, z) < room && rockGap(x, z) < room;
+
 /** Metres to the nearest rock of the belts, less than 0 inside of one. */
 export function rockGap(x: number, z: number): number {
-  const out = Math.hypot(x, z);
+  const out = Math.sqrt(x * x + z * z);
   const turn = Math.atan2(x, z);
   let least = Infinity;
-  for (const { radius, wide, from, to } of WALLS) {
+  for (const { radius, wide, middle, half } of PIECES) {
     const across = Math.abs(out - radius) - wide + ROUND;
     if (across - ROUND >= least) continue;
-    const half = ((to - from) / 2) * TURN;
-    const along = (Math.abs(wrap(turn - ((from + to) / 2) * TURN)) - half) * out + ROUND;
-    const gap = Math.min(Math.max(across, along), 0) + Math.hypot(Math.max(across, 0), Math.max(along, 0)) - ROUND;
+    let off = Math.abs(turn - middle);
+    if (off > Math.PI) off = Math.PI * 2 - off;
+    const along = (off - half) * out + ROUND;
+    const gap = (across > 0 && along > 0 ? Math.sqrt(across * across + along * along) : Math.max(across, along)) - ROUND;
     if (gap < least) least = gap;
   }
   if (least < 40) for (const h of HOLLOWS) least = Math.max(least, h.radius - Math.hypot(x - h.x, z - h.z));
@@ -101,7 +117,10 @@ export function reachOf(from: Spot, to: Spot, room: number | ((left: number) => 
   const far = Math.hypot(dx, dz);
   if (far < 0.01) return far;
   for (let at = 0; at < far;) {
-    const free = rockGap(from.x + (dx / far) * at, from.z + (dz / far) * at) - (typeof room === 'number' ? room : room(far - at));
+    const [x, z] = [from.x + (dx / far) * at, from.z + (dz / far) * at];
+    const keep = typeof room === 'number' ? room : room(far - at);
+    const quick = ringGap(x, z) - keep;
+    const free = quick > 6 ? quick : rockGap(x, z) - keep;
     if (free <= 0) return at;
     if (free >= far - at) return far;
     // Lengths along a ring are a little longer than straight ones, so it never takes the whole step
@@ -126,42 +145,38 @@ const nearGoal = (left: number) => Math.min(CLEAR, 1 + 0.12 * left);
 const CORNER = 18;
 const spot = (degrees: number, radius: number): Spot => ({ x: Math.sin(degrees * TURN) * radius, z: Math.cos(degrees * TURN) * radius });
 
-/** Turning points: around the ends of every wall and along its outer side. Everything else is a straight line. */
-const NODES: Spot[] = WALLS.flatMap(({ radius, wide, from, to }) => {
-  const [inside, outside] = [radius - wide - CORNER * 0.7, radius + wide + CORNER * 0.7];
-  const aside = (at: number) => (CORNER * 0.7) / at / TURN;
-  const corners = [inside, outside].flatMap((r) => [spot(from - aside(r), r), spot(to + aside(r), r)]);
-  const middle = [from - (CORNER / radius) / TURN, to + (CORNER / radius) / TURN].map((a) => spot(a, radius));
-  const steps = Math.ceil((to - from) / 12);
-  return [...corners, ...middle, ...Array.from({ length: Math.max(0, steps - 1) }, (_, i) => spot(from + ((i + 1) * (to - from)) / steps, radius + wide + CORNER + 3))];
-}).filter(({ x, z }) => rockGap(x, z) > KEEP + 1);
-
 const length = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z);
-/** The shortest way between any two turning points and the next one on it, worked out once. */
-const WAYS: number[][] = NODES.map((a) => NODES.map((b) => (a === b ? 0 : walled(a, b, KEEP) ? Infinity : length(a, b))));
-const NEXT: number[][] = NODES.map(() => NODES.map((_, j) => j));
-NODES.forEach((_, k) => NODES.forEach((_, i) => {
-  if (i === k || WAYS[i][k] === Infinity) return;
-  NODES.forEach((_, j) => {
-    const far = WAYS[i][k] + WAYS[k][j];
-    if (far < WAYS[i][j] - 1e-6) [WAYS[i][j], NEXT[i][j]] = [far, NEXT[i][k]];
-  });
-}));
 
-/** Turning points that can probably be seen from each square of the map, remembered once somebody asked. */
-const SQUARE = 24;
-const views = new Map<number, number[]>();
-function inView(at: Spot): number[] {
-  const [i, j] = [Math.floor(at.x / SQUARE), Math.floor(at.z / SQUARE)];
-  const key = i * 4096 + j;
-  let list = views.get(key);
-  if (!list) {
-    // Seen from its middle, or from somewhere around it
-    const eyes = [-0.4, 0.5, 1.4].flatMap((a) => [-0.4, 0.5, 1.4].map((b) => [a, b])).map(([a, b]) => ({ x: (i + a) * SQUARE, z: (j + b) * SQUARE })).map((e) => clearOfRock(e, 3));
-    list = NODES.map((_, n) => n).filter((n) => eyes.some((e) => !walled(e, NODES[n], 1)));
-    views.set(key, list);
+/** Turning points around the ends of every wall and along its outer side, everything else is a straight line. And the shortest way between any two of them. */
+interface Net { nodes: Spot[]; ways: number[][]; next: number[][] }
+let net: Net | null = null;
+/** Worked out when the first war starts, the other maps do not need it. */
+function ways(): Net {
+  if (net) return net;
+  const nodes = WALLS.flatMap(({ radius, wide, from, to }) => {
+    const [inside, outside] = [radius - wide - CORNER * 0.7, radius + wide + CORNER * 0.7];
+    const aside = (at: number) => (CORNER * 0.7) / at / TURN;
+    const corners = [inside, outside].flatMap((r) => [spot(from - aside(r), r), spot(to + aside(r), r)]);
+    const middle = [from - (CORNER / radius) / TURN, to + (CORNER / radius) / TURN].map((a) => spot(a, radius));
+    const steps = Math.ceil((to - from) / 12);
+    return [...corners, ...middle, ...Array.from({ length: Math.max(0, steps - 1) }, (_, i) => spot(from + ((i + 1) * (to - from)) / steps, radius + wide + CORNER + 3))];
+  }).filter(({ x, z }) => rockGap(x, z) > KEEP + 1);
+  const far = nodes.map(() => nodes.map(() => Infinity));
+  nodes.forEach((a, i) => {
+    far[i][i] = 0;
+    for (let j = 0; j < i; j++) if (!walled(a, nodes[j], KEEP)) far[i][j] = far[j][i] = length(a, nodes[j]);
+  });
+  const next = nodes.map(() => nodes.map((_, j) => j));
+  for (let k = 0; k < nodes.length; k++) {
+    for (let i = 0; i < nodes.length; i++) {
+      if (i === k || far[i][k] === Infinity) continue;
+      for (let j = 0; j < nodes.length; j++) {
+        const over = far[i][k] + far[k][j];
+        if (over < far[i][j] - 1e-6) [far[i][j], next[i][j]] = [over, next[i][k]];
+      }
+    }
   }
-  return list;
+  return (net = { nodes, ways: far, next });
 }
 
 /** From every turning point: how long the rest of the way to a goal is, and the last turning point on it. */
@@ -174,12 +189,13 @@ function restOf(goal: Spot): Rest {
   const known = rests.get(key);
   if (known) return known;
   const to = clearOfRock({ x: i * 2, z: j * 2 }, 2);
-  const rest: Rest = { far: new Float64Array(NODES.length).fill(Infinity), end: new Int16Array(NODES.length) };
-  for (const m of inView(to)) {
-    const last = length(NODES[m], to);
-    if (walled(NODES[m], to, (left) => nearGoal(left) + (THERE * left) / (last + 0.01))) continue;
-    for (let n = 0; n < NODES.length; n++) {
-      const far = WAYS[n][m] + last;
+  const { nodes, ways: between } = ways();
+  const rest: Rest = { far: new Float64Array(nodes.length).fill(Infinity), end: new Int16Array(nodes.length) };
+  for (let m = 0; m < nodes.length; m++) {
+    const last = length(nodes[m], to);
+    if (walled(nodes[m], to, (left) => nearGoal(left) + (THERE * left) / (last + 0.01))) continue;
+    for (let n = 0; n < nodes.length; n++) {
+      const far = between[n][m] + last;
       if (far < rest.far[n]) [rest.far[n], rest.end[n]] = [far, m];
     }
   }
@@ -191,17 +207,18 @@ function restOf(goal: Spot): Rest {
 /** The turning point to go to first and the length of the whole way. */
 function plan(from: Spot, to: Spot): { turn: Spot; far: number } | null {
   const rest = restOf(to);
-  const whole = NODES.map((node, n) => length(from, node) + rest.far[n]);
+  const { nodes, next } = ways();
+  const whole = nodes.map((node, n) => length(from, node) + rest.far[n]);
   // The shortest one that can be flown to in a straight line. It gets shorter all the way, so nobody turns back and forth
-  for (let tries = 0; tries < NODES.length; tries++) {
+  for (let tries = 0; tries < nodes.length; tries++) {
     let n = 0;
     for (let k = 1; k < whole.length; k++) if (whole[k] < whole[n]) n = k;
     const far = whole[n];
     if (far === Infinity) return null;
-    if (!walled(from, NODES[n], CLEAR)) {
+    if (!walled(from, nodes[n], CLEAR)) {
       // Once it is as good as there: on to the next one
       const end = rest.end[n];
-      return { far, turn: length(from, NODES[n]) > THERE ? NODES[n] : n === end ? to : NODES[NEXT[n][end]] };
+      return { far, turn: length(from, nodes[n]) > THERE ? nodes[n] : n === end ? to : nodes[next[n][end]] };
     }
     whole[n] = Infinity;
   }
@@ -209,8 +226,8 @@ function plan(from: Spot, to: Spot): { turn: Spot; far: number } | null {
 }
 /** Both ends of a way, a little off the rock. */
 const ends = (from: Spot, goal: Spot) => ({
-  at: rockGap(from.x, from.z) < CLEAR + 0.5 ? clearOfRock(from, CLEAR + 0.6) : from,
-  to: rockGap(goal.x, goal.z) < 1.5 ? clearOfRock(goal, 2) : goal,
+  at: nearRock(from.x, from.z, CLEAR + 0.5) ? clearOfRock(from, CLEAR + 0.6) : from,
+  to: nearRock(goal.x, goal.z, 1.5) ? clearOfRock(goal, 2) : goal,
 });
 
 /** Where to fly first on the way to a goal: the goal itself if nothing is between, otherwise the next turning point. */
@@ -227,7 +244,7 @@ export function wayLength(from: Spot, goal: Spot): number {
 
 /** The belt that a spot is in or right beside. */
 export function beltAt(x: number, z: number): string | undefined {
-  if (rockGap(x, z) > 34) return undefined;
+  if (!nearRock(x, z, 34)) return undefined;
   const out = Math.hypot(x, z);
   return WALLS.reduce((a, b) => (Math.abs(out - a.radius) <= Math.abs(out - b.radius) ? a : b)).name;
 }
