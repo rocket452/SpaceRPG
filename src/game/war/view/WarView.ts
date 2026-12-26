@@ -1,3 +1,5 @@
+import { KestrelView, poseKestrel } from './KestrelView';
+import { Kestrel } from '../kestrel';
 import { AirView } from './AirView';
 import * as THREE from 'three';
 import { JumpGates } from '../../../fx/JumpGates';
@@ -54,6 +56,7 @@ export class WarView implements MapView {
   private readonly gates: JumpGates;
   /** Only for a Mason. */
   private readonly seam: SeamMark | null;
+  private readonly kestrels: KestrelView[] = [];
   private readonly aircraft: AirView[] = [];
   private readonly before: { fog: THREE.Scene['fog'] };
 
@@ -73,6 +76,11 @@ export class WarView implements MapView {
     this.group.add(this.tricks.group, this.ultimates.group, this.omen.group, this.gates.group);
     this.seam = war.player.works ? new SeamMark() : null;
     if (this.seam) this.group.add(this.seam.group);
+    for (const hero of war.heroes) if (hero.tricks instanceof Kestrel) {
+      const view = new KestrelView(hero);
+      this.kestrels.push(view);
+      this.group.add(view.group);
+    }
     for (const hero of war.heroes) if (hero.air) {
       const view = new AirView(hero.air);
       this.aircraft.push(view);
@@ -129,6 +137,7 @@ export class WarView implements MapView {
     const { craft } = ship;
     if (!craft) {
       const hero = this.war.heroOf(ship);
+      if (hero) poseKestrel(this.war, hero, model);
       return !!hero && this.tricks.fade(hero, model);
     }
     if (ship.mob) {
@@ -196,6 +205,7 @@ export class WarView implements MapView {
     this.omen.update(dt);
     this.gates.update(dt);
     this.camera = camera;
+    this.kestrels.forEach(view => view.update());
     this.aircraft.forEach((view) => view.update());
 
     const target = war.find(me.targetId);

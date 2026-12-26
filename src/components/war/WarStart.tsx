@@ -26,7 +26,8 @@ const PART: Record<string, string> = {
   raider_magpie: 'Steals crystal from the enemy and brings it home. Strikes from behind and gets away again.',
   siege_harrow: 'Breaks stations and whole groups with its lance from far away. Keep your fleet in front, its sides are soft.',
   guard_rampart: 'Stays in front of the fleet. Its wall stops enemy shots, and your ships fire out through it.',
-  carrier_osprey: 'Pick an enemy within 145 m. T recalls both flights. Red aircraft are in danger. Hangars replace losses faster.',
+  tactical_kestrel: 'Aim forward. Strip shields with 1 and 3, then hit hull with 2. Shift + E cycles power backwards.',
+  carrier_osprey: 'Tab selects. E and Q give separate orders within 160 m. Shift + E or Q recalls one wing. T recalls both. Drones return beyond 200 m.',
   works_mason: 'Works instead of fighting. What you mine goes to your whole fleet and pays for what you build. A captain fights in your place.',
 };
 const ABILITIES: Record<string, [string, string]> = {
@@ -36,13 +37,15 @@ const ABILITIES: Record<string, [string, string]> = {
   raider_magpie: ['Pulls crystal out of an enemy miner or refinery', 'Hides you, then you hit much harder from behind'],
   siege_harrow: ['Stands still, charges, and fires through a whole line', 'Throws every enemy ship near you away'],
   guard_rampart: ['A wall of light in front that stops enemy shots', 'Drags an enemy ship in front of your guns'],
-  carrier_osprey: ['Fighters chase your target', 'Bombs a straight line through it'],
+  tactical_kestrel: ['Cycle weapons, shields and engines', 'Hold to aim with the bow, release to slow a group'],
+  carrier_osprey: ['Interceptors orbit and attack', 'Hold to rotate the bombing run, release to attack'],
   works_mason: ['Digs crystal. Bring it to a refinery or a busy shipyard', 'Builds a turret in front of you'],
 };
 /** What each ship is good at, from 1 to 5. */
 const TRAITS = ['Mobility', 'Damage', 'Durability', 'Help for the fleet'];
 const GOOD_AT: Record<string, number[]> = {
   vanguard_brawler: [2, 4, 4, 2], vector_dragoon: [4, 4, 2, 1], sanctuary_support: [3, 2, 3, 5], raider_magpie: [5, 3, 1, 2], siege_harrow: [1, 5, 2, 2], guard_rampart: [2, 2, 5, 4], works_mason: [3, 1, 2, 5],
+  tactical_kestrel: [3, 4, 3, 3],
   carrier_osprey: [3, 4, 2, 4],
 };
 const RULES: [string, string][] = [
@@ -108,7 +111,7 @@ export const WarStart: React.FC<{ twinFangs: boolean; onStart: (choice: WarChoic
             return (
               <button key={ship.classId} role="radio" aria-checked={on} onClick={() => pick({ classId: ship.classId })} onDoubleClick={() => start(ship.classId)}
                 className={`rounded-2xl border text-left transition-colors ${on ? 'border-cyan-300 bg-[#0e2836]' : 'border-slate-700 bg-[#0a1b27] hover:border-slate-500'}`}>
-                <div ref={(el) => { stages.current[i] = el; }} className="h-40 w-full overflow-hidden rounded-t-2xl bg-[radial-gradient(ellipse_at_center,#15394a_0%,transparent_70%)] [@media(max-height:700px)]:h-24" />
+                <div ref={(el) => { stages.current[i] = el; }} className="h-40 w-full overflow-hidden rounded-t-2xl bg-[radial-gradient(ellipse_at_center,#15394a_0%,transparent_70%)] [@media(max-height:700px)]:h-24 [@media(max-height:630px)]:!h-16" />
                 <div className="px-3 pb-2 pt-0.5">
                   <div className="text-base font-bold leading-tight text-white">{ship.title}</div>
                   <div className="text-sm leading-tight text-cyan-200">{ship.role}</div>

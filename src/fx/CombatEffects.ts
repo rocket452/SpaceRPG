@@ -43,6 +43,7 @@ const ENGINES: Partial<Record<ModelType, Engines>> = {
   magpie: { nozzles: [[1.12, -0.12, -4.2], [-1.12, -0.12, -4.2]], width: 0.58 },
   harrow: { nozzles: [[0.82, 0.43, -5.6], [-0.82, 0.43, -5.6], [0, 0, -4.55]], width: 0.5 },
   rampart: { nozzles: [[2.53, 0.57, -4.6], [-2.53, 0.57, -4.6], [2.53, -0.5, -4.25], [-2.53, -0.5, -4.25]], width: 0.55 },
+  kestrel: { nozzles: [[1.68, 0, -4.45], [-1.68, 0, -4.45]], width: 0.56 },
   osprey: { nozzles: [[2.25, -0.3, -4.6], [-2.25, -0.3, -4.6]], width: 0.56 },
   mason: { nozzles: [[2.4, -0.45, -4.3], [-2.4, -0.45, -4.3]], width: 0.55 },
   raid_bulwark: { nozzles: [[3.2, 0.1, -5.1], [-3.2, 0.1, -5.1]], width: 0.6 },
@@ -846,7 +847,7 @@ export class CombatEffects {
 
       const hull = ShipModelBuilder.getHullRadius(type);
       const engines = ENGINES[type] ?? { nozzles: [[0, 0, -hull * 0.7]] as [number, number, number][], width: hull * 0.12 };
-      const colour = isAlpha(ship) ? ALLY_ENGINE : ENEMY_ENGINE;
+      const colour = ship.engineColour ? colourOf(ship.engineColour) : isAlpha(ship) ? ALLY_ENGINE : ENEMY_ENGINE;
       const seed = this.seedOf(ship.id);
       engines.nozzles.forEach(([x, y, z], n) => {
         const from = this.spot.set(x, y, z).applyMatrix4(model.matrixWorld);

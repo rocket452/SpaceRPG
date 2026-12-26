@@ -97,6 +97,6 @@ export function recharge(ship: ShipEntity, dt: number, power = 1) {
   open.forEach((side) => {
     const arc = shields[side];
     const part = quiet[side] < RECHARGE.quiet ? RECHARGE.underFire : 1;
-    arc.current = Math.min(arc.max, arc.current + (arc.max * stream * power * part * dt) / open.length);
+    arc.current = Math.min(arc.max, arc.current + (arc.max * stream * (ship.rechargeRate ?? 1) * power * part * dt) / open.length);
   });
 }

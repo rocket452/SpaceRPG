@@ -28,6 +28,8 @@ export interface Hunt<Map extends Flown = HuntingZoneController> {
 }
 
 interface Extras {
+  reactor?: import('../../game/war/kestrel').Kestrel;
+  air?: import('../../game/war/osprey').Hangar;
   /** More keys, by their code. */
   keys: Record<string, () => void>;
   /** More buttons of a gamepad. */
@@ -127,8 +129,17 @@ export function useZoneControls(hunt: Hunt<Flown> | null, busy: boolean, extras:
       if (e.code in GUN_KEYS) fire(GUN_KEYS[e.code]);
       switch (e.code) {
         case 'Space': fire(); break;
-        case 'KeyE': skillDown(); break;
-        case 'KeyQ': special(); break;
+        case 'KeyE':
+          if (e.shiftKey && more.current.reactor) more.current.reactor.skill(true);
+          else if (e.shiftKey && more.current.air) more.current.air.recall('fighters');
+          else skillDown();
+          break;
+        case 'KeyQ':
+          if (more.current.reactor) more.current.reactor.beginAim();
+          else if (!more.current.air) special();
+          else if (e.shiftKey) more.current.air.recall('bombers');
+          else more.current.air.beginAim();
+          break;
         case 'Tab': case 'KeyH':
           zone.cycle(engine);
           break;
@@ -141,15 +152,27 @@ export function useZoneControls(hunt: Hunt<Flown> | null, busy: boolean, extras:
     const release = (e: KeyboardEvent) => {
       keys.current.delete(e.code);
       if (e.code === 'KeyE') skillUp();
+      if (e.code === 'KeyQ' && more.current.reactor) {
+        if (engine.still) more.current.reactor.aiming = false;
+        else more.current.reactor.releaseAim();
+      }
+      if (e.code === 'KeyQ' && more.current.air) {
+        if (engine.still) more.current.air.aim = undefined;
+        else more.current.air.releaseAim();
+      }
     };
     const blur = () => {
       keys.current.clear();
+      if (more.current.reactor) more.current.reactor.aiming = false;
+      if (more.current.air) more.current.air.aim = undefined;
       skillUp();
     };
     window.addEventListener('keydown', press);
     window.addEventListener('keyup', release);
     window.addEventListener('blur', blur);
     return () => {
+      if (more.current.reactor) more.current.reactor.aiming = false;
+      if (more.current.air) more.current.air.aim = undefined;
       window.removeEventListener('keydown', press);
       window.removeEventListener('keyup', release);
       window.removeEventListener('blur', blur);

@@ -5,6 +5,14 @@
 
 /** Everything adds up. Shares, unless it says something else. */
 export interface Effects {
+  hangars: number;
+  fabricator: number;
+  matrix: number;
+  antenna: number;
+  heavy: number;
+  network: number;
+  nanites: number;
+  fuel: number;
   hull: number;
   shield: number;
   /** Shields recharge this much faster. */
@@ -44,6 +52,7 @@ export interface Effects {
   crown: number;
 }
 export const NOTHING: Effects = {
+  hangars: 0, fabricator: 0, matrix: 0, antenna: 0, heavy: 0, network: 0, nanites: 0, fuel: 0,
   hull: 0, shield: 0, recharge: 0, damage: 0, loader: 0, reach: 0, siege: 0, repair: 0, rescue: 0, rescueWait: 0, reflect: 0, cool: 0, banner: 0, guard: 0, stall: 0, phase: 0, phaseWait: 0, loot: 0, dig: 0,
   echo: 0, learn: 0, heart: 0, twin: 0, crown: 0,
 };
@@ -81,6 +90,14 @@ export const ITEMS: Item[] = [
   item('core', 'Cold core', 'Command', [350, 500, 700], { cool: [0.12, 0.2, 0.28] }, (n) => `E, Q, R and F are ready ${pc(n('cool'))} sooner`),
   item('phase', 'Phase drive', 'Command', [350, 450, 600], { phase: [1.4, 1.9, 2.4], phaseWait: [30, 25, 20] }, (n) => `When your hull is hit, nothing hits you for the next ${n('phase')} s. Once in ${n('phaseWait')} s`),
   item('loot', 'Salvage computer', 'Command', [300, 400, 550], { loot: [0.3, 0.55, 0.85] }, (n) => `${pc(n('loot'))} more credits for every enemy you help to destroy`),
+  item('hangars', 'Expanded Hangars', 'Command', [650, 800, 950], { hangars: [2, 3, 4] }, n => `+${n('hangars')} interceptors`, ['carrier_osprey']),
+  item('fabricator', 'Advanced Fabricator', 'Command', [500, 600, 700], { fabricator: [0.35, 0.55, 0.8] }, n => `Replace lost drones ${pc(n('fabricator'))} faster`, ['carrier_osprey']),
+  item('matrix', 'Drone Shield Matrix', 'Defence', [450, 550, 650], { matrix: [0.4, 0.65, 0.9] }, n => `+${pc(n('matrix'))} drone shields`, ['carrier_osprey']),
+  item('antenna', 'Long-Range Antenna', 'Command', [400, 600, 800], { antenna: [45, 60, 75] }, n => `+${n('antenna')} m command and return range`, ['carrier_osprey']),
+  item('heavy', 'Heavy Torpedoes', 'Attack', [700, 850, 1000], { heavy: [0.35, 0.55, 0.75] }, n => `Bombers deal ${pc(n('heavy'))} more station damage`, ['carrier_osprey']),
+  item('network', 'Targeting Network', 'Attack', [600, 700, 800], { network: [0.15, 0.22, 0.3] }, n => `+${pc(n('network'))} drone damage on your selected target`, ['carrier_osprey']),
+  item('nanites', 'Repair Nanites', 'Defence', [450, 600, 750], { nanites: [1, 1.5, 2] }, n => `Docked drones repair at ${1 + n('nanites')}× speed`, ['carrier_osprey']),
+  item('fuel', 'Reserve Fuel Cells', 'Command', [500, 650, 800], { fuel: [0.2, 0.3, 0.4] }, n => `+${pc(n('fuel'))} drone speed`, ['carrier_osprey']),
   item('dig', 'Mining overcharger', 'Command', [350, 450, 600], { dig: [0.25, 0.45, 0.7] }, (n) => `Takes crystal ${pc(n('dig'))} faster and has ${pc(n('dig'))} more room for it`, ['works_mason', 'raider_magpie']),
 ];
 /** What the shop has for this ship. */

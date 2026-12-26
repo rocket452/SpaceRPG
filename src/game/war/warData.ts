@@ -2,7 +2,7 @@
 import type { ShieldArcKey, WarModel } from '../../types';
 
 export type Side = 'tide' | 'cinder';
-export type ShipKind = 'miner' | 'builder' | 'tender' | 'frigate' | 'cruiser' | 'bombard' | 'battleship' | 'drone';
+export type ShipKind = 'miner' | 'builder' | 'tender' | 'frigate' | 'flak' | 'cruiser' | 'bombard' | 'battleship' | 'drone';
 export type StationKind = 'command' | 'refinery' | 'shipyard' | 'drydock' | 'lab' | 'turret';
 export type CraftKind = ShipKind | StationKind;
 export type Size = 'small' | 'medium' | 'large' | 'station';
@@ -18,11 +18,13 @@ export const FLEETS: Record<Side, { name: string; commander: string; color: stri
 export const RIVALS: Record<string, string> = {
   vanguard_brawler: 'Captain Bram Oduya', vector_dragoon: 'Captain Kessa Dray', sanctuary_support: 'Captain Iven Sorrel',
   raider_magpie: 'Captain Zofia Lind', siege_harrow: 'Captain Haldor Quill', guard_rampart: 'Captain Mirek Osei',
+  tactical_kestrel: 'Captain Rei Solan',
   carrier_osprey: 'Captain Mira Voss',
 };
 
 /** They fight for the player's fleet while the player flies a Mason. */
 export const MATES: Record<string, string> = {
+  tactical_kestrel: 'Captain Lin Marlow',
   carrier_osprey: 'Captain Eva Vale', vanguard_brawler: 'Captain Nela Brandt', vector_dragoon: 'Captain Tomas Rill', sanctuary_support: 'Captain Odile Kerr',
   raider_magpie: 'Captain Joss Verity', siege_harrow: 'Captain Anouk Sable', guard_rampart: 'Captain Renn Falk',
 };
@@ -121,6 +123,11 @@ export const CRAFT: Record<CraftKind, CraftDef> = {
     guns: [{ kind: 'bolt', damage: 17, every: 2.1, reach: 36, shots: 2, points: 'ahead', arc: 1.1, against: { large: 0.6, station: 0.55 } }],
     way: 'circle', keeps: 24, power: 38, xp: 30, room: 3.2, tip: 'Quick and weak. It hunts miners and bombards.',
   },
+  flak: {
+    name: 'Flak frigate', plural: 'Flak frigates', model: 'war_flak', size: 'small', cost: 85, time: 12, hull: 205, sides: even(45), speed: 14, turn: 70, mass: 720,
+    guns: [{ kind: 'bolt', damage: 12, every: 2.5, reach: 38, points: 'round' }],
+    way: 'circle', keeps: 32, power: 31, xp: 42, room: 3.5, tip: 'Flak hits groups of drones within 46 m. Take it out before committing your squadrons.',
+  },
   cruiser: {
     name: 'Cruiser', plural: 'Cruisers', model: 'war_cruiser', size: 'medium', cost: 125, time: 17, hull: 350, sides: { front: 130, port: 90, starboard: 90, back: 45 }, speed: 11, turn: 36, mass: 1400,
     guns: [{ kind: 'beam', damage: 34, every: 2.6, reach: 46, points: 'ahead', arc: 1.3, against: { small: 1.4, large: 0.85, station: 0.7 } }],
@@ -158,7 +165,7 @@ export const CRAFT: Record<CraftKind, CraftDef> = {
   },
   shipyard: {
     name: 'Shipyard', plural: 'Shipyards', model: 'war_shipyard', size: 'station', cost: 170, time: 22, hull: 1900, sides: even(260), speed: 0, turn: 0, mass: 999999,
-    guns: [], power: 0, xp: 170, room: 16, tip: 'Builds frigates, cruisers, bombards and tenders.',
+    guns: [], power: 0, xp: 170, room: 16, tip: 'Builds frigates, flak escorts, cruisers, bombards and tenders.',
   },
   drydock: {
     name: 'Dry dock', plural: 'Dry docks', model: 'war_drydock', size: 'station', cost: 320, time: 34, hull: 2400, sides: even(320), speed: 0, turn: 0, mass: 999999,
@@ -177,13 +184,13 @@ export const CRAFT: Record<CraftKind, CraftDef> = {
 
 export const isStation = (kind: CraftKind): kind is StationKind => CRAFT[kind].size === 'station';
 export const YARDS: Partial<Record<CraftKind, ShipKind[]>> = {
-  command: ['miner', 'builder'], shipyard: ['frigate', 'cruiser', 'bombard', 'tender'], drydock: ['battleship'],
+  command: ['miner', 'builder'], shipyard: ['flak', 'frigate', 'cruiser', 'bombard', 'tender'], drydock: ['battleship'],
 };
 
 export const isWarModel = (model?: string): model is WarModel => !!model?.startsWith('war_');
 /** Shield radius and hull radius of the models. Stations are hit at their edge, see `aimAt` in the engine. */
 export const WAR_SIZES: Record<WarModel, [number, number]> = {
-  war_miner: [3.4, 2.4], war_builder: [3.6, 2.4], war_tender: [5, 3.4], war_frigate: [3.8, 2.6], war_cruiser: [6, 4.2], war_bombard: [5.8, 4], war_battleship: [11, 8], war_drone: [2.8, 1.9],
+  war_miner: [3.4, 2.4], war_builder: [3.6, 2.4], war_tender: [5, 3.4], war_flak: [4, 2.8], war_frigate: [3.8, 2.6], war_cruiser: [6, 4.2], war_bombard: [5.8, 4], war_battleship: [11, 8], war_drone: [2.8, 1.9],
   war_command: [32, 23], war_refinery: [15, 12], war_shipyard: [20, 16], war_drydock: [25, 21], war_lab: [14, 10], war_turret: [7, 5],
 };
 

@@ -19,7 +19,8 @@ import { SpaceCombatEngine } from '../spaceCombatEngine';
 import type { FloatKind, FloatText } from '../zone/HuntingZoneController';
 import { type Part, PART_NAMES, PART_TUNING, PARTS } from '../zone/parts';
 import { AGAINST } from '../zone/shipyard';
-import { AIR, Hangar } from './osprey';
+import { Kestrel } from './kestrel';
+import { Hangar } from './osprey';
 import { COLOSSUS } from './campData';
 import { FANG_MOONS } from './twinFangs';
 import { awayFromRock, beltAt, nearRock, nextTurn, rockGap, walled } from './belts';
@@ -157,7 +158,7 @@ export class WarController implements OpenMap {
     this.heroes.forEach((hero) => {
       hero.tricks = tricksFor(this, hero);
       if (hero.setup.classId === 'carrier_osprey') {
-        hero.air = new Hangar(this, hero, (target, damage, from) => this.hit(hero, target, damage, 'aircraft', undefined, 0.2, undefined, from));
+        hero.air = new Hangar(this, hero);
       }
       this.home(hero);
     });
@@ -560,6 +561,13 @@ export class WarController implements OpenMap {
   // ---------------------------------------------------------------- Walls of light, and ships that are thrown about
 
   /** The wall of a Rampart that stops something from this side on its way. */
+  stopMissile(hero: Hero, from: Spot, to: Spot, damage: number) {
+    const wall = this.wallBetween(hero.side, from, to);
+    if (!wall) return false;
+    wall.by.take(damage * hero.damage, wall.spot, hero.ship);
+    return true;
+  }
+
   private wallBetween(side: Side | 'wild', from: Spot, to: Spot): { by: Rampart; spot: Spot } | null {
     for (const { tricks, side: own } of this.heroes) {
       const spot = own !== side && tricks instanceof Rampart && tricks.meets(from, to);
@@ -691,7 +699,8 @@ export class WarController implements OpenMap {
 
   private shelterOf(hero: Hero): number {
     if (hero.phased > 0) return 0;
-    return (hero.tricks instanceof Rampart && hero.tricks.wall ? 1 - WALL.shelter : 1) * (hero.rally > 0 ? 1 - HERO.rally.shelter : 1) * (this.camps.shining(hero.side) ? 1 - COLOSSUS.light.shelter : 1)
+    return (hero.tricks instanceof Kestrel ? hero.tricks.protection : 1)
+      * (hero.tricks instanceof Rampart && hero.tricks.wall ? 1 - WALL.shelter : 1) * (hero.rally > 0 ? 1 - HERO.rally.shelter : 1) * (this.camps.shining(hero.side) ? 1 - COLOSSUS.light.shelter : 1)
       * passiveShelter(hero) * drawShelter(hero) * domeOver(this, hero.side, hero.ship.position);
   }
 
@@ -817,6 +826,9 @@ export class WarController implements OpenMap {
     const big = craft?.def.size === 'large' || craft?.station;
     let { shield = 1, hull = 1 } = AGAINST[weapon] ?? {};
     if (plasma) ({ shield, hull } = PLASMA_ON);
+    const battery = hero.tricks instanceof Kestrel && (weapon === 'heavy_cannon' || weapon === 'phaser_beam') ? hero.tricks : null;
+    if (battery) [shield, hull] = weapon === 'heavy_cannon' ? [0.65, 1.4] : [1.15, 0.9];
+    if (weapon === 'piercing_bomb') hull = 1.5;
     let amount = raw * hero.damage * roll(0.95, 1.05) * (plasma ? PLASMA : 1);
     if (hero.surge > 0) amount *= 1 + SKILL.surge[hero.ranks.special];
     if (hero.rally > 0) amount *= 1 + HERO.rally.damage[hero.ranks.rally - 1];
@@ -834,6 +846,7 @@ export class WarController implements OpenMap {
     const impact = at ?? SpaceCombatEngine.getTargetImpactPoint(target, { ...origin, y: 0 });
     const got = this.wound(target, amount, origin, impact, { beamId, duration, shield, hull });
     const dealt = got.shield + got.hull;
+    if (dealt > 0) battery?.lock(target);
     hero.lastShot = this.time;
     hero.dealt += dealt;
     craft?.hurtBy.set(hero.ship.id, this.time);
@@ -856,6 +869,7 @@ export class WarController implements OpenMap {
     if (plasma) {
       const burst = 11 + raw / 90;
       this.engine.emitEffect({ kind: 'bloom', position: { ...impact }, color: '#ffb84d', size: burst * 0.55 });
+      for (const enemy of this.heroesOf(otherSide(hero.side))) enemy.air?.blast(target.position, burst, raw * PLASMA * 0.5);
       this.foesNear(hero.side, target.position, burst).filter((s) => s !== target).forEach((s) => this.hit(hero, s, raw * PLASMA * 0.5, 'splash'));
     }
     if (hero.setup.classId === 'sanctuary_support' && weapon === 'phaser_beam') this.drain(hero, target, raw, dealt);
@@ -1153,6 +1167,7 @@ export class WarController implements OpenMap {
     PARTS.forEach((part) => (ship.subsystems[part] = 100));
     Object.assign(hero, { hurt: { engines: 0, weapons: 0, shields: 0 }, gone: 0, lastHit: -99, lastShot: -99, calm: true, docked: true });
     ship.isDestroyed = false;
+    ship.concussion = 0;
     ship.targetId = null;
     ship.weapons.forEach((w) => (w.currentCooldown = 0));
     ship.abilities.forEach((a) => (a.currentCooldown = 0));
@@ -1215,7 +1230,7 @@ export class WarController implements OpenMap {
   /** Tab: the next enemy, the nearest first. */
   cycle(_engine: SpaceCombatEngine) {
     const { ship } = this.me;
-    const near = this.foesNear('tide', ship.position, 170, 'all');
+    const near = this.foesNear('tide', ship.position, Math.max(170, this.me.air?.reach ?? 0), 'all');
     if (!near.length) {
       ship.targetId = null;
       return;
@@ -1286,11 +1301,11 @@ export class WarController implements OpenMap {
     if (setup.classId === 'vanguard_brawler') return ship.abilities.filter((a) => a.id === 'distribute_shields');
     return ship.weapons.filter((w) => !isGun(w));
   }
-  skillWait = (hero: Hero = this.me): number => hero.air?.fighterWait ?? hero.tricks?.skillLeft ?? Math.max(0, ...this.skillParts(hero).map((w) => w.currentCooldown));
-  skillTotal = (hero: Hero = this.me): number => hero.air?.fighterTime ?? hero.tricks?.skillTotal ?? Math.max(0, ...this.skillParts(hero).map((w) => w.cooldown));
+  skillWait = (hero: Hero = this.me): number => hero.air ? 0 : hero.tricks?.skillLeft ?? Math.max(0, ...this.skillParts(hero).map((w) => w.currentCooldown));
+  skillTotal = (hero: Hero = this.me): number => hero.air ? 1 : hero.tricks?.skillTotal ?? Math.max(0, ...this.skillParts(hero).map((w) => w.cooldown));
   private specialOf = (hero: Hero) => hero.ship.abilities.find((a) => a.id === hero.setup.special.ability)!;
-  specialWait = (hero: Hero = this.me): number => hero.air?.bombWait ?? hero.works?.wait ?? hero.tricks?.specialLeft ?? this.specialOf(hero).currentCooldown;
-  specialTotal = (hero: Hero = this.me): number => hero.works ? hero.setup.special.cooldown : hero.air?.bombTime ?? hero.tricks?.specialTotal ?? this.specialOf(hero).cooldown;
+  specialWait = (hero: Hero = this.me): number => hero.air ? 0 : hero.works?.wait ?? hero.tricks?.specialLeft ?? this.specialOf(hero).currentCooldown;
+  specialTotal = (hero: Hero = this.me): number => hero.works ? hero.setup.special.cooldown : hero.air ? 1 : hero.tricks?.specialTotal ?? this.specialOf(hero).cooldown;
 
   useSpecial(engine: SpaceCombatEngine, hero: Hero = this.me): boolean {
     const { ship, setup, ranks } = hero;
@@ -1540,7 +1555,7 @@ export class WarController implements OpenMap {
     const { ship } = this.me;
     const target = this.mobById(ship.targetId);
     if (this.me.air && target && gapTo(target, ship.position) > this.me.setup.ranges) {
-      this.aim = gapTo(target, ship.position) > AIR.reach ? `Fly within ${AIR.reach} m to launch` : 'Aircraft in range · lasers out of range';
+      this.aim = gapTo(target, ship.position) > this.me.air.reach ? `Fly within ${this.me.air.reach} m to launch` : 'Drones in range · lasers out of range';
       return;
     }
     const close = target && gapTo(target, ship.position) < 95;

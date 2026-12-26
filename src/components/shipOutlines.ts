@@ -40,6 +40,11 @@ const SHIP_OUTLINES: Partial<Record<ModelType, ShipOutline>> = {
     wing: '0,-3.2 1.9,-2.8 3.6,-1.4 4.2,-1.9 2.3,-3.6 0,-4.1',
     pod: { x: 2.53, r: 0.42, front: 0.8, length: 3.7 },
   },
+  kestrel: {
+    hull: 'M0 -5 L1.3 -2 L1.65 1 L.85 3.5 L-.85 3.5 L-1.65 1 L-1.3 -2 Z',
+    wing: '1,-2 2.4,-1.6 3.45,.3 3,2.4 1,1.8',
+    pod: { x: 1.68, r: 0.54, front: 0.25, length: 4.2 },
+  },
   osprey: {
     hull: 'M0 -5 L1.1 -2 L1.4 1 L.6 4 L-.6 4 L-1.4 1 L-1.1 -2 Z',
     wing: '.7,-2 2,-3.6 3,-3 3.2,3 1.6,4 .7,2',

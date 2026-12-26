@@ -378,6 +378,25 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
   // -------------------------------------------------------------------------
   // 7b. The Mason (mining and building ship of Glass Moons, see war/mason.ts)
   // -------------------------------------------------------------------------
+  tactical_kestrel: {
+    id: 'tactical_kestrel', name: 'Kestrel', faction: 'federation', modelType: 'kestrel', assetModelPath: '',
+    description: 'Tactical frigate with twin pulse turrets and a spinal kinetic cannon.',
+    maxHull: 600, maxShieldPerArc: 115, mass: 1500, turnRate: 43, maxSpeed: 17, acceleration: 5,
+    defaultPower: { weapons: 50, shields: 70, engines: 70, auxiliary: 80 },
+    hardpoints: [1, 0, -1].map((side): WeaponHardpointConfig => ({
+      id: side ? (side > 0 ? 'kestrel_pulse_left' : 'kestrel_pulse_right') : 'kestrel_spine',
+      name: side ? 'Pulse cannon' : 'Kinetic cannon', weaponType: side ? 'phaser_beam' : 'heavy_cannon',
+      baseDamage: side ? 36 : 95, cooldown: side ? 3.2 : 7, currentCooldown: 0, energyCost: 5,
+      range: side ? 60 : 70, color: side ? '#6ee9ff' : '#ffbd55', isTorpedo: false, pulseCount: 1,
+      thickness: side ? 0.75 : 1.5, soundName: 'phaser',
+      arcAngleDegrees: side ? 210 : 80, localFacingAngle: side * Math.PI / 3,
+      localPosition: { x: side * 2.35, y: 0.92, z: side ? 1.25 : 4.65 },
+    })),
+    get weaponSlots(): Weapon[] {
+      return this.hardpoints.map((hp) => new WeaponHardpoint(hp).toWeapon());
+    },
+  },
+
   carrier_osprey: {
     id: 'carrier_osprey', name: 'Osprey', faction: 'federation', modelType: 'osprey', assetModelPath: '',
     description: 'Light carrier with twin flight decks and defensive lasers.',

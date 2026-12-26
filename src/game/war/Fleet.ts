@@ -7,7 +7,7 @@ import type { WarController } from './WarController';
 import { otherSide, Side, ShipKind, WAR } from './warData';
 
 /** Rows of a fleet from front to back. */
-const ROW: Record<ShipKind, number> = { frigate: 0, cruiser: 1, battleship: 2, bombard: 3, tender: 4, miner: 5, drone: 0, builder: 5 };
+const ROW: Record<ShipKind, number> = { flak: 1, frigate: 0, cruiser: 1, battleship: 2, bombard: 3, tender: 4, miner: 5, drone: 0, builder: 5 };
 
 export class Fleet {
   ships: ShipEntity[] = [];

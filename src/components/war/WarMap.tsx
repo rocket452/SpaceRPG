@@ -181,9 +181,18 @@ export const WarMap: React.FC<WarMapProps> = ({ war, size, whole = false, onFly 
       }
     });
     war.all.forEach(mark);
-    war.player.air?.flights.forEach((f) => {
+    const air = war.player.air;
+    if (air && !me.isDestroyed) {
+      pen.save();
+      pen.strokeStyle = '#67e8f988';
+      pen.setLineDash([4, 4]);
+      circle(me.position.x, me.position.z, air.reach * scale);
+      pen.stroke();
+      pen.restore();
+    }
+    air?.flights.forEach((f) => {
       for (const p of f.planes) {
-        if (!p.home && p.hp > 0 && p.delay <= 0) dot(p.x, p.z, whole ? 1 : 1.6, f.bombing ? '#ffc15b' : '#8afffd');
+        if (p.state === 'out' || p.state === 'returning') dot(p.x, p.z, whole ? 1 : 1.6, f === air.bravo ? '#ffc15b' : '#8afffd');
       }
     });
     // What the fleet is up to: a line from the ships to their goal, and a mark there

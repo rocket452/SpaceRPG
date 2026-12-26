@@ -547,7 +547,11 @@ export class Commander {
     const theirs = this.war.crafts[otherSide(this.side)].filter((s) => !s.craft!.station && s.craft!.def.power);
     const share = (kind: ShipKind) => theirs.filter((s) => s.craft!.kind === kind).length / (theirs.length || 1);
     const { armed } = this;
+    const airDamage = this.war.heroes.reduce((sum, h) => sum + (h.side !== this.side ? h.air?.damage ?? 0 : 0), 0);
+    const escorts = Math.min(3, Math.floor(airDamage / 1800));
+    if (kinds.includes('flak') && this.number('flak') < escorts && armed.length >= 3) return 'flak';
     const weight: Record<ShipKind, number> = {
+      flak: 0,
       miner: 0, builder: 0, drone: 0, battleship: 1,
       frigate: 2.6 + 4 * share('bombard') + 2 * share('tender') + (this.war.time < 200 ? 3 : 0),
       cruiser: 3.4 + 4 * share('frigate') + this.mood.craft,
