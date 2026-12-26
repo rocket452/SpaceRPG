@@ -1,6 +1,7 @@
 /** How the computer flies the ships with tricks: when it uses E and Q, and where it points while it does. */
 import type { ShipEntity } from '../../types';
 import { bearing, gap, gapTo, health, type Spot, wrap } from './craft';
+import { Kestrel } from './kestrel';
 import { Harrow, LANCE, SHOVE } from './harrow';
 import type { Hero } from './heroes';
 import { Magpie } from './magpie';
@@ -25,6 +26,7 @@ export interface Course { heading: number; pace: number }
 /** Uses the abilities in a fight. Returns a course if the ship has to fly in a special way for them. */
 export function flyTricks(war: WarController, hero: Hero, m: Moment): Course | null {
   const { tricks, ship } = hero;
+  if (tricks instanceof Kestrel) return tricks.pilot(m.foe, m.danger, m.friends);
   if (tricks instanceof Magpie) return flyMagpie(tricks, ship, m);
   if (tricks instanceof Harrow) return flyHarrow(war, hero, tricks, m);
   if (tricks instanceof Rampart) return flyRampart(war, hero, tricks, m);
@@ -89,6 +91,10 @@ export function flyRobber(war: WarController, hero: Hero, goal: Spot, danger: nu
 /** On the run. */
 export function fleeTricks(war: WarController, hero: Hero, hunted: boolean) {
   const { tricks, ship } = hero;
+  if (tricks instanceof Kestrel) {
+    tricks.route('Engines');
+    return;
+  }
   if (tricks instanceof Harrow && tricks.charging) tricks.skill();
   if (tricks && !(tricks instanceof Rampart) && hunted && tricks.specialLeft === 0 && war.foesNear(hero.side, ship.position, tricks instanceof Harrow ? SHOVE.reach : 70).length) tricks.special();
 }

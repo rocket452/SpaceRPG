@@ -7,8 +7,8 @@ import type { ShipEntity } from '../../types';
 import { SIDES } from '../shieldRecharge';
 import { isGun } from '../shipGuns';
 import { bearing, gap, gapTo, health, roll, type Spot } from './craft';
+import { Kestrel, ROUTE } from './kestrel';
 import type { Hero } from './heroes';
-import { AIR } from './osprey';
 import { repairShip, reward } from './support';
 import type { WarController } from './WarController';
 import { otherSide } from './warData';
@@ -29,8 +29,8 @@ export const ULTIMATE = {
   blackout: { reach: 55, time: [0, 3.5, 4.5, 5.5], hero: 0.55 },
   /** Harrow: shells that come down around a target. */
   barrage: { reach: 135, spread: 22, wide: 12, first: 1.6, every: 0.42, shells: [0, 9, 12, 15], damage: [0, 95, 110, 130], station: 1.5 },
-  /** Osprey: two more flights, and all fighters fire twice as fast. */
-  deploy: { time: [0, 12, 16, 20] },
+  /** Osprey: reserve drones and faster sorties. */
+  deploy: { time: [0, 15, 20, 25], cooldown: [120, 120, 105, 90] },
   /** Rampart: every enemy around has to shoot at it, while it takes much less. */
   draw: { reach: 72, time: [0, 6, 7, 8], shelter: [0, 0.55, 0.63, 0.7], refill: 0.45, back: [0, 0.2, 0.25, 0.3] },
 };
@@ -73,9 +73,13 @@ export const ULTIMATES: Record<string, UltimateDef> = {
     name: 'Draw Fire', cooldown: 100, hint: 'All enemies around must shoot at you',
     text: (r) => `For ${draw.time[r]} s every enemy ship within ${draw.reach} m must shoot at you. You take ${pc(draw.shelter[r])} less damage, throw ${pc(draw.back[r])} of it back, and your shields fill up`,
   },
+  tactical_kestrel: {
+    name: 'Reactor Overdrive', cooldown: 120, hint: 'All systems at full power, shields restored by 20%',
+    text: r => `All three modes without penalties for ${ROUTE.time[r]} s. Restores 20% per shield and locks onto your target. Cooldown ${ROUTE.cooldown[r]} s.`,
+  },
   carrier_osprey: {
-    name: 'Full Deployment', cooldown: 110, hint: 'Two more flights, and fighters fire twice as fast',
-    text: (r) => `For ${deploy.time[r]} s two more flights of fighters chase your target, and all fighters fire twice as fast`,
+    name: 'Swarm Protocol', cooldown: 120, hint: 'Four reserve interceptors and two bombers',
+    text: (r) => `For ${deploy.time[r]} s add 4 interceptors and 2 bombers. Drones move 25% faster, fire 30% faster and gain 50% command range. Cooldown ${deploy.cooldown[r]} s`,
   },
 };
 
@@ -151,8 +155,17 @@ export function callUltimate(war: WarController, hero: Hero): boolean {
       ult.left = barrage.first + barrage.shells[rank] * barrage.every;
       break;
     }
+    case 'tactical_kestrel': {
+      if (!(hero.tricks instanceof Kestrel)) return false;
+      ult.left = ROUTE.time[rank];
+      refill(ship, 0.2);
+      const target = war.find(ship.targetId);
+      if (target && target.team !== ship.team) hero.tricks.lock(target, true);
+      hero.tricks.apply();
+      break;
+    }
     case 'carrier_osprey':
-      if (!hero.air!.deploy(deploy.time[rank])) return false;
+      if (!hero.air!.deploy()) return false;
       ult.left = deploy.time[rank];
       break;
     default:
@@ -178,11 +191,12 @@ export function callUltimate(war: WarController, hero: Hero): boolean {
 }
 /** What the commander says when the enemy captain does it. */
 const ADVICE: Record<string, string> = {
+  tactical_kestrel: 'Break contact until the reactor cools.',
   vanguard_brawler: 'Wait until the dome is gone, or pull their ships out of it.', vector_dragoon: 'Keep your strong side towards them.', sanctuary_support: 'Fight them outside of that field.',
   raider_magpie: 'Stay away from them for a moment.', siege_harrow: 'Get out of the marked ground.', guard_rampart: 'Our ships cannot look away from them.', carrier_osprey: 'Stay close to our warships, they shoot fighters down.',
 };
 
-export const ultimateTotal = (hero: Hero) => ULTIMATES[kindOf(hero)].cooldown * (1 - hero.effects.cool) * (1 - hero.effects.echo);
+export const ultimateTotal = (hero: Hero) => (hero.tricks instanceof Kestrel ? ROUTE.cooldown[hero.ranks.ultimate] : hero.air ? deploy.cooldown[hero.ranks.ultimate] : ULTIMATES[kindOf(hero)].cooldown) * (1 - hero.effects.cool) * (1 - hero.effects.echo);
 
 /** Everything around a Magpie goes dark. */
 function dazzle(war: WarController, hero: Hero, time: number) {
@@ -271,6 +285,7 @@ function land(war: WarController, hero: Hero, shell: Shell, rank: number) {
   war.flash({ kind: 'explosion', position: at, size: 5 });
   war.flash({ kind: 'bloom', position: { ...at, y: 2 }, color: '#ffb36a', size: 9 });
   war.heard(at, () => soundManager.playExplosion());
+  for (const other of war.heroes) if (other.side !== hero.side) other.air?.blast(at, barrage.wide, barrage.damage[rank]);
   war.foesNear(hero.side, at, barrage.wide).forEach((s) => war.hit(hero, s, barrage.damage[rank] * (s.craft?.station ? barrage.station : 1), 'barrage', undefined, 0.4, undefined, at));
 }
 
@@ -314,7 +329,8 @@ export function ultimateStatus(hero: Hero): string | null {
     case 'works_mason': return `Your drones fight for ${left} s`;
     case 'raider_magpie': return `They cannot see, move or shoot: ${left} s`;
     case 'siege_harrow': return 'Barrage on its way';
-    case 'carrier_osprey': return `Full Deployment: ${left} s`;
+    case 'tactical_kestrel': return `Reactor Overdrive · ${left} s`;
+    case 'carrier_osprey': return `Swarm Protocol: ${left} s`;
     default: return `They all shoot at you: ${left} s`;
   }
 }
@@ -327,6 +343,7 @@ export function wantsUltimate(war: WarController, hero: Hero, foe: ShipEntity | 
   const left = health(ship);
   switch (kindOf(hero)) {
     case 'vanguard_brawler': return danger > 260 && (left < 0.6 || (near.length >= 3 && near.some((s) => health(s) < 0.8)));
+    case 'tactical_kestrel': return !!foe && gapTo(foe, ship.position) < 60 && (danger > 200 || !!foe.craft?.station || left < 0.65);
     case 'vector_dragoon': return !!foe && danger > 170 && left > 0.35;
     case 'sanctuary_support': return danger > 110 && [...near, ship].filter((s) => health(s) < 0.82).length >= 2;
     case 'works_mason': return danger > 90;
@@ -337,7 +354,7 @@ export function wantsUltimate(war: WarController, hero: Hero, foe: ShipEntity | 
     }
     case 'carrier_osprey': {
       const mark = war.find(ship.targetId);
-      return !!foe && !!mark && gapTo(mark, ship.position) < AIR.reach && (danger > 250 || !!mark.craft?.station);
+      return !!foe && !!mark && gapTo(mark, ship.position) < hero.air!.reach && (danger > 250 || !!mark.craft?.station);
     }
     default: return danger > 260 && left > 0.4 && near.length >= 2;
   }

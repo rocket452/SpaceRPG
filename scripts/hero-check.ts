@@ -16,7 +16,8 @@ import { PASSIVE, PASSIVES } from '../src/game/war/passives';
 import { RELIC, RELICS } from '../src/game/war/relics';
 import { bountyOn, prizeFor, REWARD, worthFor } from '../src/game/war/rewards';
 import { SIEGE } from '../src/game/war/siege';
-import { ULTIMATE, ULTIMATES } from '../src/game/war/ultimates';
+import { Kestrel } from '../src/game/war/kestrel';
+import { stepUltimate, ULTIMATE, ULTIMATES } from '../src/game/war/ultimates';
 import { WarController } from '../src/game/war/WarController';
 import { type CraftKind, type Side, WAR } from '../src/game/war/warData';
 import { WAR_SHIPS } from '../src/game/war/warShips';
@@ -62,6 +63,55 @@ const own = (hero: Hero, id: string, grade = 1) => {
   tune(hero);
 };
 
+// ---------------------------------------------------------------- Kestrel
+{
+  const { me } = arena('tactical_kestrel');
+  const k = me.tricks as Kestrel;
+  const s = me.ship;
+  check('Kestrel has a reinforced bow and vulnerable stern', s.maxHull === 600 && s.shields.front.max === 145 && s.shields.back.max === 85);
+  s.targetSpeed = 8.5;
+  check('weapons start hot', near(s.reloadRate!, 1.15) && near(s.rechargeRate!, 0.65));
+  check('routing locks for three seconds', k.skill() && !k.skill() && near(s.rechargeRate!, 1.4) && near(k.protection, 0.9));
+  k.step(3);
+  check('engine routing keeps half throttle', k.skill() && near(s.shipClass.maxSpeed, 17 * 1.12) && near(s.targetSpeed, s.shipClass.maxSpeed / 2));
+  k.step(3);
+  check('reverse routing restores the original hull', k.skill(true) && k.mode === 'Shields' && near(s.shipClass.maxSpeed, 17) && near(s.targetSpeed, 8.5));
+}
+{
+  const { war, me, add } = arena('tactical_kestrel', 12);
+  const k = me.tricks as Kestrel;
+  const foe = add('cinder', 'cruiser', 0, 40);
+  const other = add('cinder', 'cruiser', 9, 40);
+  const friend = add('tide', 'cruiser', -8, 40);
+  const start = strength(friend);
+  raise(me, 'passive');
+  me.ship.targetId = foe.id;
+  for (let i = 0; i < 6; i++) war.hit(me, foe, 1, 'phaser_beam');
+  check('Fire Control caps at five on one target', k.stacks === 5 && k.bonus === 15 && near(k.power(foe) / k.power(other), 1.15));
+  me.ship.targetId = other.id;
+  k.step(0.1);
+  check('switching targets clears Fire Control', !k.stacks);
+  war.hit(me, other, 1, 'heavy_cannon');
+  check('the cannon starts a new lock', k.stacks === 1);
+  k.step(6.1);
+  check('six seconds without a hit loses the lock', !k.stacks);
+  k.beginAim();
+  k.releaseAim();
+  k.step(0.4);
+  check('concussion travels down the bow and cannot be fired twice', !!k.missile && !k.special() && !foe.concussion);
+  k.step(0.5);
+  check('splash slows for half the time and spares friends', !k.missile && foe.concussion === 2 && other.concussion === 1 && !friend.concussion && strength(friend) === start);
+  while (raise(me, 'ultimate'));
+  k.route('Shields');
+  me.ship.shields.front.current = 0;
+  me.ship.weapons[0].currentCooldown = 1.5;
+  check('Overdrive activates every system', war.useUltimate() && me.ult.left === 16 && k.stacks === 5 && me.ship.reloadRate! > 1 && me.ship.rechargeRate! > 1 && me.ship.shipClass.maxSpeed > 17);
+  check('Overdrive repairs shields without reloading guns', near(me.ship.shields.front.current, me.ship.shields.front.max / 5) && me.ship.weapons[0].currentCooldown === 1.5);
+  stepUltimate(war, me, 17);
+  k.step(0.1);
+  check('Overdrive returns to the selected mode', !k.overdrive && k.mode === 'Shields' && near(me.ship.reloadRate!, 0.85) && near(me.ship.shipClass.maxSpeed, 17));
+}
+
 // ---------------------------------------------------------------- Levels and points
 {
   const { me } = arena('raider_magpie');
@@ -82,7 +132,7 @@ const own = (hero: Hero, id: string, grade = 1) => {
   while (TRACKS.some((t) => raise(top, t)));
   check('twelve levels are not enough for everything', top.points === 0 && TRACKS.reduce((sum, t) => sum + top.ranks[t], 0) < TRACKS.reduce((sum, t) => sum + MOST[t], 0) && top.ranks.rally === 3, top.ranks);
   check('no more after the last level', !learn(top, 99999) && top.level === HERO.maxLevel && !canRaise(top, 'skill'));
-  check('every ship has a passive and an ultimate of its own', new Set(WAR_SHIPS.map((s) => ULTIMATES[s.classId].name)).size === 8 && new Set(WAR_SHIPS.map((s) => PASSIVES[s.classId].name)).size === 8);
+  check('every ship has a passive and an ultimate of its own', new Set(WAR_SHIPS.map((s) => ULTIMATES[s.classId].name)).size === WAR_SHIPS.length && new Set(WAR_SHIPS.map((s) => PASSIVES[s.classId].name)).size === WAR_SHIPS.length);
   const texts = WAR_SHIPS.flatMap((s) => TRACKS.flatMap((t) => Array.from({ length: MOST[t] }, (_, i) => upgradeOf(s, t).text(i + 1))));
   check('every rank says what it does', texts.every((t) => t.length > 20 && !/undefined|NaN/.test(t)), texts.filter((t) => /undefined|NaN/.test(t)));
 }
@@ -198,15 +248,38 @@ const own = (hero: Hero, id: string, grade = 1) => {
   put(rival.ship, 0, 400);
   me.ship.targetId = null;
   raise(me, 'ultimate');
-  check('a Full Deployment needs a target, and costs nothing without one', !war.useUltimate() && !me.ult.wait);
+  check('Swarm Protocol needs a target, and costs nothing without one', !war.useUltimate() && !me.ult.wait);
   me.ship.targetId = foe.id;
-  check('it sends two more flights', war.useUltimate() && me.air!.flights.length === 2 && me.air!.ready === 2 && me.air!.active === ULTIMATE.deploy.time[1]);
+  check('it launches six reserve drones', war.useUltimate() && me.air!.flights.length === 2 && [...me.air!.airborne()].filter(p => p.reserve).length === 6 && me.air!.active === ULTIMATE.deploy.time[1]);
   const had = strength(foe);
   run(6);
   check('they hurt the target', strength(foe) < had - 20, had - strength(foe));
   const { rebuild, power } = me.air!;
   me.ranks.passive = 2;
   check('Hangars make aircraft stronger and replace them sooner', me.air!.rebuild < rebuild && me.air!.power > power);
+}
+
+{
+  const { me, rival, put, add } = arena('carrier_osprey');
+  put(rival.ship, 0, 400);
+  const target = add('cinder', 'cruiser', 0, 65);
+  me.ship.targetId = target.id;
+  const air = me.air!;
+  air.launch('bombers', Math.PI);
+  for (let i = 0; i < 110; i++) air.update(0.05);
+  check('Bravo can hit the back while the carrier faces the front', target.shields.back.current < target.shields.back.max && target.shields.front.current === target.shields.front.max);
+  const modules = itemsFor(me.setup.classId).filter(i => i.only?.includes(me.setup.classId));
+  check('all eight drone modules are exclusive to Osprey', modules.length === 8 && modules.every(i => i.only?.length === 1));
+}
+
+for (const [rank, level, time, wait] of [[2, 9, 20, 105], [3, 12, 25, 90]]) {
+  const { war, me, add } = arena('carrier_osprey', level);
+  for (let i = 0; i < rank; i++) raise(me, 'ultimate');
+  for (let i = 0; i < 3; i++) { raise(me, 'skill'); raise(me, 'special'); }
+  const air = me.air!;
+  check('wing upgrades expand both squadrons', air.alpha.planes.length === 6 && air.bravo.planes.length === 3);
+  me.ship.targetId = add('cinder', 'cruiser', 0, 60).id;
+  check(`Swarm Protocol rank ${rank} changes duration and cooldown`, war.useUltimate() && air.active === time && me.ult.wait === wait);
 }
 
 // ---------------------------------------------------------------- Passives

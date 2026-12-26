@@ -56,6 +56,13 @@ const guns = (k: Kit, p: Paint, x: number, y: number, z: number, long: number, r
 
 type Build = (k: Kit, p: Paint, round: boolean) => void;
 const SHIPS: Partial<Record<WarModel, Build>> = {
+  war_flak(k, p, round) {
+    SHIPS.war_frigate!(k, p, round);
+    k.both(() => {
+      guns(k, p, 0.7, 0.85, 0.2, 1.9, 0.21);
+      guns(k, p, 1.1, 0.7, -0.4, 1.5, 0.17);
+    });
+  },
   war_frigate(k, p, round) {
     hull(k, p, round, 5.6, 1.05, 0.62);
     k.both(() => {
@@ -160,6 +167,7 @@ const SHIPS: Partial<Record<WarModel, Build>> = {
 };
 /** Where the flames of each ship begin, and how wide they are. */
 export const WAR_ENGINES = {
+  war_flak: { nozzles: [[0.62, 0.05, -2.7], [-0.62, 0.05, -2.7]], width: 0.34 },
   war_frigate: { nozzles: [[0.62, 0.05, -2.7], [-0.62, 0.05, -2.7]], width: 0.34 },
   war_cruiser: { nozzles: [[2.6, 0.28, -4.1], [-2.6, 0.28, -4.1]], width: 0.52 },
   war_bombard: { nozzles: [[1.6, 0.05, -4.5], [-1.6, 0.05, -4.5]], width: 0.48 },

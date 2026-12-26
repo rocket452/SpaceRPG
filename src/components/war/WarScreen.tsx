@@ -3,6 +3,7 @@ import { soundManager } from '../../audio/soundManager';
 import { setCourse } from '../../game/helm';
 import type { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { raise, type Track, TRACKS } from '../../game/war/heroes';
+import { Kestrel } from '../../game/war/kestrel';
 import { WarController } from '../../game/war/WarController';
 import { HOME } from '../../game/war/warData';
 import type { Mission } from '../../types';
@@ -66,6 +67,8 @@ export const WarScreen: React.FC<WarScreenProps> = ({ mission, onSelectMission }
   const shop = () => setShowShop(true);
 
   const { fire, skillDown, skillUp, special } = useZoneControls(game, busy, {
+    reactor: war?.player.tricks instanceof Kestrel ? war.player.tricks : undefined,
+    air: war?.player.air,
     keys: {
       KeyM: map, KeyB: shop, KeyR: rally, KeyF: ultimate, KeyT: () => war?.player.air?.recall(), KeyJ: join, KeyK: home, Escape: () => setShowMap(false),
       ...Object.fromEntries(TRACKS.map((track, i) => [`Digit${6 + i}`, () => improve(track)])),

@@ -46,6 +46,9 @@ for (let i = 0; i < Number(matches); i++) {
   lengths.push(war.time / 60);
   const lost = (side: 'tide' | 'cinder') => Object.values(war.commanders[side].lost).reduce((a, b) => a + b, 0);
   console.log(`${war.result ? (war.result.won ? 'won ' : 'lost') : 'open'} after ${f(war.time / 60, 1)} min, ${me.setup.title} L${me.level} ${me.kills} kills ${me.deaths} deaths ${f(me.dealt)} dmg, ${foe.setup.title} L${foe.level} ${foe.kills} kills ${foe.deaths} deaths ${f(foe.dealt)} dmg; lost ${lost('tide')} : ${lost('cinder')}; camps ${war.camps.taken.tide} : ${war.camps.taken.cinder}, hunted ${me.hunted} : ${foe.hunted}; most ships ${peak}; ${f((Date.now() - began) / 1000, 1)} s to compute`);
+  for (const h of war.heroes) if (h.air) {
+    console.log(`  ${h.side} drones: ${f(h.air.damage)} damage (${f(100 * h.air.damage / Math.max(1, h.dealt))}%), ${h.air.sorties} launches, ${h.air.losses} lost`);
+  }
   if (war.flanker) console.log('Flanker', war.flanker.setup.title, war.flanker.level, war.flanker.kills, f(war.flanker.dealt));
   if (war.mate) console.log(`  ${war.mate.setup.title} beside it L${war.mate.level} ${war.mate.kills} kills ${war.mate.deaths} deaths`);
   if (pilot) console.log(`  brought ${f(me.works!.brought)} of ${f(war.commanders.tide.mined)}, built ${me.works!.built}, ${Object.entries(pilot.time).map(([k, v]) => `${k} ${f(v)} s`).join(' ')}; ${me.items.map((o) => o.id + o.grade).join(' ')}`);

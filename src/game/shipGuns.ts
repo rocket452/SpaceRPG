@@ -16,6 +16,7 @@ const SHORT: Record<string, string> = {
   rampart_bow: 'Bow battery',
   rampart_port_turret: 'Left turret',
   rampart_starboard_turret: 'Right turret',
+  kestrel_pulse_left: 'Left pulse', kestrel_spine: 'Kinetic', kestrel_pulse_right: 'Right pulse',
   osprey_left: 'Left laser', osprey_right: 'Right laser',
   mason_turret: 'Light turret',
   mason_cutter: 'Bow cutter',

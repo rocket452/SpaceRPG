@@ -28,7 +28,8 @@ export const WarResult: React.FC<{ war: WarController; onAgain: () => void; onSe
   if (war.heroes.some(h => h.mended > 0)) rows.push(row('Repaired by the hero', h => n(h.mended)));
   if (war.heroes.some(h => h.air)) rows.push(
     row('Squadrons launched', h => n(h.air?.sorties ?? 0)),
-    row('Aircraft lost', h => n(h.air?.losses ?? 0)),
+    row('Drone damage', h => n(h.air?.damage ?? 0)),
+    row('Drones lost', h => n(h.air?.losses ?? 0)),
   );
   rows.push(
     row('Destroyed by the hero', h => n(h.kills)),

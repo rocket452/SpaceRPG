@@ -210,3 +210,42 @@ export function buildOsprey() {
   });
   return k.finish('osprey');
 }
+
+/** Kestrel: twin swivelling pulse turrets straddle a long central accelerator. */
+export function buildKestrel() {
+  const k = new Kit();
+  k.disc([0, 0, 0], halves([[0, 4.7], [0.68, 3.6], [1.35, 1.9], [1.6, -0.75], [1.1, -2.9], [0, -3.6]]),
+    [[0.8, 0.35], [0.64, 0.63], [0.27, 0.97], [0, 1], [-0.35, 0.93], [-0.68, 0.53]],
+    (l, i) => l < 0 ? A.night : [A.deep, i % 2 ? A.shell : A.pearl, A.gold, A.night, A.mist][l]);
+  k.both(() => {
+    k.wing([[[0.9, 0, 2.3], [1, 0, -2.25], 0.38], [[2.36, 0.16, 1.6], [2.42, 0, -2.1], 0.29],
+      [[3.45, 0.1, -0.1], [3.12, 0.1, -1.65], 0.15]], (s,i) => i % 3 === 0 ? A.night : s ? A.shell : A.pearl);
+    k.nacelle(1.68, 0, -0.15, -4.45, 0.54, [A.pearl, A.shell, A.night], A.gold, A.glow);
+    k.bar([0.32, 0.8, 0.26], [0.22, 0.8, 4.4], 0.17, 0.11, A.night, 6);
+    k.bar([0.75, 0.7, -1.3], [1.58, 0.6, -3.9], 0.1, 0.08, A.shell, 5);
+    k.bar([2.35, 0.24, 0.54], [2.35, 0.67, 0.54], 0.48, 0.38, A.deep, 8);
+  });
+  k.bar([0, 0.8, 0.4], [0, 0.8, 4.9], 0.17, 0.13, A.gold, 8);
+  k.ball([0, 0.61, -0.83], 0.86, (l,i) => l === 2 ? A.gold : i % 2 ? A.deep : A.night);
+  const body = k.finish('kestrel');
+  for (const side of [1,-1]) {
+    const turret = new Kit();
+    turret.ball([0, 0, 0], 0.38, (l) => l < 2 ? A.pearl : A.night);
+    turret.bar([0, 0, 0], [0, 0, 1.1], 0.19, 0.1, A.mist, 6);
+    turret.lamps([[0, 0, 1.1]], 0.12, A.glow);
+    const pivot = turret.finish('pulse' + side);
+    pivot.position.set(side * 2.35, 0.8, 0.54);
+    body.add(pivot);
+  }
+  const lights = new Kit();
+  lights.ball([0, 1.08, -0.83], 0.52, () => 0xffffff, lights.glow);
+  lights.both(() => {
+    lights.bar([0.34, 0.97, -0.5], [0.22, 0.93, 4.12], 0.058, 0.035, 0xffffff, 4, lights.glow);
+    lights.bar([0.4, 1.0, -1], [1.66, 0.57, -4], 0.08, 0.045, 0xffffff, 4, lights.glow);
+    lights.bar([0.46, 1, -0.6], [2.3, 0.57, 0.54], 0.06, 0.05, 0xffffff, 4, lights.glow);
+  });
+  const reactor = lights.finish('reactor').children[1];
+  reactor.name = 'powerLines';
+  body.add(reactor);
+  return body;
+}

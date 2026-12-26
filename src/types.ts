@@ -106,12 +106,13 @@ export interface Weapon {
 
 /** Models of the war, each in the colours of either side. */
 export type WarModel =
-  | 'war_miner' | 'war_builder' | 'war_tender' | 'war_frigate' | 'war_cruiser' | 'war_bombard' | 'war_battleship'
+  | 'war_miner' | 'war_builder' | 'war_tender' | 'war_frigate' | 'war_flak' | 'war_cruiser' | 'war_bombard' | 'war_battleship'
   | 'war_drone' | 'war_command' | 'war_refinery' | 'war_shipyard' | 'war_drydock' | 'war_lab' | 'war_turret';
 
 export type ModelType =
   | 'dreadnought'
   | 'interceptor'
+  | 'kestrel'
   | 'osprey'
   | 'mason'
   | 'magpie'
@@ -254,6 +255,11 @@ export interface ShipEntity {
   waypoint?: { x: number; z: number } | null;
   /** Which shield side recharges, see game/shieldRecharge.ts. */
   recharge?: Recharge;
+  reloadRate?: number;
+  engineColour?: string;
+  rechargeRate?: number;
+  /** Seconds of reduced thrust from a concussion missile. */
+  concussion?: number;
   /** Set when the engine is not the usual one. */
   drive?: Drive;
 

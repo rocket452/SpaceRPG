@@ -2,6 +2,7 @@
 import type { ShipEntity } from '../../types';
 import { SpaceCombatEngine } from '../spaceCombatEngine';
 import { clamp, gapTo } from './craft';
+import { ROUTE } from './kestrel';
 import type { Hero } from './heroes';
 import type { WarController } from './WarController';
 
@@ -40,6 +41,7 @@ export const PASSIVES: Record<string, Passive> = {
   raider_magpie: { name: 'Quick Hands', hint: 'Every ship destroyed pays more, and E and Q come back sooner', text: (r) => `Every ship you destroy pays ${pc(PASSIVE.quick.pay[r])} more, and makes E and Q ready ${PASSIVE.quick.sooner[r]} s sooner` },
   siege_harrow: { name: 'Long Aim', hint: 'The farther the target, the harder you hit', text: (r) => `The farther the target, the harder you hit: up to ${pc(PASSIVE.aim.damage[r])} more damage at ${PASSIVE.aim.to} m` },
   guard_rampart: { name: 'Bulwark', hint: 'Warships near you take less damage', text: (r) => `You and the warships within ${PASSIVE.shared.reach} m take ${pc(PASSIVE.shared.shelter[r])} less damage` },
+  tactical_kestrel: { name: 'Fire Control', hint: 'Keep firing at one target to build damage', text: r => `Each gun hit adds ${ROUTE.focus[r]}% damage against that enemy, up to five hits. Lost after 6 s or on switching targets.` },
   carrier_osprey: { name: 'Hangars', hint: 'Aircraft hit harder, and lost ones come back sooner', text: (r) => `Your aircraft do ${pc(PASSIVE.deck.damage[r])} more damage, and lost ones are replaced ${pc(PASSIVE.deck.replace[r])} sooner` },
   works_mason: { name: 'Foreman', hint: 'Miners and builders near you work faster', text: (r) => `Miners and builders within ${PASSIVE.foreman.reach} m work ${pc(PASSIVE.foreman.work[r])} faster` },
 };

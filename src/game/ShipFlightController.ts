@@ -180,6 +180,8 @@ export class ShipFlightController {
 
     const enginePowerFactor = topSpeedPowerMult * (ship.subsystems.engines / 100);
 
+    const slowed = (ship.concussion ?? 0) > 0;
+    if (slowed) ship.concussion = Math.max(0, ship.concussion! - delta);
     const effectiveMaxSpeed = Math.max(
       1,
       ship.shipClass.maxSpeed * enginePowerFactor * inhibitorMultiplier
@@ -248,8 +250,10 @@ export class ShipFlightController {
     }
 
     // Update 3D world position
-    ship.position.x += flight.linearVelocity.x * delta;
-    ship.position.z += flight.linearVelocity.z * delta;
+    // Concussion slows forward and reverse travel without changing the throttle or turn rate.
+    const movement = slowed ? delta * 0.55 : delta;
+    ship.position.x += flight.linearVelocity.x * movement;
+    ship.position.z += flight.linearVelocity.z * movement;
     if (flight.jump) {
       const { x, z, speed, left, time } = flight.jump;
       ship.position.x += x * speed * (left / time) * delta;

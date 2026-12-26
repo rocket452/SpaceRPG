@@ -1123,7 +1123,7 @@ export class SpaceCombatEngine {
       : (0.7 + (ship.power.weapons / 100) * 0.6) * (ship.subsystems.weapons / 100);
 
     ship.weapons.forEach((w) => {
-      WeaponHardpoint.tickWeaponCooldown(w, delta, weaponPowerFactor);
+      WeaponHardpoint.tickWeaponCooldown(w, delta, weaponPowerFactor * (ship.reloadRate ?? 1));
     });
 
     // Abilities cooldown

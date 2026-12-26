@@ -1,4 +1,5 @@
 /** The two hero ships: the player's and that of the enemy captain. They play by the same rules. */
+import { ROUTE, MISSILE } from './kestrel';
 import { AIR, type Hangar } from './osprey';
 import type { ShipClass, ShipEntity } from '../../types';
 import { type Jump, noJump } from '../jumpDrive';
@@ -139,8 +140,8 @@ export function upgradeOf(setup: WarShip, track: Track | 'rally'): Upgrade {
   if (track === 'passive') return PASSIVES[setup.classId];
   if (track === 'ultimate') return ULTIMATES[setup.classId];
   if (setup.classId === 'carrier_osprey') {
-    if (track === 'skill') return { name: setup.skill.name, text: (r) => `${2 + r} fighters chase an enemy within ${AIR.reach} m. T calls all aircraft back` };
-    if (track === 'special') return { name: setup.special.name, text: (r) => `Bombs a line through the target for ${AIR.bombs[r]} damage, and ${pc(AIR.lane)} of it to other enemies in the lane` };
+    if (track === 'skill') return { name: setup.skill.name, text: (r) => `${Math.min(6, 3 + r)} interceptors, ${r === 4 ? '16 damage and 25% evasion' : '12 damage'} each. Order within ${AIR.reach} m. Shift + E recalls Alpha` };
+    if (track === 'special') return { name: setup.special.name, text: (r) => `${r >= 3 ? 3 : 2} bombers, ${r >= 2 ? 110 : 85} damage each${r === 4 ? ', +50% against exposed hull' : ''}. Hold Q to rotate, release to attack. Shift + Q recalls Bravo` };
   }
   if (track === 'rally' && setup.classId === 'works_mason') {
     return { name: 'Refinery', text: (r) => `Builds a refinery beside a moon, paid by your fleet${r > 1 ? `, ${pc(1 - WORKS.price[r])} cheaper and faster. ${WORKS.miners[r] > 1 ? `${WORKS.miners[r]} miners come` : 'A miner comes'} with it` : ''}` };
@@ -159,6 +160,10 @@ export function upgradeOf(setup: WarShip, track: Track | 'rally'): Upgrade {
     vanguard_brawler: [(r) => `Evens out your shields and restores ${pc(SKILL.heal[r])} of them${wait(r)}`, (r) => `A mine that does ${SKILL.mine[r]} damage to everything within ${SKILL.mineReach[r]} m${wait(r)}`],
     vector_dragoon: [(r) => `${r > 1 ? `Plasma does ${pc(SKILL.plasma[r] - 1)} more damage` : 'Hold to charge a plasma shot'}${wait(r)}`, (r) => `Pushes you over, and your damage is up by ${pc(SKILL.surge[r])} for 5 s${wait(r)}`],
     sanctuary_support: [(r) => `Repairs the ship that needs it most, or the friendly ship you picked${r > 1 ? `, ${pc(SKILL.mend[r] - 1)} more` : ''}. A ship of your fleet also does ${pc(HELP.lift[r])} more damage for ${HELP.mendTime} s${wait(r)}`, (r) => `Repairs every friendly ship within 70 m${r > 1 ? `, ${pc(SKILL.wave[r] - 1)} more` : ''}. They also do ${pc(HELP.lift[r])} more damage for ${HELP.waveTime} s${wait(r)}`],
+    tactical_kestrel: [
+      r => `E cycles power every 3 s. +${ROUTE.reload[r]}% reload, +${ROUTE.recharge[r]}% shield regeneration or +${ROUTE.speed[r]}% speed. Shift + E reverses.`,
+      r => `Aim with the bow. Deals ${MISSILE.damage[r]} and slows by 45% for ${MISSILE.slow[r]} s. Half damage and duration within 13 m.`,
+    ],
     [MAGPIE.classId]: MAGPIE_TEXTS, [HARROW.classId]: HARROW_TEXTS, [RAMPART.classId]: RAMPART_TEXTS,
   };
   return { name: own.name, text: texts[setup.classId][track === 'skill' ? 0 : 1] };
@@ -212,6 +217,7 @@ export function tune(hero: Hero, whole = false) {
   // Its arcs are drawn again
   if (before !== ship.weapons.map((w) => `${w.id}${w.range}`).join()) ship.refits = (ship.refits ?? 0) + 1;
 
+  if (!ship.isDestroyed) hero.air?.fit();
   ship.abilities.forEach((ability) => {
     const special = ability.id === setup.special.ability;
     ability.cooldown = (special ? setup.special.cooldown : 10) * (1 - e.cool) * SKILL.wait[special ? ranks.special : ranks.skill];

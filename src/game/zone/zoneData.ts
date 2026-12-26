@@ -262,7 +262,7 @@ export interface ZoneShip {
   hull: number;
   shield: number;
   ranges: number;
-  weapons: Record<string, { baseDamage: number; cooldown: number; thickness?: number }>;
+  weapons: Record<string, { baseDamage: number; cooldown: number; range?: number; thickness?: number }>;
   /** What the player mounted in the shipyard. It takes the place of the guns, the weapons behind the skill on E stay. */
   fitted?: Weapon[];
   skill: { name: string; hint: string };
