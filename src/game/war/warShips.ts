@@ -1,6 +1,7 @@
 /** Every ship that a hero can fly in the war. The other maps only know the three zone ships. */
 import { KESTREL, Kestrel } from './kestrel';
 import { OSPREY } from './osprey';
+import { PIVOT } from './pivot';
 import { ZONE_SHIPS } from '../zone/zoneData';
 import { CORONA } from './corona';
 import { HALBERD } from './halberd';
@@ -12,7 +13,7 @@ import { RAMPART, Rampart } from './rampart';
 import type { Tricks, WarShip } from './tricks';
 import type { WarController } from './WarController';
 
-export const WAR_SHIPS: WarShip[] = [KESTREL, ...ZONE_SHIPS, MAGPIE, HARROW, RAMPART, MASON, OSPREY, HALBERD, CORONA];
+export const WAR_SHIPS: WarShip[] = [KESTREL, ...ZONE_SHIPS, MAGPIE, HARROW, RAMPART, MASON, OSPREY, HALBERD, CORONA, PIVOT];
 /** Those that can face another hero. */
 export const FIGHTERS = WAR_SHIPS.filter((s) => s !== MASON && !s.plain);
 export const warShipFor = (classId: string) => WAR_SHIPS.find((s) => s.classId === classId) ?? WAR_SHIPS[0];
@@ -29,6 +30,7 @@ export const SHIP_PART: Record<string, string> = {
   carrier_osprey: 'Tab selects. E and Q give separate orders within 160 m. Shift + E or Q recalls one wing. T recalls both. Drones return beyond 200 m.',
   trial_halberd: 'A simple ship for testing. Turn a side to an enemy to break its shield, then point your bow at it and fire the torpedo.',
   sunring_corona: 'Turns better than any other ship, but cannot take much. Fire from the nose on the way in, fly past, and send the torpedo out behind you.',
+  twin_pivot: 'A simple ship that can fire in every direction. Turn a side to an enemy to break its shield with both beams, then point your nose at it and fire the torpedo.',
   works_mason: 'The only hero of your fleet, and it leaves the fighting to its warships. You mine and build for them, and each of your levels makes them all stronger.',
 };
 

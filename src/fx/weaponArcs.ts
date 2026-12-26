@@ -94,7 +94,10 @@ export function createWeaponArcs(weapons: Weapon[], shieldRadius = 5.5, numbers 
     });
     if (!numbers || guns.length < 2 || !sectors.length) return;
     sectors.forEach(([start, length]) => {
-      const middle = length > 6.28 ? AHEAD + (circles % 2 ? 1.1 : -1.1) : start + length / 2;
+      let middle = length > 6.28 ? AHEAD + (circles % 2 ? 1.1 : -1.1) : start + length / 2;
+      // Beside a narrower arc that points the same way, so that both numbers can be seen
+      const inside = guns.flatMap((g) => sectorsOf(g.weapon)).find(([from, wide]) => wide < length - 0.4 && Math.abs(from + wide / 2 - middle) < 0.2);
+      if (inside) middle += inside[1] / 2 + 0.33;
       const number = createNumber(key + 1, gunColor(key));
       number.position.set(Math.cos(middle) * inner * 1.45, 0.3, -Math.sin(middle) * inner * 1.45);
       number.userData = { ...data, number: true, side: sideOf(middle) } satisfies ArcData;

@@ -15,6 +15,7 @@ import { FANG_CAMPS, FANG_MOONS } from '../src/game/war/twinFangs';
 import { MUSTER } from '../src/game/war/Commander';
 import { CORONA } from '../src/game/war/corona';
 import { HALBERD } from '../src/game/war/halberd';
+import { PIVOT } from '../src/game/war/pivot';
 import { MASON } from '../src/game/war/mason';
 import { HARROW, type Harrow, LANCE } from '../src/game/war/harrow';
 import { MAGPIE, type Magpie } from '../src/game/war/magpie';
@@ -188,7 +189,7 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
     const { guns, skills, keys, about } = guideOf(engine);
     const mine = gunsOf(engine.player.weapons);
     check(`${name}: the guide has all its guns and abilities`, guns.length === mine.length && guns.every((g, i) => g.color === gunColor(i) && g.damage > 0 && g.range === Math.round(mine[i].weapon.range))
-      && skills.length >= (/Halberd|Corona/.test(name) ? 1 : 2) && [...skills.map((s) => s.text), about].every((text) => text && !/undefined|NaN/.test(text)) && new Set(keys.map(([k]) => k)).size === keys.length, skills.filter((s) => !s.text || /undefined|NaN/.test(s.text)));
+      && skills.length >= (/Halberd|Corona|Pivot/.test(name) ? 1 : 2) && [...skills.map((s) => s.text), about].every((text) => text && !/undefined|NaN/.test(text)) && new Set(keys.map(([k]) => k)).size === keys.length, skills.filter((s) => !s.text || /undefined|NaN/.test(s.text)));
   }
 }
 
@@ -881,7 +882,7 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
     };
     return { war, engine, hero, put, foe, run };
   };
-  check('the other maps know nothing of them', WAR_SHIPS.length === 11 && [MAGPIE, HARROW, RAMPART].every((s) => WAR_SHIPS.includes(s) && !ZONE_SHIPS.some((z) => z.classId === s.classId)));
+  check('the other maps know nothing of them', WAR_SHIPS.length === 12 && [MAGPIE, HARROW, RAMPART].every((s) => WAR_SHIPS.includes(s) && !ZONE_SHIPS.some((z) => z.classId === s.classId)));
   {
     const { war, hero, put, foe, run } = arena(MAGPIE.classId);
     const magpie = hero.tricks as Magpie;
@@ -1161,6 +1162,44 @@ const alone = (classId: string) => {
     check('it leaves behind the ship', shot.position.z < me.ship.position.z - 5 && shot.velocity.z < 0, [shot.position, shot.velocity]);
     run(2.5);
     check('and breaks the hull', 3000 - foe.hull > 250, 3000 - foe.hull);
+  }
+}
+
+// The Pivot always has a shot: its two beams overlap on both sides, its torpedo leaves ahead
+{
+  const fresh = () => alone(PIVOT.classId);
+  const deg = Math.PI / 180;
+  const reach = [0, 20, 25, 57, 63, 90, 117, 123, 180, -20, -25, -57, -63, -90, -117, -123].map((way) => {
+    const { war, at } = fresh();
+    at(way * deg);
+    return `${way}:${war.guns().map((g) => (g.mark ? g.weapon.name[0] : '')).join('')}`;
+  }).join(' ');
+  check('the Pivot: its beams cover 240 degrees each, its torpedo 45 ahead', reach === '0:FN 20:FN 25:F 57:F 63:FR 90:FR 117:FR 123:R 180:R -20:FN -25:F -57:F -63:FR -90:FR -117:FR -123:R', reach);
+  check('only the player flies the Pivot', !FIGHTERS.includes(PIVOT));
+  const broken = [0, 90, -90, 180].map((way) => {
+    const { war, engine, at, run } = fresh();
+    const foe = at(way * deg);
+    const hull = foe.hull;
+    foe.shields.back.current = foe.shields.back.max = 400;
+    war.fire(engine);
+    const beams = engine.beamEffects.map((b) => b.sourcePos);
+    if (Math.abs(way) === 90) check('both beams leave from the side of the target, one behind the other', beams.length === 2 && beams.every((b) => Math.sign(b.x + 300) === Math.sign(way)) && beams[0].z > beams[1].z + 1.5, beams);
+    run(0.5);
+    if (Math.abs(way) === 90) check('and stay at their barrels while they burn', engine.beamEffects.length === 2 && engine.beamEffects.every((b, i) => Math.hypot(b.sourcePos.x - beams[i].x, b.sourcePos.z - beams[i].z) < 0.1), engine.beamEffects.map((b) => b.sourcePos));
+    run(1);
+    check('and none of it reaches the hull', foe.hull === hull);
+    return 400 - foe.shields.back.current;
+  });
+  check('a side breaks a shield twice as fast as the nose or the tail', [1, 2, 2, 1].every((beams, i) => Math.abs(broken[i] / PIVOT.guns![0].baseDamage - beams) < 0.15 * beams), broken);
+  for (const open of [true, false]) {
+    const { war, engine, at, reload, run } = fresh();
+    const foe = at(0);
+    foe.hull = foe.maxHull = 3000;
+    SIDES.forEach((s) => (foe.shields[s].current = foe.shields[s].max = open ? 0 : 200));
+    war.fire(engine);
+    check(open ? 'Space fires the front beam and the torpedo at an open side' : 'and saves the torpedo from a shield', reload().join() === `true,false,${open}`, reload());
+    run(2.6);
+    if (open) check('the torpedo breaks the hull', 3000 - foe.hull > 370, 3000 - foe.hull);
   }
 }
 

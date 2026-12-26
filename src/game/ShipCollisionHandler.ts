@@ -78,7 +78,8 @@ export class ShipCollisionHandler {
       case 'rampart': return 7.2;
       case 'escort': return 6.0;
       case 'interceptor':
-      case 'corona': return 4.5;
+      case 'corona':
+      case 'skipjack': return 4.5;
       case 'micro_recon':
       case 'infrared_furtive': return 3.5;
       case 'mob_leader':

@@ -1,29 +1,10 @@
 /** Second set: classic science-fiction starships with saucers, engine pods on struts and big dishes. */
+import { buildSkipjack } from '../../src/game/skipjack.ts';
 import { Kit, ngon, oval, slice, type ShipConcept, type V } from './kit.ts';
 
 const GOLD = 0xffb52e, BLUE = 0x4cc9ff;
 
 // ---------------------------------------------------------------- Strike ships
-
-function skipjack() {
-  const k = new Kit();
-  const [white, ice, steel, dark, sky, deep] = [0xf6f9fc, 0xcfdcea, 0x8fa3ba, 0x2c3a4e, 0x3fa0ee, 0x1d5fae];
-  k.both(() => {
-    // half a teardrop on each side of the engine
-    k.disc([1.15, 0, 0.3], [[-0.55, 3.2], [-0.2, 2.9], [0.5, 1.5], [0.85, -0.3], [0.6, -1.7], [-0.1, -2.4], [-0.55, -2.1]], [[0.46, 0.4], [0.32, 0.66], [0, 1], [-0.24, 0.72], [-0.36, 0.35]],
-      (l, i) => [white, i % 2 ? sky : deep, i % 2 ? white : ice, steel, dark][l + 1] ?? dark);
-    k.bar([0.72, 0, 1.0], [0.3, 0, 0.8], 0.17, 0.17, steel);
-    k.bar([0.72, 0, -0.9], [0.3, 0, -1.1], 0.17, 0.17, steel);
-    // drooped winglets with a gun at each tip
-    k.wing([[[1.8, -0.05, 0.4], [1.7, -0.05, -1.3], 0.13], [[2.6, -0.6, -0.9], [2.5, -0.6, -1.9], 0.06]], (_, i) => (i % 3 ? deep : sky));
-    k.bar([2.6, -0.62, -1.7], [2.6, -0.62, 0.7], 0.12, 0.06, dark, 6);
-  });
-  // one big engine burning in the gap
-  k.loft([ngon(1.9, 0.26, 8), ngon(1.5, 0.42, 8), ngon(-1.6, 0.46, 8), ngon(-2.4, 0.56, 8)], (s, i) => (s === 2 ? (i % 2 ? GOLD : 0xd48a12) : i % 2 ? ice : steel));
-  k.light([ngon(2.05, 0.08, 8), ngon(1.91, 0.2, 8)], BLUE);
-  k.engine(0, 0, -2.75, 0.52, dark, BLUE, 0xffffff, 8);
-  return k.finish('skipjack', 0.95);
-}
 
 function vesper() {
   const k = new Kit();
@@ -224,7 +205,7 @@ function serenade() {
 }
 
 export const STARSHIPS: ShipConcept[] = [
-  { id: 'skipjack', name: 'Skipjack', series: 'starship', role: 'dps', modelType: 'interceptor', build: skipjack, colours: [0xf6f9fc, 0x3fa0ee, GOLD],
+  { id: 'skipjack', name: 'Skipjack', series: 'starship', role: 'dps', modelType: 'interceptor', build: buildSkipjack, colours: [0xf6f9fc, 0x3fa0ee, GOLD],
     pitch: 'A teardrop split down the middle, with one big engine burning in the gap.' },
   { id: 'vesper', name: 'Vesper', series: 'starship', role: 'dps', modelType: 'interceptor', build: vesper, colours: [0xfff0cf, 0xff8a2b, 0x2f4d8c],
     pitch: 'Crescent-moon hull with a reactor held in the gap and an engine pod on each tip.' },

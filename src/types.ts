@@ -101,7 +101,9 @@ export interface Weapon {
   /** What it does to a shield and to a bare hull, as shares of `baseDamage`. Everything in full if left out. */
   against?: { shield: number; hull: number };
   /** Where a gun sits on the hull, and what is drawn there (weaponModels.ts). Other ships have theirs in the model already. */
-  mountAt?: [number, number, number]; // a broadside has its partner on the right
+  mountAt?: [number, number, number];
+  /** The same gun sits on the right side as well, and the one closer to the target fires. A broadside always has two. */
+  mirrored?: true;
   model?: string;
 }
 
@@ -116,6 +118,7 @@ export type ModelType =
   | 'kestrel'
   | 'halberd'
   | 'corona'
+  | 'skipjack'
   | 'osprey'
   | 'mason'
   | 'magpie'

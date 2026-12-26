@@ -1272,8 +1272,8 @@ export class SpaceCombatEngine {
     if (weapon.mountAt) {
       const [out, y, z] = weapon.mountAt;
       const [sin, cos] = [Math.sin(shooter.rotation.y), Math.cos(shooter.rotation.y)];
-      // A broadside fires from the barrel on the side of its target
-      const right = weapon.firingArc === 'broadside' && targetPos && (targetPos.x - shooter.position.x) * cos - (targetPos.z - shooter.position.z) * sin < 0;
+      // With a barrel on each side, the one on the side of the target fires
+      const right = (weapon.mirrored || weapon.firingArc === 'broadside') && targetPos && (targetPos.x - shooter.position.x) * cos - (targetPos.z - shooter.position.z) * sin < 0;
       const x = right ? -out : out;
       return { x: shooter.position.x + x * cos + z * sin, y: shooter.position.y + y + 0.25, z: shooter.position.z + z * cos - x * sin };
     }
@@ -3116,10 +3116,11 @@ export class SpaceCombatEngine {
         if (shooter) {
           const target = beam.targetId ? allShips.find((s) => s.id === beam.targetId) : undefined;
           if (beam.firingArc) {
-            const tempWeapon = { firingArc: beam.firingArc } as Weapon;
+            // It stays at the barrel of its gun, where that has a place of its own
+            const gun = shooter.weapons[beam.weaponIndex ?? 0];
             beam.sourcePos = SpaceCombatEngine.getWeaponHardpointPosition(
               shooter,
-              tempWeapon,
+              gun?.mountAt && gun.firingArc === beam.firingArc ? gun : ({ firingArc: beam.firingArc } as Weapon),
               beam.weaponIndex ?? 0,
               target?.position
             );

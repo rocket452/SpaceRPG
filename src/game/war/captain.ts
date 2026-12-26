@@ -29,6 +29,7 @@ const LISTS: Record<string, string[]> = {
   guard_rampart: ['bank', 'banner', 'mirror', 'plating'],
   sunring_corona: ['optics', 'loader', 'phase', 'plating'],
   trial_halberd: ['optics', 'loader', 'bank', 'plating'],
+  twin_pivot: ['optics', 'loader', 'bank', 'plating'],
 };
 /** Where its points go. An ultimate always comes first. */
 const ORDER: Record<string, Track[]> = {
