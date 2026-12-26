@@ -1,3 +1,4 @@
+import { AirView } from './AirView';
 import * as THREE from 'three';
 import { createSector, lightZone } from '../../../fx/zones';
 import type { ShipEntity } from '../../../types';
@@ -44,6 +45,7 @@ export class WarView implements MapView {
   private readonly tricks: TrickMarks;
   /** Only for a Mason. */
   private readonly seam: SeamMark | null;
+  private readonly aircraft: AirView[] = [];
   private readonly before: { fog: THREE.Scene['fog'] };
 
   constructor(private readonly scene: THREE.Scene, container: HTMLElement, private readonly war: WarController) {
@@ -57,6 +59,11 @@ export class WarView implements MapView {
     this.group.add(this.tricks.group);
     this.seam = war.player.works ? new SeamMark() : null;
     if (this.seam) this.group.add(this.seam.group);
+    for (const hero of war.heroes) if (hero.air) {
+      const view = new AirView(hero.air);
+      this.aircraft.push(view);
+      this.group.add(view.group);
+    }
     [this.ring, this.care, ...this.rallies].forEach((mesh) => (mesh.rotation.x = -Math.PI / 2));
     this.group.add(this.sky.group, this.scenery.group, this.lamp, this.ring, this.care, ...this.rallies, this.marks.group);
     scene.add(this.group);
@@ -157,6 +164,7 @@ export class WarView implements MapView {
     this.scenery.update(war);
     this.seam?.update(war, dt);
     this.tricks.update(dt);
+    this.aircraft.forEach((view) => view.update());
 
     const target = war.find(me.targetId);
     this.ring.visible = !!target;

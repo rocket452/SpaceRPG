@@ -18,11 +18,12 @@ export const FLEETS: Record<Side, { name: string; commander: string; color: stri
 export const RIVALS: Record<string, string> = {
   vanguard_brawler: 'Captain Bram Oduya', vector_dragoon: 'Captain Kessa Dray', sanctuary_support: 'Captain Iven Sorrel',
   raider_magpie: 'Captain Zofia Lind', siege_harrow: 'Captain Haldor Quill', guard_rampart: 'Captain Mirek Osei',
+  carrier_osprey: 'Captain Mira Voss',
 };
 
 /** They fight for the player's fleet while the player flies a Mason. */
 export const MATES: Record<string, string> = {
-  vanguard_brawler: 'Captain Nela Brandt', vector_dragoon: 'Captain Tomas Rill', sanctuary_support: 'Captain Odile Kerr',
+  carrier_osprey: 'Captain Eva Vale', vanguard_brawler: 'Captain Nela Brandt', vector_dragoon: 'Captain Tomas Rill', sanctuary_support: 'Captain Odile Kerr',
   raider_magpie: 'Captain Joss Verity', siege_harrow: 'Captain Anouk Sable', guard_rampart: 'Captain Renn Falk',
 };
 

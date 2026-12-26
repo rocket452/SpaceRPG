@@ -30,6 +30,7 @@ const MOON: Record<Side, string> = { tide: 'thistle', cinder: 'coalbright' };
 
 /** What helps in the first fight, for each ship. */
 const FIRST_FIGHT: Record<string, string> = {
+  carrier_osprey: 'Pick the pack leader with Tab. E sends fighters and Q bombs a line through it. T recalls survivors.',
   vanguard_brawler: 'They fly at you from two sides. Arrow keys strengthen the shield they are about to hit, Q drops a gravity mine in their way.',
   vector_dragoon: 'They fly at you from two sides. Hold E and let go to fire plasma along your nose, Q pushes you out of their way.',
   sanctuary_support: 'They fly at you from two sides. Arrow keys strengthen the shield they are about to hit, E and Q repair you.',

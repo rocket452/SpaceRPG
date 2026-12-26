@@ -141,6 +141,11 @@ export const WarMap: React.FC<WarMapProps> = ({ war, size, whole = false, onFly 
       if (whole && great) text(def.name, px, py - 12, WILD.color, 700, 12);
     });
     war.all.forEach(mark);
+    war.player.air?.flights.forEach((f) => {
+      for (const p of f.planes) {
+        if (!p.home && p.hp > 0 && p.delay <= 0) dot(p.x, p.z, whole ? 1 : 1.6, f.bombing ? '#ffc15b' : '#8afffd');
+      }
+    });
     // What the fleet is up to: a line from the ships to their goal, and a mark there
     const { plan, intents } = war.commanders.tide;
     const beat = 0.5 + 0.5 * Math.sin(war.time * 4);

@@ -378,6 +378,22 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
   // -------------------------------------------------------------------------
   // 7b. The Mason (mining and building ship of Glass Moons, see war/mason.ts)
   // -------------------------------------------------------------------------
+  carrier_osprey: {
+    id: 'carrier_osprey', name: 'Osprey', faction: 'federation', modelType: 'osprey', assetModelPath: '',
+    description: 'Light carrier with twin flight decks and defensive lasers.',
+    maxHull: 480, maxShieldPerArc: 95, mass: 1800, turnRate: 30, maxSpeed: 13, acceleration: 5.5,
+    defaultPower: { weapons: 50, shields: 70, engines: 70, auxiliary: 80 },
+    hardpoints: [1, -1].map((side): WeaponHardpointConfig => ({
+      id: side > 0 ? 'osprey_left' : 'osprey_right', name: 'Deck laser', weaponType: 'phaser_beam',
+      baseDamage: 19, cooldown: 3.5, currentCooldown: 0, energyCost: 5, range: 50,
+      color: '#7df3ff', isTorpedo: false, thickness: 0.85, soundName: 'phaser',
+      arcAngleDegrees: 360, localFacingAngle: 0, localPosition: { x: side * 1.2, y: 1.1, z: 1.8 },
+    })),
+    get weaponSlots(): Weapon[] {
+      return this.hardpoints.map((hp) => new WeaponHardpoint(hp).toWeapon());
+    },
+  },
+
   works_mason: {
     id: 'works_mason',
     name: 'The Mason',

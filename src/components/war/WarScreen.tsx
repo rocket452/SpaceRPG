@@ -64,6 +64,7 @@ export const WarScreen: React.FC<WarScreenProps> = ({ mission, onSelectMission }
 
   const { fire, skillDown, skillUp, special } = useZoneControls(game, busy, {
     keys: {
+      KeyF: () => war?.player.air?.launch('full'), KeyT: () => war?.player.air?.recall(),
       KeyM: map, KeyB: shop, KeyR: rally, KeyJ: join, KeyK: home, Escape: () => setShowMap(false),
       ...Object.fromEntries(TRACKS.map((track, i) => [`Digit${6 + i}`, () => improve(track)])),
     },

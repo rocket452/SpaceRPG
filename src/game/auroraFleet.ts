@@ -186,3 +186,27 @@ export function buildRampart() {
   k.engine(0, 0, -4.1, 0.5, A.night, A.glow);
   return k.finish('rampart', 0.92);
 }
+
+/** Osprey. Recessed dark flight decks flank a raised bridge. */
+export function buildOsprey() {
+  const k = new Kit();
+  k.disc([0, 0, 0], halves([[0, 5], [0.9, 3.1], [1.55, 1], [1.4, -2], [0.75, -3.8], [0, -4]]),
+    [[1, 0.4], [0.76, 0.72], [0.28, 1], [-0.5, 0.92], [-0.94, 0.46]],
+    (l, i) => l < 0 ? A.teal : [A.gold, i % 2 ? A.shell : A.pearl, A.deep, A.night][l]);
+  k.disc([0, 1, -1.25], halves([[0, 1.6], [0.68, 0.3], [0.54, -1], [0, -1.5]]),
+    [[0.77, 0.54], [0.54, 0.86], [0.38, 1], [-0.35, 1]], (l) => l === 1 ? A.deep : A.pearl);
+  k.bar([0, 1.66, -1.6], [0, 2.4, -1.9], 0.1, 0.03, A.gold);
+  k.both(() => {
+    k.wing([[[0.6, 0, 2.7], [0.6, 0, -3.6], 0.44], [[2.8, -0.2, 1.8], [2.8, -0.2, -3.8], 0.22]], () => A.mist);
+    k.nacelle(2.25, -0.3, 3.3, -4.6, 0.52, [A.pearl, A.shell, A.night], A.gold, A.glow);
+    k.disc([2.25, 0.3, 0], halves([[0, 4], [0.79, 3.6], [0.98, -2.6], [0.77, -4], [0, -4.1]]),
+      [[0.24, 0.93], [0.13, 1], [-0.55, 0.94]], (l) => l < 0 ? A.night : l === 0 ? A.gold : A.shell);
+    for (const x of [1.57, 2.93]) {
+      k.bar([x, 0.58, -3.5], [x, 0.58, 3.48], 0.06, 0.06, A.glow, 4, k.glow);
+    }
+    for (let z = -3.2; z < 3.5; z += 0.9) k.bar([2.25, 0.56, z], [2.25, 0.56, z + 0.4], 0.05, 0.05, A.warm, 4, k.glow);
+    k.tube([[[3, 0, -3.8], 0.35], [[3.3, 0.65, -2.7], 0.38], [[3.3, 0.45, 1.9], 0.22], [[3, 0.4, 3.5], 0.04]], 5,
+      (s, i) => s === 0 ? A.teal : i % 2 ? A.shell : A.pearl);
+  });
+  return k.finish('osprey');
+}

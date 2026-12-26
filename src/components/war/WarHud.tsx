@@ -1,3 +1,4 @@
+import { AIR, type Hangar } from '../../game/war/osprey';
 import React from 'react';
 import { Crosshair, Map as MapIcon, Navigation, ShoppingBag, Volume2, VolumeX, X } from 'lucide-react';
 import { setCourse } from '../../game/helm';
@@ -86,6 +87,10 @@ function hintOf(war: WarController): string | null {
   if (!hero.items.length && war.canBuy()) return `You have ${nf(hero.credits)} credits: press B to buy an item.`;
   const { muster, army } = war.commanders.tide;
   if (hero.ranks.rally && !hero.rallied && (muster || army)) return hero.joining ? 'You are on the way to your fleet. Rally with R once the ships are around you.' : followers(war, hero).length >= LEAD.worth ? 'Press R as soon as the fight begins: every warship around you goes for your target.' : 'You lead this attack: press J to fly to the fleet.';
+  if (hero.air && hero.level === 1) {
+    if (!hero.calm || hero.air.sorties) return null;
+    return 'Pick an enemy with Tab. Within 145 m, send fighters with E or bomb its path with Q.';
+  }
   if (hero.setup.classId === 'sanctuary_support' && !hero.mended && war.time < 420) return 'Stay close behind your fleet. E repairs the ship with the green ring, Q everybody around you. You earn experience and credits for it.';
   if (hero.points > 0) return 'You have an upgrade to spend: press 6 to 9.';
   const tip = hero.tricks?.hint();
@@ -108,6 +113,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
   const enemy = !!target && target.team !== ship.team;
   const facing = target && SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, ship.position);
   const range = target && Math.hypot(target.position.x - ship.position.x, target.position.z - ship.position.z);
+  const grounded = !!hero.air && (!hero.air.ready || !enemy || (range ?? Infinity) > AIR.reach);
   const guns = war.guns();
   const charge = ship.plasmaCharge?.isCharging ? ship.plasmaCharge.chargeTime / ship.plasmaCharge.maxChargeTime : 0;
   const { plan, intents } = war.commanders.tide;
@@ -260,6 +266,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
             : hero.rally > 0 ? <div className="rounded-md bg-[#062b28]/85 px-2.5 py-1 text-sm font-semibold text-[#8ff7e0]">{crew} {crew === 1 ? 'warship follows' : 'warships follow'} you for {Math.ceil(hero.rally)} s{enemy && target ? `, all on the ${foe ? 'enemy hero' : craft!.def.name.toLowerCase()}` : ': pick a target'}</div>
             : alert ? <div className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm font-semibold ${alert.good ? 'bg-[#062318]/85 text-emerald-300' : 'bg-[#2a1405]/85 text-orange-300'}`}>{alert.text}</div>
             : war.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{war.aim}</div>}
+          {hero.air && <FlightDeck air={hero.air} />}
           <GunKeys guns={guns} keys onFire={props.onFire} />
           <div className="pointer-events-auto flex gap-2">
             {ability('guns', '6', <FireSlot guns={guns} onFire={props.onFire} />)}
@@ -268,9 +275,9 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
                 const { key, active, dim, charge: part, fill } = tricks.button();
                 return <Slot hotkey={key} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={active ? 0 : war.skillWait()} total={war.skillTotal()} charge={part} fill={fill} active={active} dim={dim} onDown={props.onSkillDown} />;
               })()
-              : <Slot hotkey={isWisp ? 'Hold E' : isSolace ? patientName : 'E'} dim={isSolace && !patient} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={war.skillWait()} total={war.skillTotal()} charge={charge} active={charge > 0} onDown={props.onSkillDown} onUp={props.onSkillUp} />)}
+              : <Slot hotkey={isWisp ? 'Hold E' : isSolace ? patientName : 'E'} dim={grounded || (isSolace && !patient)} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={war.skillWait()} total={war.skillTotal()} charge={charge} active={charge > 0} onDown={props.onSkillDown} onUp={props.onSkillUp} />)}
             {ability('special', '8', works ? <Slot hotkey={`Q, ${works.priceOf('turret')} crystal`} name={`Turret ${works.turrets}/${works.mostTurrets}`} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} active={works.order?.kind === 'turret'} dim={typeof works.siteFor('turret') === 'string'} onDown={props.onSpecial} />
-              : <Slot hotkey="Q" name={setup.special.name} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} onDown={props.onSpecial} />)}
+              : <Slot hotkey="Q" dim={grounded} name={setup.special.name} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} onDown={props.onSpecial} />)}
             {ability('rally', '9', works ? <Slot hotkey={`R, ${works.priceOf('refinery')} crystal`} name="Refinery" hint={upgradeOf(setup, 'rally').text(ranks.rally)} wait={war.specialWait()} total={war.specialTotal()} active={works.order?.kind === 'refinery'} dim={typeof works.siteFor('refinery') === 'string'} onDown={props.onRally} />
               : <Slot hotkey={ranks.rally ? `R, ${crew} ${crew === 1 ? 'ship' : 'ships'}` : 'From level 3'} now={crew >= LEAD.worth && !hero.rallyWait && !hero.calm} name="Rally" hint={upgradeOf(setup, 'rally').text(Math.max(1, ranks.rally))} wait={hero.rallyWait} total={war.rallyTotal()} dim={!ranks.rally || (!crew && !hero.rallyWait)} active={hero.rally > 0} onDown={props.onRally} />)}
           </div>
@@ -355,3 +362,23 @@ const BigMap: React.FC<{ war: WarController; onClose: () => void }> = ({ war, on
     </div>
   );
 };
+
+function FlightDeck({ air }: { air: Hangar }) {
+  const flying = air.flights.reduce((n, f) => n + f.planes.filter((p) => !p.home && p.hp > 0).length, 0);
+  const seconds = (v: number) => Math.ceil(v) + ' s';
+  const danger = [...air.airborne()].some((p) => p.hp < 12);
+  const disabled = air.hero.ship.isDestroyed;
+  return (
+    <div className="pointer-events-auto flex w-full items-center justify-between gap-2 rounded-lg border border-cyan-200/20 bg-[#071621]/95 px-2 py-1 text-xs font-semibold text-cyan-100">
+      <span className="tabular-nums" title="Each flight uses one deck. Enemy guns destroy aircraft at close range. Recall to avoid long refits.">{air.ready}/2 ready · {flying} out
+        {air.repairs.length > 0 && <span className="text-amber-200"> · Refit {seconds(Math.min(...air.repairs))}</span>}
+      </span>
+      <button disabled={!flying || disabled} className={`rounded px-2 py-1 disabled:opacity-50 ${danger ? 'bg-red-700 text-white hover:bg-red-600' : 'bg-slate-700 hover:bg-slate-600'}`} onClick={() => air.recall()}>T Recall</button>
+      <button disabled={!air.rank || air.wait > 0 || disabled} title="Launch two reserve flights and double fighter fire rate. Improves at levels 6, 9 and 12."
+        className="rounded bg-violet-300 px-2 py-1 text-slate-950 hover:bg-violet-100 disabled:bg-slate-700 disabled:text-violet-200"
+        onClick={() => air.launch('full')}>
+        {air.active ? 'Deployed ' + seconds(air.active) : air.wait ? 'F · ' + seconds(air.wait) : air.rank ? 'F Full Deployment' : 'F · Level 6'}
+      </button>
+    </div>
+  );
+}

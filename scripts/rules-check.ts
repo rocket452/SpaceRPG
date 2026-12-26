@@ -929,7 +929,7 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
     };
     return { war, engine, hero, put, foe, run };
   };
-  check('the other maps know nothing of them', WAR_SHIPS.length === 7 && [MAGPIE, HARROW, RAMPART].every((s) => WAR_SHIPS.includes(s) && !ZONE_SHIPS.some((z) => z.classId === s.classId)));
+  check('the other maps know nothing of them', WAR_SHIPS.length === 8 && [MAGPIE, HARROW, RAMPART].every((s) => WAR_SHIPS.includes(s) && !ZONE_SHIPS.some((z) => z.classId === s.classId)));
   {
     const { war, hero, put, foe, run } = arena(MAGPIE.classId);
     const magpie = hero.tricks as Magpie;
@@ -1009,6 +1009,51 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
     run(3.2, () => !rampart.prey);
     check('Tow drags an enemy in front of it, where it takes more damage', Math.hypot(prey.position.x - hero.ship.position.x, prey.position.z - hero.ship.position.z) < 22 && prey.craft!.stalled > 1 && war.exposedBy(prey) > 0.1, [prey.position, prey.craft!.stalled]);
   }
+}
+
+// Glass Moons carrier commands and deck capacity
+{
+  const war = new WarController('carrier_osprey', 'even');
+  const engine = war.createEngine();
+  const hero = war.player, air = hero.air!;
+  const ship = hero.ship;
+  const target = war.heroes[1].ship;
+  const step = (seconds: number) => {
+    for (let i = 0; i < seconds * 20; i++) air.update(0.05);
+  };
+  check('the Osprey is a war-only carrier with two guns', !ZONE_SHIPS.some((s) => s.classId === hero.setup.classId) && ship.weapons.length === 2);
+  ship.targetId = war.command.tide!.id;
+  check('a friendly target costs no deck or cooldown', !war.useSkill(engine) && air.ready === 2 && !war.skillWait());
+  ship.targetId = target.id;
+  check('a target beyond launch range costs nothing', !war.useSpecial(engine) && !war.specialWait());
+  Object.assign(ship.position, { x: 410, z: 110 });
+  Object.assign(target.position, { x: 410, z: 180 });
+  check('fighter strike and bombing run occupy the two decks', war.useSkill(engine) && war.useSpecial(engine) && !air.ready);
+  check('a fresh carrier cannot launch reserves', !air.launch('full') && air.flights[0].planes.length === 3);
+  step(2.5);
+  check('fighters and bombers credit the carrier for damage', hero.dealt > 100 && air.flights[1].dropped.size === 1, hero.dealt);
+  air.recall();
+  step(3);
+  check('surviving flights can be recalled and reused', air.ready === 2 && air.losses === 0);
+  const before = air.rebuild;
+  check('Advanced Hangars reduce replacement time', raise(hero, 'guns') && air.rebuild < before);
+  learn(hero, 1000);
+  check('Full Deployment unlocks reserve flights with a separate cooldown', air.launch('full') && air.ready === 2 && air.active === 12 && air.wait === 120 && !air.launch('full'));
+  air.lose();
+  check('loss of the carrier clears deployed aircraft', !air.flights.length && !air.active && air.wait > 0);
+}
+{
+  const war = new WarController('carrier_osprey', 'even');
+  war.createEngine();
+  const hero = war.player, air = hero.air!;
+  const target = war.command.cinder!;
+  Object.assign(hero.ship.position, { x: target.position.x, z: target.position.z - 70 });
+  hero.ship.targetId = target.id;
+  air.launch('fighters');
+  for (let i = 0; i < 300; i++) air.update(0.05);
+  check('station defence destroys fighters and locks a deck', air.losses === 3 && air.ready === 1, air.losses);
+  for (let i = 0; i < 400; i++) air.update(0.05);
+  check('destroyed aircraft are replaced over time', air.ready === 2);
 }
 
 // The Mason mines and builds with the crystal of its whole fleet

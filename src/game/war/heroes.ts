@@ -1,4 +1,5 @@
 /** The two hero ships: the player's and that of the enemy captain. They play by the same rules. */
+import { AIR, type Hangar } from './osprey';
 import type { ShipEntity } from '../../types';
 import { type Jump, noJump } from '../jumpDrive';
 import { isGun } from '../shipGuns';
@@ -38,6 +39,7 @@ export const TRACKS: Track[] = ['guns', 'skill', 'special', 'rally'];
 export const MOST: Record<Track, number> = { guns: 4, skill: 4, special: 4, rally: 3 };
 
 export interface Hero {
+  air?: Hangar;
   ship: ShipEntity;
   setup: WarShip;
   side: Side;
@@ -106,6 +108,11 @@ export const SKILL = {
 };
 const pc = (n: number) => `${Math.round(n * 100)}%`;
 export function upgradeOf(setup: WarShip, track: Track): Upgrade {
+  if (setup.classId === 'carrier_osprey') {
+    if (track === 'guns') return { name: 'Hangars', text: (r) => `Advanced Hangars shorten replacement time by ${pc(AIR.replace[r])} and increase all damage by ${10 * r}%` };
+    if (track === 'skill') return { name: setup.skill.name, text: (r) => `Launch ${2 + r} fighters at an enemy within 145 m. T recalls all flights.` };
+    if (track === 'special') return { name: setup.special.name, text: (r) => `Bomb a line through the target for ${AIR.bombs[r]} damage and 35% to other enemies in the lane.` };
+  }
   if (track === 'guns') return { name: 'Guns', text: (r) => `All your damage up by ${10 * r}%` };
   if (track === 'rally' && setup.classId === 'works_mason') {
     return { name: 'Refinery', text: (r) => `Builds a refinery beside a moon, paid by your fleet${r > 1 ? `, ${pc(1 - WORKS.price[r])} cheaper and faster. ${WORKS.miners[r] > 1 ? `${WORKS.miners[r]} miners come` : 'A miner comes'} with it` : ''}` };

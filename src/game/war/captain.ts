@@ -16,6 +16,7 @@ import { HOME, otherSide } from './warData';
 
 /** What each ship buys, in this order. */
 const LISTS: Record<string, string[]> = {
+  carrier_osprey: ['optics', 'core', 'plating', 'bank'],
   vanguard_brawler: ['bank', 'optics', 'loader', 'plating'],
   vector_dragoon: ['optics', 'core', 'plating', 'charges'],
   sanctuary_support: ['optics', 'banner', 'plating', 'core'],
@@ -24,6 +25,7 @@ const LISTS: Record<string, string[]> = {
   guard_rampart: ['bank', 'banner', 'plating', 'core'],
 };
 const ORDER: Record<string, Track[]> = {
+  carrier_osprey: ['skill', 'guns', 'special', 'rally'],
   vanguard_brawler: ['guns', 'skill', 'rally', 'special'], vector_dragoon: ['skill', 'guns', 'rally', 'special'], sanctuary_support: ['guns', 'special', 'rally', 'skill'],
   raider_magpie: ['guns', 'special', 'rally', 'skill'], siege_harrow: ['skill', 'guns', 'rally', 'special'], guard_rampart: ['skill', 'special', 'rally', 'guns'],
 };
@@ -303,6 +305,10 @@ export class Captain {
       if (war.skillWait(hero) === 0) war.useSkill(engine, hero);
       const hurt = war.crafts[hero.side].filter((s) => !s.craft!.station && gap(s.position, ship.position) < 65 && health(s) < 0.7).length;
       if (war.specialWait(hero) === 0 && (left < 0.6 || hurt >= 2)) war.useSpecial(engine, hero);
+    } else if (hero.air) {
+      if (hero.air.ready && !hero.air.fighterWait) war.useSkill(engine, hero);
+      if (hero.air.ready && !hero.air.bombWait) war.useSpecial(engine, hero);
+      if (hero.air.rank && !hero.air.wait && (danger > 250 || foe.craft?.station)) hero.air.launch('full');
     } else {
       const charge = ship.plasmaCharge!;
       const aimed = Math.abs(wrap(way - ship.rotation.y)) < 0.35;
@@ -328,7 +334,7 @@ export class Captain {
       ship.targetSpeed = top * course.pace;
       return;
     }
-    const reach = setup.ranges * 0.72;
+    const reach = hero.air ? 48 : setup.ranges * 0.72;
     if (far > reach) {
       steerTo(ship, foe.position, { stop: false, bend: this.bend });
       return;

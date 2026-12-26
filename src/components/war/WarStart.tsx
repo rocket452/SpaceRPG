@@ -24,6 +24,7 @@ const PART: Record<string, string> = {
   raider_magpie: 'Steals crystal from the enemy and brings it home. Strikes from behind and gets away again.',
   siege_harrow: 'Breaks stations and whole groups with its lance from far away. Keep your fleet in front, its sides are soft.',
   guard_rampart: 'Stays in front of the fleet. Its wall stops enemy shots, and your ships fire out through it.',
+  carrier_osprey: 'Pick an enemy within 145 m. T recalls both flights. Red aircraft are in danger. Hangars replace losses faster.',
   works_mason: 'Works instead of fighting. What you mine goes to your whole fleet and pays for what you build. A captain fights in your place.',
 };
 const ABILITIES: Record<string, [string, string]> = {
@@ -33,12 +34,14 @@ const ABILITIES: Record<string, [string, string]> = {
   raider_magpie: ['Pulls crystal out of an enemy miner or refinery', 'Hides you, then you hit much harder from behind'],
   siege_harrow: ['Stands still, charges, and fires through a whole line', 'Throws every enemy ship near you away'],
   guard_rampart: ['A wall of light in front that stops enemy shots', 'Drags an enemy ship in front of your guns'],
+  carrier_osprey: ['Chase your target', 'Bomb a straight line through it'],
   works_mason: ['Digs crystal. Bring it to a refinery', 'Builds a turret in front of you'],
 };
 /** What each ship is good at, from 1 to 5. */
 const TRAITS = ['Mobility', 'Damage', 'Durability', 'Help for the fleet'];
 const GOOD_AT: Record<string, number[]> = {
   vanguard_brawler: [2, 4, 4, 2], vector_dragoon: [4, 4, 2, 1], sanctuary_support: [3, 2, 3, 5], raider_magpie: [5, 3, 1, 2], siege_harrow: [1, 5, 2, 2], guard_rampart: [2, 2, 5, 4], works_mason: [3, 1, 2, 5],
+  carrier_osprey: [3, 4, 2, 4],
 };
 const RULES: [string, string][] = [
   ['Two computer commanders', 'mine crystal, build stations and send out fleets. You do not give orders.'],
@@ -112,6 +115,7 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
               ))}
             </div>
             {ABILITIES[choice.classId].map((text, i) => <p key={text}><b className="text-white">{['E', 'Q'][i]} {i ? chosen.special.name : chosen.skill.name}.</b> {text}.</p>)}
+            {choice.classId === 'carrier_osprey' && <p><b className="text-white">F Full Deployment.</b> Two reserve flights and double fighter fire rate from level 6.</p>}
             {choice.classId === 'works_mason' ? <p><b className="text-white">R Refinery.</b> Builds a refinery beside a moon.</p>
               : <p><b className="text-white">R Rally.</b> The warships near you go for your target and hit harder.</p>}
           </div>
