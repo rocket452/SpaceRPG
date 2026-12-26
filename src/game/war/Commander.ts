@@ -46,6 +46,8 @@ export interface Entry {
 /** Crystal and seconds for each level of the laboratory. */
 const RESEARCH = [{ cost: 200, time: 40 }, { cost: 320, time: 50 }, { cost: 460, time: 60 }];
 export const MINERS = 4;
+/** Crystal for ships that lies about unused. */
+const IDLE = 320;
 
 export class Commander {
   /** Crystal for stations and miners, and for armed ships. */
@@ -58,6 +60,8 @@ export class Commander {
   /** What it buys next, or why it does not. */
   saving: Record<Purse, { what: string; cost: number } | string> = { base: 'Nothing to build', fleet: 'No shipyard yet' };
   private counted = 0;
+  /** What the hero ordered, as long as there is not enough crystal for it. */
+  kept: { what: string; cost: number } | null = null;
   guns = 0;
   armour = 0;
   research: { what: 'guns' | 'armour'; left: number; total: number } | null = null;
@@ -136,7 +140,7 @@ export class Commander {
     ledger.push({ id: (ledger[ledger.length - 1]?.id ?? 0) + 1, amount, what, where, from, at: war.time });
     if (ledger.length > 10) ledger.shift();
     if (side !== 'tide' || gap(at, war.player.ship.position) > 220) return;
-    war.say({ x: at.x, y: 9, z: at.z }, `${amount < 0 ? '\u2212' : '+'}${Math.round(Math.abs(amount))} ${what}`, 'loot', amount < 0 ? '#ffc861' : '#8ff7e0');
+    war.say({ x: at.x, y: 9, z: at.z }, `${amount < 0 ? '\u2212' : '+'}${Math.round(Math.abs(amount))} ${from === 'hero' && amount > 0 ? 'crystal' : what}`, 'loot', amount < 0 ? '#ffc861' : '#8ff7e0');
   }
   private spend(purse: Purse, cost: number, what: string, at: Spot, where?: string) {
     this.purse[purse] -= cost;
@@ -145,6 +149,28 @@ export class Commander {
   private refund({ kind, at }: Job) {
     this.purse.base += CRAFT[kind].cost;
     this.note(CRAFT[kind].cost, `${CRAFT[kind].name} given up`, 'base', at);
+  }
+
+  /** The hero builds something. It comes first: until there is enough for it, nothing else is bought. */
+  payFor(cost: number, what: string, at: Spot, where: string): boolean {
+    if (this.crystal < cost) {
+      this.kept ??= { what: `Your ${what.toLowerCase()}`, cost };
+      return false;
+    }
+    this.kept = null;
+    const base = Math.min(cost, this.purse.base);
+    this.purse.base -= base;
+    this.purse.fleet -= cost - base;
+    this.note(-cost, what, 'hero', at, where);
+    return true;
+  }
+  /** Somebody else builds the refinery of this moon. */
+  leaveTo(moon: Moon) {
+    this.jobs = this.jobs.filter((job) => {
+      if (job.moon !== moon.def.id || job.station) return true;
+      this.refund(job);
+      return this.leave(job);
+    });
   }
 
   update(dt: number) {
@@ -163,8 +189,10 @@ export class Commander {
     if (!this.war.command[this.side]) return;
     this.watch();
     this.assignMiners();
+    if (!this.war.heroesOf(this.side).some((h) => h.works?.order && !h.works.order.station)) this.kept = null;
     this.buy();
-    this.train();
+    if (this.kept) this.saving.fleet = 'Waits for you';
+    else this.train();
     this.lead();
     this.explain();
   }
@@ -309,6 +337,11 @@ export class Commander {
     const study = (what: 'guns' | 'armour', level: number): Wish | null =>
       this[what] < level && !this.research && this.ready('lab').length ? { what, cost: RESEARCH[this[what]].cost } : null;
     const from = (minute: number, wish: () => Wish | null) => (minutes >= minute ? wish() : null);
+    // More crystal than the yards can use: one yard more
+    if (this.purse.fleet > IDLE && this.number('shipyard') + this.number('drydock') === this.ready('shipyard').length + this.ready('drydock').length) {
+      const yard = site('shipyard', 2) ?? site('drydock', 1) ?? site('shipyard', 3) ?? site('drydock', 2);
+      if (yard) return yard;
+    }
     return site('shipyard', 1)
       ?? from(1.2, () => more(2))
       ?? from(2.4, () => outpost(1))
@@ -331,13 +364,14 @@ export class Commander {
       ?? from(13, () => study('armour', 3));
   }
 
-  private isFree(at: Spot, room: number): boolean {
+  /** Nothing stands or is planned there. A plan for `moon` does not count. */
+  isFree(at: Spot, room: number, moon?: string): boolean {
     return SIDES_FREE(this.war.crafts.tide, at, room) && SIDES_FREE(this.war.crafts.cinder, at, room)
-      && !this.jobs.some((j) => gap(j.at, at) < CRAFT[j.kind].room + room);
+      && !this.jobs.some((j) => !(moon && j.moon === moon && !j.station) && gap(j.at, at) < CRAFT[j.kind].room + room);
   }
 
   /** The nearest moon that nobody mines, not behind the enemy. One without guards may be a little farther away. */
-  private nextMoon(): Moon | undefined {
+  nextMoon(): Moon | undefined {
     const [home, foe] = [HOME[this.side], HOME[otherSide(this.side)]];
     const late = this.war.time > 330;
     return this.war.moons
@@ -358,14 +392,23 @@ export class Commander {
   private buy() {
     // Unfinished stations first
     const idle = this.all('builder').filter((b) => !this.jobOf(b));
-    const open = this.own.find((s) => s.craft!.station && s.craft!.built < 1 && !this.jobs.some((j) => j.station === s));
+    const open = this.own.find((s) => s.craft!.station && s.craft!.built < 1 && !this.jobs.some((j) => j.station === s) && !this.war.heroes.some((h) => h.works?.tends(s)));
     if (open && idle.length) {
       const builder = nearest(idle, open.position)!;
       this.jobs.push({ kind: open.craft!.kind as StationKind, at: { ...open.position }, moon: open.craft!.moon, builder, station: open });
       builder.craft!.order = { do: 'build' };
       return;
     }
+    if (this.kept) {
+      this.saving.base = this.kept;
+      return;
+    }
     const wish = this.wish();
+    if (wish?.kind && YARDS[wish.kind] && this.purse.fleet > IDLE) {
+      const more = Math.max(0, Math.min(this.purse.fleet - IDLE / 2, wish.cost - this.purse.base));
+      this.purse.fleet -= more;
+      this.purse.base += more;
+    }
     if (!wish) {
       this.purse.fleet += this.purse.base;
       this.purse.base = 0;

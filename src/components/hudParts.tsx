@@ -15,13 +15,15 @@ export const Bar: React.FC<{ part: number; whole: number; color: string; label?:
 
 export const Slot: React.FC<{
   hotkey: string; name: string; hint: string; wait: number; total: number; active?: boolean; charge?: number;
+  /** Colour of the charge. */
+  fill?: string;
   /** Lights up because this is a good moment for it. */
   now?: boolean;
   wide?: string;
   /** It would do nothing at the moment. */
   dim?: boolean;
   onDown: () => void; onUp?: () => void;
-}> = ({ hotkey, name, hint, wait, total, active, charge = 0, now, dim, wide = 'w-28', onDown, onUp }) => (
+}> = ({ hotkey, name, hint, wait, total, active, charge = 0, fill = 'bg-amber-400/70', now, dim, wide = 'w-28', onDown, onUp }) => (
   <button
     title={hint}
     onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); onDown(); }}
@@ -29,7 +31,7 @@ export const Slot: React.FC<{
     onPointerCancel={onUp}
     className={`relative h-16 ${wide} ${dim ? 'opacity-60' : ''} overflow-hidden rounded-xl border text-center ${now ? 'border-amber-200 bg-[#4a3a12]' : active ? 'border-cyan-300 bg-[#12384a]' : 'border-slate-600 bg-[#0a1d2a]/90 hover:border-slate-400'}`}
   >
-    {charge > 0 && <span className="absolute inset-x-0 bottom-0 bg-amber-400/70" style={{ height: percent(charge, 1) }} />}
+    {charge > 0 && <span className={`absolute inset-x-0 bottom-0 ${fill}`} style={{ height: percent(charge, 1) }} />}
     {wait > 0 && <span className="absolute inset-x-0 top-0 bg-black/65" style={{ height: percent(wait, total) }} />}
     <span className="relative flex h-full flex-col items-center justify-center gap-0.5">
       <span className="text-[13px] font-semibold leading-tight text-white">{name}</span>

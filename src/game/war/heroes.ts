@@ -7,6 +7,7 @@ import type { Part } from '../zone/parts';
 import type { ZoneShip } from '../zone/zoneData';
 import { buildPilotShip } from '../zone/zoneShips';
 import { type Effects, effectsOf, NOTHING, type Owned, tube } from './items';
+import { type Works, WORKS } from './mason';
 import { Side, TEAM, WAR } from './warData';
 
 export const HERO = {
@@ -56,6 +57,8 @@ export interface Hero {
   hunted: number;
   /** Seconds that parts of the ship are still knocked out by one of them. */
   hurt: Record<Part, number>;
+  /** Hold, mining beam and building sites, only on a Mason. */
+  works: Works | null;
   deaths: number;
   dealt: number;
   /** Hull that came back, collected to show one number for all of it. */
@@ -77,9 +80,16 @@ export const SKILL = {
 const pc = (n: number) => `${Math.round(n * 100)}%`;
 export function upgradeOf(setup: ZoneShip, track: Track): Upgrade {
   if (track === 'guns') return { name: 'Guns', text: (r) => `All your damage up by ${10 * r}%` };
+  if (track === 'rally' && setup.classId === 'works_mason') {
+    return { name: 'Refinery', text: (r) => `Builds a refinery beside a moon, paid by your fleet${r > 1 ? `, ${pc(1 - WORKS.price[r])} cheaper and faster. ${WORKS.miners[r] > 1 ? `${WORKS.miners[r]} miners come` : 'A miner comes'} with it` : ''}` };
+  }
   if (track === 'rally') {
     const { damage, time, shelter } = HERO.rally;
     return { name: 'Rally', text: (r) => `Friendly ships within ${HERO.rally.reach} m do ${pc(damage[r - 1])} more damage and take ${pc(shelter)} less for ${time[r - 1]} s` };
+  }
+  if (setup.classId === 'works_mason') {
+    if (track === 'skill') return { name: setup.skill.name, text: (r) => `Digs crystal near a moon, ${r > 1 ? `${pc(WORKS.dig[r] / WORKS.dig[1] - 1)} faster, ` : ''}${WORKS.seam} times as much at the bright seam. The hold takes ${WORKS.hold[r]}` };
+    return { name: setup.special.name, text: (r) => `Builds a turret in front of you, paid by your fleet. You can keep ${WORKS.turrets[r]}${r > 1 ? `, each ${pc(WORKS.sturdy[r] - 1)} sturdier` : ''}` };
   }
   const own = track === 'skill' ? setup.skill : setup.special;
   const wait = (r: number) => (r > 1 ? `, and it is ready ${pc(1 - SKILL.wait[r])} sooner` : '');
@@ -97,8 +107,9 @@ export function buildHero(id: string, name: string, setup: ZoneShip, side: Side,
   if (side === 'cinder') ship.faction = 'cinder';
   const hero: Hero = {
     ship, setup, side, level: 1, xp: 0, credits: WAR.credits, points: 1, ranks: { guns: 0, skill: 1, special: 1, rally: 0 }, items: [], effects: { ...NOTHING }, damage: 1,
-    jump: noJump(), lastHit: -99, lastShot: -99, calm: true, docked: true, hidden: false, gone: 0, rally: 0, rallyWait: 0, surge: 0, kills: 0, hunted: 0, hurt: { engines: 0, weapons: 0, shields: 0 }, deaths: 0, dealt: 0, back: 0,
+    jump: noJump(), lastHit: -99, lastShot: -99, calm: true, docked: true, hidden: false, gone: 0, rally: 0, rallyWait: 0, surge: 0, kills: 0, hunted: 0, hurt: { engines: 0, weapons: 0, shields: 0 }, deaths: 0, dealt: 0, back: 0, works: null,
   };
+  if (setup.classId === 'works_mason') hero.ranks.rally = 1; // its refinery
   tune(hero, true);
   return hero;
 }
@@ -161,9 +172,9 @@ export function learn(hero: Hero, xp: number): boolean {
 }
 
 export const rallyRank = (level: number) => Math.min(MOST.rally, Math.floor(level / 3));
-/** Whether a point can go into this ability now. Rally opens at levels 3, 6 and 9. */
+/** Whether a point can go into this ability now. Rally opens at levels 3, 6 and 9, and the refinery of a Mason gets better at 3 and 6. */
 export const canRaise = (hero: Hero, track: Track) =>
-  hero.points > 0 && hero.ranks[track] < (track === 'rally' ? rallyRank(hero.level) : MOST[track]);
+  hero.points > 0 && hero.ranks[track] < (track === 'rally' ? Math.min(MOST.rally, rallyRank(hero.level) + (hero.works ? 1 : 0)) : MOST[track]);
 export function raise(hero: Hero, track: Track): boolean {
   if (!canRaise(hero, track)) return false;
   hero.points--;

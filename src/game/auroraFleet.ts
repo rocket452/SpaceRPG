@@ -1,5 +1,5 @@
 /** The Aurora fleet: the strike, heavy and support ships that players and their opponents fly. */
-import { Kit, halves, oval, slice, type V } from './lowPolyKit.ts';
+import { Kit, halves, ngon, oval, slice, type V } from './lowPolyKit.ts';
 
 const TAU = Math.PI * 2;
 export const A = { pearl: 0xfdfbf4, shell: 0xd8e6ea, mist: 0x9db9c2, teal: 0x17b0aa, deep: 0x0f6a7d, night: 0x173847, gold: 0xf7c04a, amber: 0xc98a1c, glow: 0x6ff2ff, warm: 0xfff3b8 };
@@ -70,4 +70,35 @@ export function buildSolace() {
     k.nacelle(2.15, 0.5, -1.2, -4.3, 0.3, [A.pearl, A.shell, A.night], A.gold, A.glow);
   });
   return k.finish('solace');
+}
+
+/** Working ship: a squat hull between two long arms that hold a mining lens, with drums of cargo on its back. */
+export function buildMason() {
+  const k = new Kit();
+  const last = 11, sym = (i: number) => Math.min(i, last - i);
+  k.disc([0, 0, -0.7], halves([[0, 2.2], [0.9, 1.7], [1.5, 0.7], [1.6, -0.6], [1.25, -1.9], [0.6, -2.6], [0, -2.8]]),
+    [[0.95, 0.26], [0.8, 0.52], [0.5, 0.78], [0, 1], [-0.42, 0.74], [-0.6, 0.34]],
+    (l, i) => (l < 0 ? (l === -1 ? A.gold : A.night) : [A.pearl, i % 2 ? A.teal : A.deep, sym(i) === 0 ? A.gold : i % 2 ? A.pearl : A.shell, A.mist, A.night][l]));
+  // the mining lens, held out in front of the hull
+  k.bar([0, 0.05, 1.1], [0, 0.05, 2.5], 0.34, 0.22, A.mist, 6);
+  k.loft([ngon(2.45, 0.5, 8, 0, 0.05), ngon(2.7, 0.78, 8, 0, 0.05), ngon(3.0, 0.7, 8, 0, 0.05)], (_, i) => (i < 0 ? A.night : i % 2 ? A.gold : A.amber));
+  k.ball([0, 0.05, 3.0], 0.56, (r, i) => ((r + i) % 2 ? 0xe8ffff : A.glow), k.glow);
+  // spine between the drums
+  k.truss(0, 1.2, -3.4, -0.6, 0.3, 0.24, 5, A.shell, A.night);
+  k.lamps([[0.45, 1.0, 0.35], [-0.45, 1.0, 0.35], [0.95, 0.72, -0.1], [-0.95, 0.72, -0.1]], 0.1, A.warm);
+  k.both(() => {
+    // arms sweep out from the stern and close in front
+    k.tube([[[1.0, 0, -2.2], 0.5], [[2.1, 0.05, -1.4], 0.62], [[2.75, 0.1, 0.3], 0.58], [[2.55, 0.08, 2.1], 0.46], [[1.75, 0.05, 3.5], 0.3], [[1.0, 0.03, 4.1], 0.05]], 6,
+      (s, i) => (s === 3 ? (i % 2 ? A.gold : A.amber) : s === 4 ? A.night : i % 3 === 0 ? A.teal : i % 3 === 1 ? A.pearl : A.shell), { flat: 0.6 });
+    k.bar([1.3, 0.05, 0.4], [2.6, 0.08, 0.7], 0.2, 0.16, A.mist);
+    // cargo drums
+    const drum = (z: number) => {
+      k.loft([ngon(z + 0.62, 0.4, 8, 0.82, 1.0), ngon(z + 0.5, 0.56, 8, 0.82, 1.0), ngon(z + 0.16, 0.56, 8, 0.82, 1.0), ngon(z - 0.16, 0.56, 8, 0.82, 1.0), ngon(z - 0.5, 0.56, 8, 0.82, 1.0), ngon(z - 0.62, 0.4, 8, 0.82, 1.0)],
+        (s, i) => (i < 0 ? A.night : s === 2 ? (i % 2 ? A.gold : A.amber) : s === 0 || s === 4 ? A.mist : i % 2 ? A.pearl : A.shell));
+    };
+    drum(-1.15); drum(-2.6);
+    k.bar([1.1, -0.1, -1.9], [2.35, -0.42, -2.3], 0.24, 0.18, A.shell);
+    k.nacelle(2.4, -0.45, -0.7, -4.3, 0.38, [A.pearl, A.shell, A.night], A.gold, A.glow);
+  });
+  return k.finish('mason');
 }

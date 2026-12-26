@@ -11,6 +11,7 @@ import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { canRaise, learn, raise, xpToNext } from '../src/game/war/heroes';
 import { ITEMS, ROOM } from '../src/game/war/items';
 import { COLOSSUS, WILD } from '../src/game/war/campData';
+import { MASON, WAR_SHIPS } from '../src/game/war/mason';
 import { WarController } from '../src/game/war/WarController';
 import { CRAFT, HOME, MOONS, SIDES_OF_WAR, WAR_SIZES } from '../src/game/war/warData';
 import { PART_TUNING, PARTS, POINTS, runParts } from '../src/game/zone/parts';
@@ -18,7 +19,7 @@ import { AGAINST, ALL_WEAPONS, arcOn, type Build, fits, hullOf, HULLS, toWeapon,
 import { buy, offers, SHOP, shopOf, whyNot } from '../src/game/zone/shop';
 import { acquire, fitModule, type FitIds, fitOf, missing, moduleOf, MODULES, owns, SLOTS, STANDARD } from '../src/game/zone/modules';
 import { rollRewards, takeReward } from '../src/game/raid/raidRewards';
-import { MOBS, type MobKind, zoneShipFor } from '../src/game/zone/zoneData';
+import { MOBS, type MobKind, ZONE_SHIPS, type ZoneShip, zoneShipFor } from '../src/game/zone/zoneData';
 import { burnOut, drifting } from '../src/game/zone/zoneShips';
 import { ShipModelBuilder } from '../src/game/shipModelBuilder';
 import { loadProgress, newProgress, saveProgress } from '../src/game/zone/zoneProgress';
@@ -794,6 +795,81 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   }
   check('all crystal that a fleet spends is on the list', spent > 8 && Math.abs(start + fleet.mined + changed - fleet.crystal) < 0.01, [spent, start + fleet.mined + changed, fleet.crystal]);
   check('every entry says what it was for', fleet.ledger.length > 0 && fleet.ledger.every((e) => e.what.length > 2));
+}
+
+// The Mason mines and builds with the crystal of its whole fleet
+{
+  const war = new WarController('works_mason', 'even');
+  const engine = war.createEngine();
+  const { player: hero } = war;
+  const works = hero.works!;
+  const fleet = war.commanders.tide;
+  const run = (seconds: number) => {
+    for (let t = 0; t < seconds; t += 1 / 20) engine.update(1 / 20);
+  };
+  const put = (x: number, z: number, heading = 0) => {
+    Object.assign(hero.ship.position, { x, z });
+    hero.ship.rotation.y = heading;
+    hero.ship.speed = hero.ship.targetSpeed = 0;
+    ShipFlightController.initFlightState(hero.ship);
+  };
+  const moon = war.moons.find((m) => m.refinery?.craft!.side === 'tide')!;
+  const beside = (way: number, out: number) => put(moon.def.x + Math.sin(way) * (moon.rim + out), moon.def.z + Math.cos(way) * (moon.rim + out));
+  const { way } = works.seamOf(moon);
+
+  check('only the war knows the Mason', !ZONE_SHIPS.some((s) => s.classId === MASON.classId) && WAR_SHIPS.length === ZONE_SHIPS.length + 1);
+  const strength = (s: ZoneShip) => s.hull + 4 * s.shield;
+  check('the Mason is weaker than every combat ship', ZONE_SHIPS.every((s) => MASON.shield < s.shield && strength(MASON) < strength(s)));
+  check('a captain fights beside it', war.mate?.side === 'tide' && !war.mate.works && !war.heroes[1].works);
+
+  beside(way, 60);
+  war.useSkill(engine);
+  check('the mining beam needs a moon close by', !works.digging);
+  beside(way, 18);
+  war.useSkill(engine);
+  run(4);
+  const rich = works.load;
+  works.load = 0;
+  beside(way + Math.PI * 0.6, 18);
+  run(4);
+  check('the bright seam gives more', rich > works.load * 2 && works.load > 5, [rich, works.load]);
+  for (let i = 0; i < 80 && !works.full; i++) run(1);
+  check('the beam stops when the hold is full', works.full && !works.digging && works.load <= works.hold + 0.01);
+
+  const [mined, load] = [fleet.mined, works.load];
+  put(moon.refinery!.position.x, moon.refinery!.position.z - 20);
+  run(3);
+  check('the crystal goes to the whole fleet', works.load === 0 && works.brought > load - 0.1 && fleet.mined - mined > load && hero.xp > 0);
+  check('and the bar says who brought it', fleet.ledger.some((e) => e.from === 'hero' && Math.abs(e.amount - load) < 1));
+
+  put(230, -430, 0.4);
+  Object.assign(fleet.purse, { base: 10, fleet: 20 });
+  war.useSpecial(engine);
+  check('without crystal the order waits', !!works.order && !works.order.station && fleet.crystal === 30);
+  run(1.2);
+  check('and nothing else is bought until then', fleet.saving.base === fleet.kept && !!fleet.kept);
+  war.useSpecial(engine);
+  check('the same key calls it off', !works.order);
+  Object.assign(fleet.purse, { base: 60, fleet: 60 });
+  war.useSpecial(engine);
+  check('a turret is paid from both purses', !!works.order?.station && Math.abs(fleet.crystal - 25) < 0.01, fleet.crystal);
+  const built = works.order!.station!;
+  run(3);
+  const part = built.craft!.built;
+  put(230, -250);
+  run(3);
+  check('it only grows while the Mason is close', part > 0.2 && Math.abs(built.craft!.built - part) < 0.02, [part, built.craft!.built]);
+  put(230, -430, 0.4);
+  run(10);
+  check('the turret is ready', built.craft!.built === 1 && works.turrets === 1 && !works.order);
+
+  const wild = war.moons.find((m) => war.camps.guardsOf(m))!;
+  put(wild.def.x, wild.def.z - wild.rim - 40);
+  check('no refinery where guards are', typeof works.siteFor('refinery') === 'string');
+  check('and none beside a refinery', (beside(way, 30), typeof works.siteFor('refinery') === 'string'));
+  works.load = 50;
+  works.lose();
+  check('the cargo is lost with the ship', works.load === 0);
 }
 
 // The enemy hero starts at the camps

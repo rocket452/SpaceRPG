@@ -4,7 +4,7 @@ import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { Faction, FiringArc, ModelType, Weapon } from '../types';
 import { getWeaponColorTheme } from '../utils/weaponUtils';
 import { buildLeviathan, buildGenerator } from './leviathanModel';
-import { buildMeridian, buildSolace, buildWisp } from './auroraFleet';
+import { buildMason, buildMeridian, buildSolace, buildWisp } from './auroraFleet';
 import { createLane, createSector } from '../fx/zones';
 import { SUN_MODELS } from './hollowSun/view/sunModels';
 import { CREW_MODELS } from './raid/view/crewModels';
@@ -14,7 +14,7 @@ import { buildWarModel, inCinder } from './war/view/warModels';
 import { isWarModel, WAR_SIZES } from './war/warData';
 import { buildHauler, buildJelly, buildMender, buildRay, buildSkiff, buildLeader, rockGeometry } from './zone/view/mobModels';
 
-const AURORA = { dreadnought: buildMeridian, interceptor: buildWisp, support: buildSolace };
+const AURORA = { dreadnought: buildMeridian, interceptor: buildWisp, support: buildSolace, mason: buildMason };
 const MOB_MODELS = { mob_ray: buildRay, mob_skiff: buildSkiff, mob_leader: buildLeader, mob_hauler: buildHauler, mob_mender: buildMender, mob_jelly: buildJelly, mob_colossus: buildColossus };
 
 export class ShipModelBuilder {
@@ -301,6 +301,7 @@ export class ShipModelBuilder {
       case 'dreadnought':
       case 'interceptor':
       case 'support':
+      case 'mason':
         group.add(faction === 'cinder' ? inCinder(AURORA[modelType]) : AURORA[modelType]());
         this.addVoxelNavLights(group, modelType);
         return group;
@@ -1239,6 +1240,7 @@ export class ShipModelBuilder {
       interceptor: [2.36, 0.57, -1.5],
       dreadnought: [3.54, -0.1, 1.0],
       support: [2.42, 0.5, -1.8],
+      mason: [2.76, -0.45, -1.4],
     };
     const [x, y, z] = spots[modelType] ?? [1.8, 0.2, 1.0];
 
@@ -1294,6 +1296,7 @@ export class ShipModelBuilder {
         return 7.6;
       case 'shield_breaker':
       case 'support':
+      case 'mason':
         return 6.5;
       case 'interceptor':
       case 'bird_of_prey':
@@ -1346,6 +1349,7 @@ export class ShipModelBuilder {
         return 4.0;
       case 'shield_breaker':
       case 'support':
+      case 'mason':
         return 3.6;
       case 'interceptor':
       case 'bird_of_prey':

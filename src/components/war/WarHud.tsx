@@ -6,7 +6,7 @@ import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { canRaise, HERO, MOST, type Track, upgradeOf, xpToNext } from '../../game/war/heroes';
 import { COLOSSUS, WILD } from '../../game/war/campData';
 import { GRADES, itemById, ITEMS, priceOf, ROOM } from '../../game/war/items';
-import type { WarController } from '../../game/war/WarController';
+import type { Moon, WarController } from '../../game/war/WarController';
 import { FLEETS, HOME, type Side, WAR } from '../../game/war/warData';
 import { FlightPanel } from '../FlightPanel';
 import { Bar, FireSlot, GunKeys, PANEL, percent, Slot } from '../hudParts';
@@ -58,10 +58,25 @@ const Camp: React.FC<{ war: WarController; side: Side }> = ({ war, side }) => {
   );
 };
 
+/** The same for a Mason, who has other things to learn. */
+function workHint(war: WarController): string | null {
+  const { works, points, level, calm, ship } = war.player;
+  const far = (m: Moon) => Math.hypot(m.def.x - ship.position.x, m.def.z - ship.position.z);
+  const { crystal } = war.commanders.tide;
+  if (!works || works.order || works.digging) return null;
+  if (works.full && !works.brought) return 'Your hold is full. Fly close to a refinery or your command station, and it unloads by itself.';
+  if (!works.brought) return works.moonNear() ? 'Press E to mine. At the bright seam you get much more.' : `Fly to the moon ${war.moons.filter((m) => m.refinery?.craft!.side === 'tide' && m.left > 0).sort((a, b) => far(a) - far(b))[0]?.def.name ?? 'next to your base'} and press E beside it to mine crystal.`;
+  if (points > 0) return 'You have an upgrade to spend: press 6 to 9.';
+  if (!works.built && crystal >= works.priceOf('turret')) return 'Q builds a turret in front of you, R a refinery beside a moon. Your fleet pays for them.';
+  const next = level < 6 && calm && works.load < 10 && war.commanders.tide.nextMoon();
+  return next && !war.camps.guardsOf(next) ? `${next.def.name} has no refinery yet. Fly there and press R.` : null;
+}
+
 /** What the player should do next, until they know their way around. */
 function hintOf(war: WarController): string | null {
   const hero = war.player;
   if (hero.ship.isDestroyed || war.time > 600) return null;
+  if (hero.works && (hero.items.length || !war.canBuy())) return workHint(war);
   if (hero.points > 0 && hero.level === 1) return 'You have an upgrade to spend: press 6, 7 or 8.';
   if (!hero.items.length && war.canBuy()) return `You have ${nf(hero.credits)} credits: press B to buy an item.`;
   if (war.time < 90 && hero.level === 1) return 'Press J to join your fleet. Enemies lost near you give experience.';
@@ -94,6 +109,8 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
   const icon = 'rounded-lg bg-[#071621]/80 p-2 text-slate-200 hover:bg-[#12384a]';
   const map = window.innerHeight < 660 ? 150 : 184;
   const isWisp = setup.classId === 'vector_dragoon';
+  const { works } = hero;
+  const doing = works?.status();
 
   /** An ability with its upgrades above it. */
   const ability = (track: Track, key: string, button: React.ReactNode) => {
@@ -162,7 +179,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
               </div>
               <div className="mt-1 text-xs leading-snug text-slate-300">
                 {advice ? <b className={`font-semibold ${advice.good ? 'text-emerald-300' : mob.cast ? 'text-amber-300' : 'text-slate-200'}`}>{advice.text}</b> : mob?.mode === 'return' ? 'Going back to its camp'
-                  : foe ? 'The enemy hero. It fights by the same rules as you.' : craft!.built < 1 ? 'Under construction: it takes more damage and cannot do anything yet.'
+                  : foe ? (enemy ? 'The enemy hero. It fights by the same rules as you.' : 'Fights for your fleet while you mine and build.') : craft!.built < 1 ? 'Under construction: it takes more damage and cannot do anything yet.'
                   : !enemy && setup.classId === 'sanctuary_support' && !craft!.station ? 'On your side. E mends it.' : craft!.def.tip}
               </div>
             </div>
@@ -216,15 +233,19 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
           </div>
         </div>
         <div className="flex flex-col items-center gap-2">
-          {hero.rally > 0 ? <div className="rounded-md bg-[#062b28]/85 px-2.5 py-1 text-sm font-semibold text-[#8ff7e0]">Your fleet follows you for {Math.ceil(hero.rally)} s</div>
+          {doing && !alert ? <div className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm font-semibold ${works!.order && !works!.order.station ? 'bg-[#2a1f05]/85 text-amber-200' : 'bg-[#062b28]/85 text-[#8ff7e0]'}`}>{doing}</div>
+            : hero.rally > 0 ? <div className="rounded-md bg-[#062b28]/85 px-2.5 py-1 text-sm font-semibold text-[#8ff7e0]">Your fleet follows you for {Math.ceil(hero.rally)} s</div>
             : alert ? <div className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm font-semibold ${alert.good ? 'bg-[#062318]/85 text-emerald-300' : 'bg-[#2a1405]/85 text-orange-300'}`}>{alert.text}</div>
             : war.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{war.aim}</div>}
           <GunKeys guns={guns} keys onFire={props.onFire} />
           <div className="pointer-events-auto flex gap-2">
             {ability('guns', '6', <FireSlot guns={guns} onFire={props.onFire} />)}
-            {ability('skill', '7', <Slot hotkey={isWisp ? 'Hold E' : 'E'} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={war.skillWait()} total={war.skillTotal()} charge={charge} active={charge > 0} onDown={props.onSkillDown} onUp={props.onSkillUp} />)}
-            {ability('special', '8', <Slot hotkey="Q" name={setup.special.name} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} onDown={props.onSpecial} />)}
-            {ability('rally', '9', <Slot hotkey={ranks.rally ? 'R' : 'From level 3'} name="Rally" hint={upgradeOf(setup, 'rally').text(Math.max(1, ranks.rally))} wait={hero.rallyWait} total={war.rallyTotal()} dim={!ranks.rally} active={hero.rally > 0} onDown={props.onRally} />)}
+            {ability('skill', '7', works ? <Slot hotkey={`E, ${Math.floor(works.load)} of ${works.hold}`} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={0} total={1} charge={works.load / works.hold} fill="bg-[#1f6a72]" active={!!works.digging} dim={!works.digging && (works.full || !works.moonNear())} onDown={props.onSkillDown} />
+              : <Slot hotkey={isWisp ? 'Hold E' : 'E'} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={war.skillWait()} total={war.skillTotal()} charge={charge} active={charge > 0} onDown={props.onSkillDown} onUp={props.onSkillUp} />)}
+            {ability('special', '8', works ? <Slot hotkey={`Q, ${works.priceOf('turret')} crystal`} name={`Turret ${works.turrets}/${works.mostTurrets}`} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} active={works.order?.kind === 'turret'} dim={typeof works.siteFor('turret') === 'string'} onDown={props.onSpecial} />
+              : <Slot hotkey="Q" name={setup.special.name} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} onDown={props.onSpecial} />)}
+            {ability('rally', '9', works ? <Slot hotkey={`R, ${works.priceOf('refinery')} crystal`} name="Refinery" hint={upgradeOf(setup, 'rally').text(ranks.rally)} wait={war.specialWait()} total={war.specialTotal()} active={works.order?.kind === 'refinery'} dim={typeof works.siteFor('refinery') === 'string'} onDown={props.onRally} />
+              : <Slot hotkey={ranks.rally ? 'R' : 'From level 3'} name="Rally" hint={upgradeOf(setup, 'rally').text(Math.max(1, ranks.rally))} wait={hero.rallyWait} total={war.rallyTotal()} dim={!ranks.rally} active={hero.rally > 0} onDown={props.onRally} />)}
           </div>
           <div className="w-full">
             <Bar part={atTop ? 1 : hero.xp} whole={atTop ? 1 : xpToNext(level)} color="#8d6bd6" high="h-3.5" label={atTop ? `Level ${level}, the highest` : `${hero.xp} / ${xpToNext(level)} XP to level ${level + 1}`} />

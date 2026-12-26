@@ -73,6 +73,10 @@ export class WarLabels extends MobLabels<FloatKind> {
     if (!rival.ship.isDestroyed && war.rivalSeen() && gap(rival.ship.position, me.position) < 190) {
       this.plate(camera, rival.ship, `${rival.level}  ${rival.ship.name}`, '#ff9d86', 7, me.targetId === rival.ship.id, true, true, 1, me);
     }
+    const { mate } = war;
+    if (mate && !mate.ship.isDestroyed && gap(mate.ship.position, me.position) < 190) {
+      this.plate(camera, mate.ship, `${mate.level}  ${mate.ship.name}`, FLEETS.tide.color, 7, me.targetId === mate.ship.id, true, false, 1, me);
+    }
     this.rise(dt, camera, war.floats);
   }
 

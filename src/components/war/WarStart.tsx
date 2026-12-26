@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { PLAYABLE_SHIP_ARCHETYPES } from '../../game/ShipArchetypeDefinitions';
+import { WAR_SHIPS } from '../../game/war/mason';
 import { FLEETS, LEVELS, type LevelId } from '../../game/war/warData';
-import { ZONE_SHIPS } from '../../game/zone/zoneData';
+import { classOf } from '../../game/zone/zoneShips';
 import { FullscreenButton } from '../FullscreenButton';
 import { useShipStages } from '../shipStages';
 
@@ -10,9 +10,9 @@ const KEPT = 'spacerpg.war';
 export function loadChoice(): WarChoice {
   try {
     const { classId, level } = JSON.parse(localStorage.getItem(KEPT) ?? '{}');
-    return { classId: ZONE_SHIPS.find((s) => s.classId === classId)?.classId ?? ZONE_SHIPS[0].classId, level: LEVELS.find((l) => l.id === level)?.id ?? 'calm' };
+    return { classId: WAR_SHIPS.find((s) => s.classId === classId)?.classId ?? WAR_SHIPS[0].classId, level: LEVELS.find((l) => l.id === level)?.id ?? 'calm' };
   } catch {
-    return { classId: ZONE_SHIPS[0].classId, level: 'calm' };
+    return { classId: WAR_SHIPS[0].classId, level: 'calm' };
   }
 }
 
@@ -21,11 +21,13 @@ const PART: Record<string, string> = {
   vanguard_brawler: 'Leads from the front. Its broadsides wear down stations and battleships, and it can take a beating.',
   vector_dragoon: 'Hunts miners and lone ships, and breaks stations with a charged plasma shot. Do not stay in a crowd.',
   sanctuary_support: 'Keeps the fleet alive. Its beam jumps from ship to ship, and its wave repairs everybody near it.',
+  works_mason: 'Helps with work instead of guns. Everything you mine goes to your whole fleet, and what you build is paid from there. Your guns and shields are weak, so a captain of your fleet does the fighting.',
 };
 const ABILITIES: Record<string, [string, string]> = {
   vanguard_brawler: ['Evens out your shields and restores part of them', 'Drops a mine that hurts everything around it'],
   vector_dragoon: ['Hold to charge, release to fire along the nose', 'Pushes you over, and your guns hit harder for a while'],
   sanctuary_support: ['Repairs you or the friendly ship you picked', 'Repairs you and every friendly ship near you'],
+  works_mason: ['Digs crystal out of a moon. Bring it to a refinery', 'Builds a turret in front of you'],
 };
 const RULES: [string, string][] = [
   ['Two computer commanders', 'mine crystal, build stations and send out fleets. You do not give orders.'],
@@ -50,12 +52,12 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
     } catch { /* it only remembers the choice */ }
     onStart(final);
   };
-  const stages = useShipStages(ZONE_SHIPS.map((s) => {
-    const { modelType, faction } = PLAYABLE_SHIP_ARCHETYPES[s.classId as keyof typeof PLAYABLE_SHIP_ARCHETYPES];
+  const stages = useShipStages(WAR_SHIPS.map((s) => {
+    const { modelType, faction } = classOf(s);
     return { model: modelType, faction };
-  }), ZONE_SHIPS.findIndex((s) => s.classId === choice.classId));
+  }), WAR_SHIPS.findIndex((s) => s.classId === choice.classId));
   const level = LEVELS.find((l) => l.id === choice.level)!;
-  const chosen = ZONE_SHIPS.find((z) => z.classId === choice.classId)!;
+  const chosen = WAR_SHIPS.find((z) => z.classId === choice.classId)!;
 
   return (
     <div className="absolute inset-0 z-50 overflow-y-auto bg-[#06131d]/95 text-slate-100">
@@ -72,7 +74,7 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
         </div>
 
         <div className="grid auto-cols-fr grid-flow-col gap-3" role="radiogroup" aria-label="Ship">
-          {ZONE_SHIPS.map((ship, i) => {
+          {WAR_SHIPS.map((ship, i) => {
             const on = ship.classId === choice.classId;
             return (
               <button key={ship.classId} role="radio" aria-checked={on} onClick={() => pick({ classId: ship.classId })} onDoubleClick={() => start(ship.classId)}
@@ -91,7 +93,8 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
           <div className="space-y-1.5">
             <p className="text-[15px] leading-snug text-slate-100">{PART[choice.classId]}</p>
             {ABILITIES[choice.classId].map((text, i) => <p key={text}><b className="text-white">{['E', 'Q'][i]} {i ? chosen.special.name : chosen.skill.name}.</b> {text}.</p>)}
-            <p><b className="text-white">R Rally.</b> From level 3, ships near you hit harder and take less damage for a while.</p>
+            {choice.classId === 'works_mason' ? <p><b className="text-white">R Refinery.</b> Builds a refinery beside a moon, and miners bring its crystal in.</p>
+              : <p><b className="text-white">R Rally.</b> From level 3, ships near you hit harder and take less damage for a while.</p>}
           </div>
           <div className="grid grid-cols-2 content-start gap-x-5 gap-y-2 text-[13px]">
             {RULES.map(([what, more]) => <p key={what} className="border-l-2 border-cyan-300/50 pl-2.5 leading-snug"><b className="text-white">{what}</b> {more}</p>)}

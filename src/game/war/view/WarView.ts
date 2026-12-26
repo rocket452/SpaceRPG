@@ -14,6 +14,7 @@ import type { WarController } from '../WarController';
 import { CRAFT, type CraftKind, FLEETS, HOME, type Side } from '../warData';
 import { poseColossus } from './colossusModel';
 import { buildWarModel } from './warModels';
+import { SeamMark } from './SeamMark';
 import { WarLabels } from './WarLabels';
 import { WarScenery } from './WarScenery';
 
@@ -32,9 +33,11 @@ export class WarView implements MapView {
   private readonly lamp = new THREE.HemisphereLight(0xb4d8ee, 0x2f4766, 1.5);
   private readonly ring = createSector(4, 4.7, 0, Math.PI * 2, 0xffffff);
   /** Around heroes who lead the ships near them. */
-  private readonly rallies = [0, 1].map(() => createSector(HERO.rally.reach - 0.8, HERO.rally.reach, 0, Math.PI * 2, 0xffffff));
+  private readonly rallies = [0, 1, 2].map(() => createSector(HERO.rally.reach - 0.8, HERO.rally.reach, 0, Math.PI * 2, 0xffffff));
   /** Ground that the wild ones marked, and where to be. */
   private readonly marks: MobMarks;
+  /** Only for a Mason. */
+  private readonly seam: SeamMark | null;
   private readonly before: { fog: THREE.Scene['fog'] };
 
   constructor(private readonly scene: THREE.Scene, container: HTMLElement, private readonly war: WarController) {
@@ -44,6 +47,8 @@ export class WarView implements MapView {
     ], ICE);
     this.scenery = new WarScenery(war);
     this.marks = new MobMarks(war.camps);
+    this.seam = war.player.works ? new SeamMark() : null;
+    if (this.seam) this.group.add(this.seam.group);
     [this.ring, ...this.rallies].forEach((mesh) => (mesh.rotation.x = -Math.PI / 2));
     this.group.add(this.sky.group, this.scenery.group, this.lamp, this.ring, ...this.rallies, this.marks.group);
     scene.add(this.group);
@@ -139,6 +144,7 @@ export class WarView implements MapView {
     const me = war.player.ship;
     this.sky.update(dt, camera.position, me.position);
     this.scenery.update(war);
+    this.seam?.update(war, dt);
 
     const target = war.find(me.targetId);
     this.ring.visible = !!target;
@@ -155,7 +161,7 @@ export class WarView implements MapView {
     this.marks.update(target, target?.mob ? war.camps.gapOf(target) : null);
     this.rallies.forEach((mesh, i) => {
       const hero = war.heroes[i];
-      mesh.visible = hero.rally > 0 && !hero.ship.isDestroyed;
+      mesh.visible = !!hero && hero.rally > 0 && !hero.ship.isDestroyed;
       if (!mesh.visible) return;
       mesh.position.set(hero.ship.position.x, -0.5, hero.ship.position.z);
       lightZone(mesh, new THREE.Color(FLEETS[hero.side].color).getHex(), 0.05, 0.5 * Math.min(1, hero.rally), false);

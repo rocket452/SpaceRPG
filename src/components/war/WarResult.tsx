@@ -7,9 +7,14 @@ export const WarResult: React.FC<{ war: WarController; onAgain: () => void; onSe
   const { won } = war.result!;
   const sum = (list: Partial<Record<CraftKind, number>>, stations: boolean) => Object.entries(list).reduce((n, [kind, count]) => n + (isStation(kind as CraftKind) === stations ? count! : 0), 0);
   const heroOf = (side: Side) => war.heroes.find((h) => h.side === side)!;
+  const { works } = war.player;
   const n = (value: number) => Math.round(value).toLocaleString('en-US');
   const rows: [string, (side: Side) => string][] = [
     ['Hero', (s) => `${heroOf(s).setup.title}, level ${heroOf(s).level}`],
+    ...(works ? [
+      ['Crystal brought by the hero', (s) => (s === 'tide' ? n(works.brought) : '0')],
+      ['Built by the hero', (s) => (s === 'tide' ? n(works.built) : '0')],
+    ] as [string, (side: Side) => string][] : []),
     ['Destroyed by the hero', (s) => n(heroOf(s).kills)],
     ['Damage by the hero', (s) => n(heroOf(s).dealt)],
     ['Hero lost', (s) => `${heroOf(s).deaths} ${heroOf(s).deaths === 1 ? 'time' : 'times'}`],

@@ -7,6 +7,8 @@ const SHORT: Record<string, string> = {
   brawler_starboard_pulse_battery: 'Right guns',
   dragoon_omnidirectional_turret: 'Turret',
   support_defensive_phaser: 'Light guns',
+  mason_turret: 'Light turret',
+  mason_cutter: 'Bow cutter',
   carrier_twin_pdc: 'Twin cannons',
   recon_light_pulse: 'Light guns',
   furtive_disruptor_pulse: 'Cannon',

@@ -19,7 +19,7 @@ import { SpaceCombatEngine } from '../spaceCombatEngine';
 import type { FloatKind, FloatText } from '../zone/HuntingZoneController';
 import { type Part, PART_NAMES, PART_TUNING, PARTS } from '../zone/parts';
 import { AGAINST } from '../zone/shipyard';
-import { ZONE_SHIPS, zoneShipFor } from '../zone/zoneData';
+import { ZONE_SHIPS } from '../zone/zoneData';
 import { COLOSSUS } from './campData';
 import { Camps } from './Camps';
 import { Captain } from './captain';
@@ -28,9 +28,10 @@ import { bearing, buildCraft, clamp, gap, health, roll, type Spot, wrap } from '
 import type { Fleet } from './Fleet';
 import { buildHero, HERO, type Hero, learn, SKILL, tune } from './heroes';
 import { type Item, priceOf } from './items';
+import { warShipFor, WORKS, Works } from './mason';
 import { makeRoom, muzzle, runCraft } from './unitAi';
 import {
-  beltAt, BELTS, type CraftKind, FLEETS, type Gun, HOME, LEVELS, type LevelId, type MoonDef, MOONS, otherSide, RIVALS, type Side, SIDES_OF_WAR, TEAM, WAR,
+  beltAt, BELTS, type CraftKind, FLEETS, type Gun, HOME, LEVELS, type LevelId, type MoonDef, MOONS, MATES, otherSide, RIVALS, type Side, SIDES_OF_WAR, TEAM, WAR,
 } from './warData';
 
 export interface Moon {
@@ -58,7 +59,7 @@ export class WarController implements OpenMap {
   readonly commanders: Record<Side, Commander>;
   readonly moons: Moon[];
   readonly rocks: Asteroid[];
-  /** The player's first. */
+  /** The player's first, then the enemy's, then the captain who fights beside a Mason. */
   readonly heroes: Hero[];
   readonly camps: Camps;
   readonly fleetOf = new Map<ShipEntity, Fleet>();
@@ -104,13 +105,22 @@ export class WarController implements OpenMap {
       }
     });
 
-    const setup = zoneShipFor(shipId);
+    const setup = warShipFor(shipId);
     const others = ZONE_SHIPS.filter((s) => s !== setup);
-    const foe = rival ? zoneShipFor(rival) : others[Math.floor(Math.random() * others.length)];
+    const foe = rival ? warShipFor(rival) : others[Math.floor(Math.random() * others.length)];
     this.me = buildHero('player', setup.title, setup, 'tide', true);
     const enemy = buildHero('rival', RIVALS[foe.classId], foe, 'cinder', false);
     this.heroes = [this.me, enemy];
+    this.heroes.forEach((hero) => hero.setup.classId === 'works_mason' && (hero.works = new Works(this, hero)));
     this.captains = [new Captain(this, enemy, this.level.skill)];
+    if (this.me.works) {
+      // Somebody has to face the enemy hero
+      const fit = others.filter((s) => s !== foe && s.classId !== 'works_mason');
+      const own = fit[Math.floor(Math.random() * fit.length)];
+      const mate = buildHero('mate', MATES[own.classId], own, 'tide', false);
+      this.heroes.push(mate);
+      this.captains.push(new Captain(this, mate, WORKS.mate));
+    }
     if (autopilot !== undefined) this.captains.push(new Captain(this, this.me, autopilot));
 
     this.heroes.forEach((hero) => this.home(hero));
@@ -135,7 +145,7 @@ export class WarController implements OpenMap {
   }
 
   createEngine(): SpaceCombatEngine {
-    const engine = new SpaceCombatEngine(this.me.ship, [this.heroes[1].ship, ...this.all]);
+    const engine = new SpaceCombatEngine(this.me.ship, [...this.heroes.slice(1).map((h) => h.ship), ...this.all]);
     // The engine adds power controllers, which would change the speeds and damage set for the war
     [this.me.ship, ...engine.enemies].forEach((ship) => delete ship.powerController);
     engine.asteroids = this.rocks;
@@ -203,7 +213,7 @@ export class WarController implements OpenMap {
     if (ship.isDestroyed) return 0;
     if (craft) return craft.built < 1 ? 0 : craft.def.power * (0.35 + 0.65 * health(ship)) * (craft.side === 'wild' ? 1 : this.commanders[craft.side].gunsUp);
     const hero = this.heroOf(ship)!;
-    return (120 + 36 * hero.level) * (0.3 + 0.7 * health(ship));
+    return (hero.works ? 0.5 : 1) * (120 + 36 * hero.level) * (0.3 + 0.7 * health(ship));
   }
   might(side: Side, at: Spot, reach: number): number {
     const close = (s: ShipEntity) => gap(s.position, at) < reach;
@@ -638,6 +648,7 @@ export class WarController implements OpenMap {
     hero.gone = 0;
     hero.deaths++;
     hero.rally = hero.surge = 0;
+    hero.works?.lose();
     this.engine.emitEffect({ kind: 'explosion', position: { ...ship.position }, size: 8, shipId: ship.id });
     this.noise(ship.position, 'boom', 0, () => soundManager.playExplosion());
     const winners = this.heroesOf(otherSide(hero.side)).filter((h) => h.ship === by || gap(h.ship.position, ship.position) < WAR.xpReach);
@@ -648,6 +659,7 @@ export class WarController implements OpenMap {
     });
     this.heroes.forEach((h) => h.ship.targetId === ship.id && this.nextTarget(h));
     if (hero === this.me) this.show('Your ship was lost', 'You launch again from the command station', '#ff8d7a', 4);
+    else if (hero.side === 'tide') this.tell('tide', `We lost the ship of ${ship.name}. Back in ${Math.round(this.respawnTime(hero))} seconds.`, true);
     else this.show(`${ship.name} was shot down`, `Back in ${Math.round(this.respawnTime(hero))} s`, '#8ff7e0', 4);
     this.revision++;
   }
@@ -669,6 +681,7 @@ export class WarController implements OpenMap {
 
   teach(hero: Hero, xp: number, at: Spot) {
     if (!xp || hero.level >= HERO.maxLevel) return;
+    if (hero === this.mate) xp *= WORKS.green;
     const up = learn(hero, xp);
     if (hero !== this.me) return;
     this.say({ x: at.x, y: 3, z: at.z }, `+${xp} XP`, 'xp');
@@ -680,6 +693,7 @@ export class WarController implements OpenMap {
   }
   pay(hero: Hero, credits: number, at: Spot) {
     if (!credits) return;
+    if (hero === this.mate) credits *= WORKS.green;
     hero.credits += credits;
     if (hero === this.me) this.say({ x: at.x, y: 0.5, z: at.z }, `+${credits} credits`, 'loot');
   }
@@ -724,6 +738,7 @@ export class WarController implements OpenMap {
     hero.rallyWait = Math.max(0, hero.rallyWait - dt);
     hero.rally = Math.max(0, hero.rally - dt);
     hero.surge = Math.max(0, hero.surge - dt);
+    if (!this.result) hero.works?.update(dt);
     PARTS.forEach((part) => {
       if (hero.hurt[part] <= 0) return;
       hero.hurt[part] = Math.max(0, hero.hurt[part] - dt);
@@ -867,6 +882,7 @@ export class WarController implements OpenMap {
   useSkill(engine: SpaceCombatEngine, hero: Hero = this.me): boolean {
     const { ship, setup, ranks } = hero;
     if (ship.isDestroyed) return false;
+    if (hero.works) return hero.works.mine();
     if (setup.classId === 'vanguard_brawler') {
       if (!engine.useAbility(ship, 'distribute_shields')) return false;
       const most = SIDES.reduce((sum, s) => sum + ship.shields[s].max, 0);
@@ -898,12 +914,13 @@ export class WarController implements OpenMap {
   skillWait = (hero: Hero = this.me): number => Math.max(0, ...this.skillParts(hero).map((w) => w.currentCooldown));
   skillTotal = (hero: Hero = this.me): number => Math.max(0, ...this.skillParts(hero).map((w) => w.cooldown));
   private specialOf = (hero: Hero) => hero.ship.abilities.find((a) => a.id === hero.setup.special.ability)!;
-  specialWait = (hero: Hero = this.me): number => this.specialOf(hero).currentCooldown;
-  specialTotal = (hero: Hero = this.me): number => this.specialOf(hero).cooldown;
+  specialWait = (hero: Hero = this.me): number => hero.works?.wait ?? this.specialOf(hero).currentCooldown;
+  specialTotal = (hero: Hero = this.me): number => hero.works ? hero.setup.special.cooldown : this.specialOf(hero).cooldown;
 
   useSpecial(engine: SpaceCombatEngine, hero: Hero = this.me): boolean {
     const { ship, setup, ranks } = hero;
     if (ship.isDestroyed || this.specialWait(hero) > 0) return false;
+    if (hero.works) return hero.works.build('turret');
     const rank = ranks.special;
     if (setup.classId === 'sanctuary_support') {
       this.specialOf(hero).currentCooldown = this.specialOf(hero).cooldown;
@@ -932,6 +949,7 @@ export class WarController implements OpenMap {
 
   /** The call that makes a hero the leader of the ships around it. */
   callRally(hero: Hero = this.me): boolean {
+    if (hero.works) return hero.works.build('refinery');
     const rank = hero.ranks.rally;
     const { ship } = hero;
     if (!rank || hero.rallyWait > 0 || ship.isDestroyed) return false;
@@ -1025,6 +1043,10 @@ export class WarController implements OpenMap {
       this.crafts[otherSide(side)].forEach((s) => (s.craft!.seen = eyes.some((e) => gap(e, s.position) < WAR.sight) || (s.craft!.station && s.craft!.seen)));
     });
   }
+  /** The captain beside a Mason. */
+  get mate(): Hero | undefined {
+    return this.heroes[2];
+  }
   /** The player's side sees the enemy hero. */
   rivalSeen(): boolean {
     const { ship } = this.heroes[1];
@@ -1065,6 +1087,10 @@ export class WarController implements OpenMap {
     const craft = builder.craft!;
     if (this.time < craft.wait || !this.near(station.position)) return;
     craft.wait = this.time + 0.9;
+    this.weldWith(builder, station);
+  }
+  weldWith(builder: ShipEntity, station: ShipEntity) {
+    if (!this.near(station.position)) return;
     const way = Math.random() * Math.PI * 2;
     const out = station.craft!.def.room * 0.5 * Math.random();
     const at = { x: station.position.x + Math.sin(way) * out, y: roll(0, 4), z: station.position.z + Math.cos(way) * out };
@@ -1072,9 +1098,9 @@ export class WarController implements OpenMap {
     this.engine.createImpactSparks(at, '#ffd98a', 5);
   }
   /** A miner cuts crystal out of a moon. */
-  drill(ship: ShipEntity, moon: Moon) {
+  drill(ship: ShipEntity, moon: Moon, seam?: number) {
     if (!this.near(ship.position)) return;
-    const way = bearing(moon.def, ship.position) + roll(-0.12, 0.12);
+    const way = (seam ?? bearing(moon.def, ship.position)) + roll(-0.12, 0.12);
     const at = { x: moon.def.x + Math.sin(way) * moon.rim, y: -1.5, z: moon.def.z + Math.cos(way) * moon.rim };
     this.engine.beamEffects.push({ id: `war_drill_${++this.serial}`, shooterId: ship.id, sourcePos: { ...ship.position }, targetPos: at, color: moon.def.color, thickness: 0.45, duration: 1.2, maxDuration: 1.2, style: 'siphon' });
     this.engine.createImpactSparks(at, moon.def.color, 4);

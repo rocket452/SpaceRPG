@@ -376,6 +376,65 @@ export const PLAYABLE_SHIP_ARCHETYPES: Record<string, ShipArchetypeDefinition> =
   },
 
   // -------------------------------------------------------------------------
+  // 7b. The Mason (mining and building ship of Glass Moons, see war/mason.ts)
+  // -------------------------------------------------------------------------
+  works_mason: {
+    id: 'works_mason',
+    name: 'The Mason',
+    faction: 'federation',
+    modelType: 'mason',
+    assetModelPath: '',
+    description: 'Mines crystal, carries it to a refinery and builds turrets and refineries. It is armed with little more than its tools.',
+    maxHull: 900,
+    maxShieldPerArc: 220,
+    mass: 1900,
+    turnRate: 30,
+    maxSpeed: 13,
+    acceleration: 5.5,
+    defaultPower: { weapons: 50, shields: 70, engines: 70, auxiliary: 80 },
+
+    hardpoints: [
+      {
+        id: 'mason_turret',
+        name: 'Light Turret',
+        weaponType: 'phaser_beam',
+        baseDamage: 22,
+        cooldown: 3,
+        currentCooldown: 0,
+        energyCost: 6,
+        range: 90,
+        color: '#7dd3fc',
+        isTorpedo: false,
+        thickness: 0.9,
+        soundName: 'phaser',
+        arcAngleDegrees: 360,
+        localFacingAngle: 0,
+        localPosition: { x: 0, y: 1.4, z: -0.6 },
+      },
+      {
+        id: 'mason_cutter',
+        name: 'Bow Cutter',
+        weaponType: 'disruptor_beam',
+        baseDamage: 32,
+        cooldown: 4.5,
+        currentCooldown: 0,
+        energyCost: 8,
+        range: 90,
+        color: '#fbbf24',
+        isTorpedo: false,
+        thickness: 1.4,
+        soundName: 'phaser',
+        arcAngleDegrees: 90,
+        localFacingAngle: 0,
+        localPosition: { x: 0, y: 0, z: 3.4 },
+      },
+    ],
+    get weaponSlots(): Weapon[] {
+      return this.hardpoints.map((hp) => new WeaponHardpoint(hp).toWeapon());
+    },
+  },
+
+  // -------------------------------------------------------------------------
   // 8. Raid Boss: Omega Leviathan Dreadnought (Stationary MMO Raid Boss)
   // -------------------------------------------------------------------------
   omega_leviathan_boss: {

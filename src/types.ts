@@ -112,6 +112,7 @@ export type WarModel =
 export type ModelType =
   | 'dreadnought'
   | 'interceptor'
+  | 'mason'
   | 'shield_breaker'
   | 'carrier'
   | 'micro_recon'

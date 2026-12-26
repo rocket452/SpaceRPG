@@ -19,6 +19,11 @@ export const RIVALS: Record<string, string> = {
   vanguard_brawler: 'Captain Bram Oduya', vector_dragoon: 'Captain Kessa Dray', sanctuary_support: 'Captain Iven Sorrel',
 };
 
+/** They fight for the player's fleet while the player flies a Mason. */
+export const MATES: Record<string, string> = {
+  vanguard_brawler: 'Captain Nela Brandt', vector_dragoon: 'Captain Tomas Rill', sanctuary_support: 'Captain Odile Kerr',
+};
+
 export const WAR = {
   edge: 640,                 // ships are turned back here
   dock: 98,                  // around the command station: heroes are repaired and can buy, ships repair more slowly
@@ -229,7 +234,7 @@ export const SITES: Record<'shipyard' | 'drydock' | 'lab' | 'turret', [number, n
 export const RALLY: [number, number] = [0, 128];
 
 export const LEVELS = [
-  { id: 'calm', name: 'Easy', text: 'The enemy earns less, and its captain is slow.', income: 0.74, skill: 0.5 },
+  { id: 'calm', name: 'Easy', text: 'The enemy earns less, and its captain is slow.', income: 0.66, skill: 0.5 },
   { id: 'even', name: 'Normal', text: 'Both fleets are equal. You make the difference.', income: 1, skill: 0.8 },
   { id: 'hard', name: 'Hard', text: 'The enemy earns more, and its captain is good.', income: 1.18, skill: 1 },
 ] as const;

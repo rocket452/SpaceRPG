@@ -155,6 +155,11 @@ export const WarMap: React.FC<WarMapProps> = ({ war, size, whole = false, onFly 
       dot(rival.position.x, rival.position.z, 5, '#ffffff');
       dot(rival.position.x, rival.position.z, 3.6, '#ff4a3a');
     }
+    const mate = war.mate?.ship;
+    if (mate && !mate.isDestroyed) {
+      dot(mate.position.x, mate.position.z, 5, '#ffffff');
+      dot(mate.position.x, mate.position.z, 3.6, '#2fb7c9');
+    }
     if (whole) SIDES_OF_WAR.forEach((side) => {
       const [px, py] = at(HOME[side].x, HOME[side].z);
       text(side === 'tide' ? 'Your base' : 'Enemy base', px, py + (side === 'tide' ? WAR.dock * scale + 15 : -WAR.dock * scale - 6), TINT[side], 700, 13);

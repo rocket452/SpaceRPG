@@ -39,6 +39,7 @@ const ENGINES: Partial<Record<ModelType, Engines>> = {
   interceptor: { nozzles: [[2.13, 0.57, -3.95], [-2.13, 0.57, -3.95], [0, 0.02, -1.75]], width: 0.42 },
   dreadnought: { nozzles: [[3.15, -0.1, -3.4], [-3.15, -0.1, -3.4], [0, 0.02, -4.5]], width: 0.62 },
   support: { nozzles: [[2.15, 0.5, -4.3], [-2.15, 0.5, -4.3]], width: 0.52 },
+  mason: { nozzles: [[2.4, -0.45, -4.3], [-2.4, -0.45, -4.3]], width: 0.55 },
   raid_bulwark: { nozzles: [[3.2, 0.1, -5.1], [-3.2, 0.1, -5.1]], width: 0.6 },
   raid_vesper: { nozzles: [[0.85, 0.06, -5.2], [-0.85, 0.06, -5.2]], width: 0.42 },
   raid_javelin: { nozzles: [[1.47, -0.12, -4.1], [-1.47, -0.12, -4.1], [0, 0.02, -3.4]], width: 0.42 },

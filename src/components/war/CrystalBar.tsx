@@ -12,7 +12,7 @@ const FRESH = 3.5;
 /** The crystal of the player's fleet: how much there is, what it is saved for, and what it was just spent on. */
 export const CrystalBar: React.FC<{ war: WarController }> = ({ war }) => {
   const [open, setOpen] = useState(false);
-  const { ledger, saving, purse, crystal, rate, research } = war.commanders.tide;
+  const { ledger, saving, purse, crystal, rate, research, kept } = war.commanders.tide;
   const latest = (from: Purse | 'hero') => [...ledger].reverse().find((e) => e.from === from && war.time - e.at < FRESH);
   const sign = (amount: number) => `${amount < 0 ? '\u2212' : '+'}${nf(Math.abs(amount))}`;
   const brought = latest('hero');
@@ -20,13 +20,15 @@ export const CrystalBar: React.FC<{ war: WarController }> = ({ war }) => {
   const chip = (from: Purse, label: string) => {
     const now = latest(from);
     const next = saving[from];
+    // An order of the player is paid from everything there is
+    const have = next === kept ? crystal : purse[from];
     const box = 'relative h-6 min-w-0 flex-1 overflow-hidden rounded-md px-2 text-left text-xs leading-6 whitespace-nowrap';
     if (now) return <span key={now.id} className={`${box} font-bold ${now.amount < 0 ? 'bg-amber-300 text-slate-950' : 'bg-[#8ff7e0] text-slate-950'}`}>{sign(now.amount)} {now.what}</span>;
     if (typeof next === 'string') return <span className={`${box} bg-black/40 text-slate-400`} title={label}>{next}</span>;
     return (
       <span className={`${box} bg-black/40 text-slate-200`} title={`${label}: saving for ${next.what}`}>
-        <i className="absolute inset-y-0 left-0 bg-[#1f6a72]" style={{ width: `${Math.min(100, (purse[from] / next.cost) * 100)}%` }} />
-        <span className="relative flex justify-between gap-2"><span className="truncate">{next.what}</span><span className="tabular-nums text-slate-300">{nf(Math.min(purse[from], next.cost))}/{next.cost}</span></span>
+        <i className="absolute inset-y-0 left-0 bg-[#1f6a72]" style={{ width: `${Math.min(100, (have / next.cost) * 100)}%` }} />
+        <span className="relative flex justify-between gap-2"><span className="truncate">{next.what}</span><span className="tabular-nums text-slate-300">{nf(Math.min(have, next.cost))}/{next.cost}</span></span>
       </span>
     );
   };
@@ -46,8 +48,8 @@ export const CrystalBar: React.FC<{ war: WarController }> = ({ war }) => {
         className="flex w-full items-center gap-2 rounded-md hover:brightness-125">
         <Gem size={15} className="shrink-0 text-[#8ff7e0]" />
         <span className="min-w-9 text-left text-base font-bold leading-6 tabular-nums text-white">{nf(crystal)}</span>
-        <span className={`w-[82px] whitespace-nowrap text-left text-xs tabular-nums ${brought ? 'font-bold text-[#8ff7e0]' : 'text-slate-300'}`}>
-          {brought ? `${sign(brought.amount)} from you` : `+${Math.round(rate / 5) * 5} a minute`}
+        <span className={`w-[88px] whitespace-nowrap text-left text-xs tabular-nums ${brought ? `font-bold ${brought.amount < 0 ? 'text-amber-300' : 'text-[#8ff7e0]'}` : 'text-slate-300'}`}>
+          {brought ? `${sign(brought.amount)} ${brought.amount < 0 ? brought.what : 'from you'}` : `+${Math.round(rate / 5) * 5} a minute`}
         </span>
         {chip('base', 'For the base')}
         {chip('fleet', 'For the fleet')}
@@ -59,7 +61,7 @@ export const CrystalBar: React.FC<{ war: WarController }> = ({ war }) => {
             <div className="mb-1 font-semibold text-white">Used for</div>
             {[...ledger].reverse().map((e) => (
               <div key={e.id} className="flex gap-2 leading-5"><span className={`w-9 text-right font-semibold tabular-nums ${e.amount < 0 ? 'text-amber-300' : 'text-[#8ff7e0]'}`}>{sign(e.amount)}</span>
-                <span className="truncate text-slate-200">{e.what}{e.where ? `, ${e.where}` : ''}</span></div>
+                <span className="truncate text-slate-200">{e.what}{e.from === 'hero' && e.amount < 0 ? ', yours' : ''}{e.where ? `, ${e.where}` : ''}</span></div>
             ))}
             {!ledger.length && <div className="text-slate-400">Nothing yet</div>}
           </div>
