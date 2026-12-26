@@ -27,6 +27,8 @@ export const OPENING = {
   patience: 70,
   /** A Mason has so many seconds to build the refinery itself. */
   mason: 50,
+  /** It has hardly any guns, so its fleet starts with this many more frigates, and they see to the pirates at once. */
+  escort: 1,
 };
 const MOON: Record<Side, string> = { tide: 'thistle', cinder: 'coalbright' };
 
@@ -65,7 +67,7 @@ export class Opening {
     return this.commander.side;
   }
   /** A Mason sees to the refinery itself. */
-  private get mason() {
+  get mason() {
     return this.war.heroes.find((h) => h.side === this.side && h.works);
   }
   /** Between the base and the pirates, this far from the base. */
@@ -125,10 +127,10 @@ export class Opening {
     const { war, side, moon, commander } = this;
     const { name } = moon.def;
     const tell = (text: string, important = false) => war.tell(side, text, important);
-    const { mason, mate } = { mason: this.mason, mate: war.mate };
+    const { mason } = this;
     if (!this.told) {
       this.told = true;
-      if (mason) tell(`${mate ? mate.ship.name : 'Our captain'} clears out the pirates at ${name}. Follow, and build our second refinery there.`);
+      if (mason) tell(`Our frigates clear out the pirates at ${name}. Follow them, and build our second refinery there.`);
       else tell(`Captain, clear the pirate pack at ${name}, so that we can set up our second refinery there. A builder waits right behind you.`);
     }
     const works = moon.refinery && !moon.refinery.isDestroyed ? moon.refinery : null;
@@ -177,10 +179,9 @@ export class Opening {
     const at = ['clear', 'build', 'mine', 'done'].indexOf(step);
     const mark = (text: string, done: boolean, now: boolean) => ({ text, done, now });
     const far = gap(hero.ship.position, site.def);
-    const { mate } = war;
     let tip: string | null = null;
     if (step === 'clear') {
-      if (hero.works) tip = far > 90 ? 'J flies you there. Your own guns are weak, stay behind your captain.' : 'Stay behind your captain. E mines crystal while you wait.';
+      if (hero.works) tip = far > 90 ? 'J flies you there. Your own guns are weak, stay behind the frigates.' : 'Stay behind the frigates. E mines crystal while you wait.';
       else if (far > 78 && hero.calm) tip = hero.points > 0 ? 'Press 6, 7 or 8 for your first upgrade, then J to fly there.' : 'J flies you there. Take the controls whenever you like.';
       else tip = FIRST_FIGHT[hero.setup.classId] ?? null;
     } else if (step === 'build') {
@@ -190,7 +191,7 @@ export class Opening {
     else tip = 'K flies you home, B opens the shop there.';
     return {
       who: war.commanders.tide.name,
-      order: at || far < 78 ? (at > 1 ? `Second refinery at ${name}` : at ? `Our second refinery at ${name}` : `Clear the pirates at ${name}`) : hero.works ? `Follow ${mate?.ship.name ?? 'your captain'} to ${name} and build our second refinery there.` : `Clear the pirate pack at ${name}, so that we can set up our second refinery.`,
+      order: at || far < 78 ? (at > 1 ? `Second refinery at ${name}` : at ? `Our second refinery at ${name}` : `Clear the pirates at ${name}`) : hero.works ? `Follow our frigates to ${name} and build our second refinery there.` : `Clear the pirate pack at ${name}, so that we can set up our second refinery.`,
       steps: [
         mark(`Pirates ${step === 'clear' ? `${Math.max(0, many - left)} of ${many || left}` : 'gone'}`, at > 0, at === 0),
         mark(built > 0 && built < 1 ? `Refinery ${Math.round(built * 100)}%` : built >= 1 ? 'Refinery works' : hero.works ? 'Refinery' : at === 1 ? 'Builder on its way' : 'Refinery', at > 1, at === 1),

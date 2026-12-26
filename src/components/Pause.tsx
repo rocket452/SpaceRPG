@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { soundManager } from '../audio/soundManager';
 import { hold } from '../game/hold';
 import type { SpaceCombatEngine } from '../game/spaceCombatEngine';
+import { ShipGuide } from './ShipGuide';
 
-/** The P key pauses every map. This also draws the note over the picture, and keeps keys and mouse from the ship. */
+/** The P key pauses every map. This also draws the menu over the picture, with a guide to the ship, and keeps keys and mouse from the ship. */
 export const Pause: React.FC<{ engine: SpaceCombatEngine }> = ({ engine }) => {
   const [on, setOn] = useState(false);
 
@@ -50,9 +51,14 @@ export const Pause: React.FC<{ engine: SpaceCombatEngine }> = ({ engine }) => {
 
   if (!on) return null;
   return (
-    <div role="dialog" aria-label="Paused" className="absolute inset-0 z-[45] flex cursor-default flex-col items-center justify-center gap-4 bg-[#04101a]/55 text-center">
-      <div className="text-5xl font-bold text-white [text-shadow:0_2px_10px_#000]">Paused</div>
-      <button onClick={() => setOn(false)} className="rounded-xl bg-cyan-300 px-6 py-2.5 text-lg font-bold text-slate-950 hover:bg-cyan-200">Continue (P)</button>
+    <div role="dialog" aria-label="Paused" className="absolute inset-0 z-[45] flex cursor-default items-center justify-center bg-[#04101a]/80 p-4">
+      <div className="flex max-h-full w-full max-w-4xl flex-col gap-3">
+        <div className="flex items-center justify-between gap-4">
+          <div className="text-4xl font-bold text-white [text-shadow:0_2px_10px_#000]">Paused</div>
+          <button onClick={() => setOn(false)} className="rounded-xl bg-cyan-300 px-6 py-2.5 text-lg font-bold text-slate-950 hover:bg-cyan-200">Continue (P)</button>
+        </div>
+        <ShipGuide engine={engine} />
+      </div>
     </div>
   );
 };

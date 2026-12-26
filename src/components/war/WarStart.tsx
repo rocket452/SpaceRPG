@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { PASSIVES } from '../../game/war/passives';
 import { ULTIMATES } from '../../game/war/ultimates';
-import { FIGHTERS, WAR_SHIPS } from '../../game/war/warShips';
+import { FIGHTERS, SHIP_PART, WAR_SHIPS } from '../../game/war/warShips';
 import { FLEETS, LEVELS, type LevelId } from '../../game/war/warData';
 import { classOf } from '../../game/zone/zoneShips';
 import { FullscreenButton } from '../FullscreenButton';
@@ -18,18 +18,6 @@ export function loadChoice(): WarChoice {
   }
 }
 
-/** How each ship helps its fleet. */
-const PART: Record<string, string> = {
-  vanguard_brawler: 'Leads from the front. Its broadsides wear down stations and battleships, and it can take a beating.',
-  vector_dragoon: 'Hunts miners and lone ships, and breaks stations with a charged plasma shot. Do not stay in a crowd.',
-  sanctuary_support: 'Keeps your fleet alive and makes it hit harder. You earn experience and credits for every ship you repair.',
-  raider_magpie: 'Steals crystal from the enemy and brings it home. Strikes from behind and gets away again.',
-  siege_harrow: 'Breaks stations and whole groups with its lance from far away. Keep your fleet in front, its sides are soft.',
-  guard_rampart: 'Stays in front of the fleet. Its wall stops enemy shots, and your ships fire out through it.',
-  tactical_kestrel: 'Aim forward. Strip shields with 1 and 3, then hit hull with 2. Shift + E cycles power backwards.',
-  carrier_osprey: 'Tab selects. E and Q give separate orders within 160 m. Shift + E or Q recalls one wing. T recalls both. Drones return beyond 200 m.',
-  works_mason: 'Works instead of fighting. What you mine goes to your whole fleet and pays for what you build. A captain fights in your place.',
-};
 const ABILITIES: Record<string, [string, string]> = {
   vanguard_brawler: ['Evens out your shields and restores some', 'Drops a mine that hurts everything near it'],
   vector_dragoon: ['Hold to charge, release to fire', 'Pushes you over, and you hit harder for a while'],
@@ -123,7 +111,7 @@ export const WarStart: React.FC<{ twinFangs: boolean; onStart: (choice: WarChoic
 
         <div className="grid grid-cols-2 gap-6 text-sm leading-snug text-slate-300">
           <div className="space-y-1.5">
-            <p className="text-[15px] leading-snug text-slate-100">{PART[choice.classId]}</p>
+            <p className="text-[15px] leading-snug text-slate-100">{SHIP_PART[choice.classId]}</p>
             <div className="grid grid-cols-2 gap-x-5 gap-y-1 pb-1 text-[13px]">
               {TRAITS.map((trait, i) => (
                 <div key={trait} className="flex items-center justify-between gap-2" title={`${trait}: ${GOOD_AT[choice.classId][i]} of 5`}>

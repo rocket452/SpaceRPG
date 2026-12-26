@@ -30,6 +30,7 @@ import { MOBS, type MobKind, ZONE_SHIPS, type ZoneShip, zoneShipFor } from '../s
 import { burnOut, drifting } from '../src/game/zone/zoneShips';
 import { createWeaponArcs } from '../src/fx/weaponArcs';
 import { LOADOUTS } from '../src/game/duel/duelData';
+import { guideOf } from '../src/components/guideTexts';
 import { gunColor, gunsOf } from '../src/game/gunOrder';
 import { loadProgress, newProgress, saveProgress } from '../src/game/zone/zoneProgress';
 import { SIDES } from '../src/game/shieldRecharge';
@@ -171,6 +172,20 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
       });
     });
     check(`${name}: exactly where they shoot`, !wrong.length, wrong.map(({ weapon }) => weapon.id));
+  }
+}
+
+{
+  // The pause screen explains every ship: all its guns as they are on the buttons, and what its keys do
+  const engines: [string, SpaceCombatEngine][] = [
+    ...WAR_SHIPS.map((s): [string, SpaceCombatEngine] => [`Glass Moons, ${s.title}`, new WarController(s.classId, 'even').createEngine()]),
+    ...ZONE_SHIPS.map((s): [string, SpaceCombatEngine] => [`Haven Reach, ${s.title}`, new HuntingZoneController(newProgress(s.classId)).createEngine()]),
+  ];
+  for (const [name, engine] of engines) {
+    const { guns, skills, keys, about } = guideOf(engine);
+    const mine = gunsOf(engine.player.weapons);
+    check(`${name}: the guide has all its guns and abilities`, guns.length === mine.length && guns.every((g, i) => g.color === gunColor(i) && g.damage > 0 && g.range === Math.round(mine[i].weapon.range))
+      && skills.length >= 2 && [...skills.map((s) => s.text), about].every((text) => text && !/undefined|NaN/.test(text)) && new Set(keys.map(([k]) => k)).size === keys.length, skills.filter((s) => !s.text || /undefined|NaN/.test(s.text)));
   }
 }
 
@@ -1045,7 +1060,18 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
   check('only the war knows the Mason', !ZONE_SHIPS.some((s) => s.classId === MASON.classId) && WAR_SHIPS.includes(MASON));
   const strength = (s: ZoneShip) => s.hull + 4 * s.shield;
   check('the Mason is weaker than every combat ship', ZONE_SHIPS.every((s) => MASON.shield < s.shield && strength(MASON) < strength(s)));
-  check('a captain fights beside it', war.mate?.side === 'tide' && !war.mate.works && !war.heroes[1].works);
+  check('it is the only hero of its fleet', war.heroesOf('tide').length === 1 && war.heroes.length === 2 && !war.heroes[1].works);
+  check('and more frigates come with it', war.crafts.tide.filter((s) => s.craft!.kind === 'frigate').length > war.crafts.cinder.filter((s) => s.craft!.kind === 'frigate').length);
+
+  {
+    const other = new WarController('works_mason', 'even');
+    other.createEngine();
+    const frigate = other.crafts.tide.find((s) => s.craft!.kind === 'frigate')!;
+    const [hull, guns, theirs] = [frigate.maxHull, other.commanders.tide.gunsUp, other.crafts.cinder.find((s) => s.craft!.kind === 'frigate')!.maxHull];
+    other.teach(other.player, 2000, other.player.ship.position);
+    check('the fleet of a Mason is stronger, and more so with each of its levels', hull > theirs && frigate.maxHull > hull && other.commanders.tide.gunsUp > guns && other.commanders.cinder.forge === 0, [theirs, hull, frigate.maxHull]);
+    check('the fleets of the others are as they were', new WarController('tactical_kestrel', 'even').commanders.tide.forge === 0);
+  }
 
   beside(way, 60);
   war.useSkill(engine);
@@ -1232,7 +1258,7 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
   check('only nearby escorts benefit from the solo pilot',
     near.craft!.lead === 1.25 && near.craft!.shelter === 0.85 &&
     far.craft!.lead === 1 && war.command.tide!.craft!.lead === 1);
-  check('Twin Fangs keeps a solo hero even with a saved Mason', war.heroes.length === 3 && !war.mate && !war.player.works && war.heroesOf('tide').length === 1);
+  check('Twin Fangs keeps a solo hero even with a saved Mason', war.heroes.length === 3 && !war.player.works && war.heroesOf('tide').length === 1);
   check('two different CPU ships fight together', lead.setup !== flank.setup && war.heroesOf('cinder').length === 2 && lead.ship.team === flank.ship.team);
   check('each expansion has its own defenders', war.moons.length === 9 && war.moons.every(m => m.refinery || war.camps.sites.some(s => s.def.moon === m.def.id)));
   check('the captains start on separate approaches', lead.ship.position.x > 0 && flank.ship.position.x < 0);
@@ -1241,7 +1267,7 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
   Object.assign(flank.ship.position, war.player.ship.position);
   check('the second enemy can be spotted independently', war.rivalSeen(flank) && !war.rivalSeen(lead));
   const glass = new WarController('works_mason');
-  check('Glass Moons keeps its original crew and moons', glass.rivals.length === 1 && !!glass.mate && glass.moons.length === 7);
+  check('Glass Moons keeps its original crew and moons', glass.rivals.length === 1 && glass.heroes.length === 2 && glass.moons.length === 7);
 }
 
 // The belts of the war are solid

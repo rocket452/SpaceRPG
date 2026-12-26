@@ -7,6 +7,7 @@ import { HERO } from './heroes';
 import { Fleet } from './Fleet';
 import { Gathering } from './gathering';
 import { type Intent, intentsOf } from './intents';
+import { WORKS } from './mason';
 import { type Opening, OPENING } from './opening';
 import { LEAD } from './rally';
 import type { Moon, WarController } from './WarController';
@@ -130,10 +131,19 @@ export class Commander {
     return this.war.crafts[this.side];
   }
   get gunsUp() {
-    return 1 + WAR.guns * this.guns;
+    return 1 + WAR.guns * this.guns + this.forge;
   }
   get armourUp() {
-    return 1 + WAR.armour * this.armour;
+    return 1 + WAR.armour * this.armour + this.forge;
+  }
+  /** What the Mason of this fleet adds to all hulls, shields and guns. */
+  get forge() {
+    const mason = this.war.heroesOf(this.side).find((h) => h.works);
+    return mason ? WORKS.forge.base + WORKS.forge.level * (mason.level - 1) : 0;
+  }
+  /** Better hulls and shields for all that is there already. */
+  refit() {
+    this.own.forEach((s) => plate(s, this.armourUp));
   }
   all(kind: CraftKind): ShipEntity[] {
     return this.own.filter((s) => s.craft!.kind === kind);
@@ -275,7 +285,7 @@ export class Commander {
       if (this.research.left <= 0) {
         const { what } = this.research;
         this[what]++;
-        if (what === 'armour') this.own.forEach((s) => plate(s, this.armourUp));
+        if (what === 'armour') this.refit();
         this.war.tell(this.side, what === 'guns' ? `Our guns are at level ${this.guns + 1} now.` : `Our armour is at level ${this.armour + 1} now.`);
         this.research = null;
       }
@@ -665,15 +675,19 @@ export class Commander {
   /** Sends as many ships as it takes against the guards of the moon that it wants. The hero may be there already. */
   private clearMoon() {
     const { war, side, guard, clearing } = this;
-    if (!clearing?.mobs.length || this.clear || this.army || this.muster || this.gathering.busy || this.threat || (clearing === this.opening?.guards && war.time < OPENING.patience)) return;
+    if (!clearing?.mobs.length || this.clear || this.army || this.muster || this.gathering.busy || this.threat) return;
+    // The first pirates are left to the hero, unless it is a Mason
+    const first = clearing === this.opening?.guards;
+    const escort = first && !!this.opening!.mason;
+    if (first && war.time < (escort ? 3 : OPENING.patience)) return;
     const { def } = clearing;
     const help = war.heroesOf(side).filter((h) => gap(h.ship.position, def) < 120).reduce((sum, h) => sum + war.mightOf(h.ship), 0);
     const need = Math.max(30, 1.45 * war.camps.might(clearing) - 0.8 * help);
-    if (!this.asked.has(def.id) && clearing !== this.opening?.guards) {
+    if (!this.asked.has(def.id) && !first) {
       this.asked.add(def.id);
       war.tell(side, `We want to mine at ${war.moon(def.moon!).def.name}, but the moon is guarded. Clear it if you can.`, true);
     }
-    if (guard.might < need) return;
+    if (!guard.ships.length || (guard.might < need && !escort)) return;
     this.clear = new Fleet(war, side, 'clear', guard.centre());
     let sent = 0;
     [...guard.ships].sort((a, b) => a.craft!.def.power - b.craft!.def.power).forEach((ship) => {

@@ -25,6 +25,7 @@ export class MasonPilot {
     const hero = war.player;
     const { ship } = hero;
     const works = hero.works!;
+    const wish = LIST.map((id) => priceOf(hero.items, itemById(id))).filter((p) => p !== null).sort((a, b) => a - b)[0];
     if (ship.isDestroyed) return void (this.fleeing = false);
     if (hero.points) {
       const track = canRaise(hero, 'ultimate') ? 'ultimate' : ORDER.filter((t) => canRaise(hero, t)).sort((a, b) => hero.ranks[a] - hero.ranks[b] || ORDER.indexOf(a) - ORDER.indexOf(b))[0];
@@ -59,6 +60,8 @@ export class MasonPilot {
       if (this.go(works.order.at, CRAFT[works.order.kind].room + 25) < 60) ship.targetSpeed = 0;
       return;
     }
+    // Shopping, with enough for two things
+    if (wish !== undefined && hero.credits >= wish * 1.8 && !works.digging && !works.full) return void this.go(home, 14);
     // A refinery where the fleet wants the next one
     const commander = war.commanders.tide;
     const moon = works.load < 20 && commander.crystal > 90 && (war.time > 80 || !war.camps.guardsOf(commander.opening!.moon)) ? commander.nextMoon() : undefined;

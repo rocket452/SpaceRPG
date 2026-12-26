@@ -40,16 +40,14 @@ export const WORKS = {
   miners: [0, 0, 1, 2],
   /** Seconds until the builders of the fleet finish what it left behind. */
   left: 20,
-  /** How well the captain flies who fights in its place, from 0 to 1. */
-  mate: 0.35,
-  /** And how much of the usual experience and credits this captain gets. */
-  green: 0.65,
   /** It can take in this share more than its hold has room for, and is this much slower once that is full too. */
   over: 0.5, heavy: 0.4,
   /** Crystal that goes straight from the hold into a yard or a laboratory: seconds that the work there is done sooner, for every 100. */
   rush: 10,
   /** For the first load from a refinery that it built, and credits once the refinery has paid for itself. */
   first: { xp: 40, pay: 60 }, repaid: 80,
+  /** It is the only hero of its fleet and does not fight, so all hulls, shields and guns of the fleet are this much stronger: at level 1, and more with every level. */
+  forge: { base: 0.05, level: 0.04 },
   /** Metres from which its stations notice a fleet that comes for them. */
   watch: 280,
   /** Share of the hull that it repairs in a second on stations close by. */

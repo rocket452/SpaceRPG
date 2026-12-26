@@ -32,7 +32,7 @@ import { buildHero, HERO, type Hero, learn, SKILL, tune } from './heroes';
 import { type Item, priceOf } from './items';
 import { Siege } from './siege';
 import { MASON, WORKS, Works } from './mason';
-import { Opening } from './opening';
+import { Opening, OPENING } from './opening';
 import { fleetToJoin, followers, LEAD, meetingPoint, rallyRest } from './rally';
 import { countFoes, PASSIVE, passivePower, passiveShelter } from './passives';
 import { Rampart, WALL } from './rampart';
@@ -43,7 +43,7 @@ import { domeOver, drawBack, drawShelter, callUltimate, endUltimate, stepUltimat
 import { makeRoom, muzzle, runCraft } from './unitAi';
 import { FIGHTERS, tricksFor, warShipFor } from './warShips';
 import {
-  type CraftKind, FLEETS, type Gun, HOME, LEVELS, type LevelId, type MoonDef, MOONS, MATES, otherSide, RIVALS, type Side, SIDES_OF_WAR, TEAM, WAR,
+  type CraftKind, FLEETS, type Gun, HOME, LEVELS, type LevelId, type MoonDef, MOONS, otherSide, RIVALS, type Side, SIDES_OF_WAR, TEAM, WAR,
 } from './warData';
 
 export interface Moon {
@@ -144,14 +144,6 @@ export class WarController implements OpenMap {
     this.heroes = [this.me, ...this.rivals];
     this.heroes.forEach((hero) => hero.setup === MASON && (hero.works = new Works(this, hero)));
     this.captains = this.rivals.map(h => new Captain(this, h, this.level.skill));
-    if (this.me.works) {
-      // Somebody has to face the enemy hero
-      const fit = others.filter((s) => s !== foe);
-      const own = fit[Math.floor(Math.random() * fit.length)];
-      const mate = buildHero('mate', MATES[own.classId], own, 'tide', false);
-      this.heroes.push(mate);
-      this.captains.push(new Captain(this, mate, WORKS.mate));
-    }
     if (autopilot !== undefined) this.captains.push(new Captain(this, this.me, autopilot));
 
     this.heroes.forEach((hero) => {
@@ -193,7 +185,8 @@ export class WarController implements OpenMap {
     ([[-34, 78], [34, 78]] as [number, number][]).forEach((at) => this.add('turret', side, spot(at), facing));
     for (let i = 0; i < 3; i++) this.add('miner', side, spot([30 + i * 9, 32]), facing).craft!.order = { do: 'mine' };
     this.add('builder', side, spot([-16, 44]), facing).craft!.order = { do: 'wait', at: spot([-14, 46]) };
-    for (let i = 0; i < 2; i++) commander.guard.join(this.add('frigate', side, spot([-10 + 20 * i, 118]), facing));
+    const frigates = 2 + (this.heroesOf(side).some((h) => h.works) ? OPENING.escort : 0);
+    for (let i = 0; i < frigates; i++) commander.guard.join(this.add('frigate', side, spot([-10 + 20 * i, 118]), facing));
   }
 
   createEngine(): SpaceCombatEngine {
@@ -982,7 +975,6 @@ export class WarController implements OpenMap {
   }
 
   private rewardFor(hero: Hero, amount: number) {
-    if (hero === this.mate) return amount * WORKS.green;
     if (!this.twinFangs) return amount;
     // Two captains earn independently, even when fighting the same target.
     return Math.round(amount * (hero === this.me ? 1.25 : this.level.skill));
@@ -993,6 +985,7 @@ export class WarController implements OpenMap {
     xp = Math.round(this.rewardFor(hero, xp) * (1 + hero.effects.learn));
     const led = hero.ranks.rally;
     const up = learn(hero, xp);
+    if (up && hero.works) this.commanders[hero.side].refit();
     if (hero !== this.me) return;
     this.say({ x: at.x, y: 3, z: at.z }, `+${xp} XP`, 'xp');
     this.revision++;
@@ -1002,12 +995,13 @@ export class WarController implements OpenMap {
     const { hull, shield, damage } = HERO;
     const gain = (share: number) => `${Math.round(share * 100)}%`;
     const stats = `Hull +${gain(hull)}, shields +${gain(shield)}, damage +${gain(damage)}`;
+    const forged = hero.works ? `Your whole fleet is ${gain(this.commanders[hero.side].forge)} stronger now` : stats;
     if (hero.level === HERO.ultimate[0]) {
       this.show(`Level ${hero.level}: ${ULTIMATES[hero.setup.classId].name}`, 'Your ultimate is open. Learn it with 9, then use it with F', '#ffc24a', 7);
       soundManager.playHorn();
-    } else if (HERO.ultimate.includes(hero.level)) this.show(`Level ${hero.level}`, `${stats}. Your ultimate can grow with 9`, '#ffc24a', 5);
-    else if (hero.ranks.rally > led) this.show(`Level ${hero.level}`, hero.works ? `${stats}. Your refineries are cheaper now` : `${stats}. Your Rally is ${led ? 'stronger' : 'ready, on R'}`, '#ffe08a', 5);
-    else this.show(`Level ${hero.level}`, `${stats}. Pick an upgrade below`, '#ffe08a', 4);
+    } else if (HERO.ultimate.includes(hero.level)) this.show(`Level ${hero.level}`, `${forged}. Your ultimate can grow with 9`, '#ffc24a', 5);
+    else if (hero.ranks.rally > led) this.show(`Level ${hero.level}`, hero.works ? `${forged}. Your refineries are cheaper now` : `${stats}. Your Rally is ${led ? 'stronger' : 'ready, on R'}`, '#ffe08a', 5);
+    else this.show(`Level ${hero.level}`, `${forged}. Pick an upgrade below`, '#ffe08a', 4);
   }
   pay(hero: Hero, credits: number, at: Spot) {
     if (!credits) return;
@@ -1539,10 +1533,6 @@ export class WarController implements OpenMap {
       }
       this.crafts[otherSide(side)].forEach((s) => (s.craft!.seen = eyes.some((e) => gap(e, s.position) < WAR.sight) || (s.craft!.station && s.craft!.seen)));
     });
-  }
-  /** The captain beside a Mason. */
-  get mate(): Hero | undefined {
-    return this.me.works ? this.heroes[2] : undefined;
   }
   /** The player's side sees the enemy hero. */
   rivalSeen({ ship } = this.rivals[0]): boolean {

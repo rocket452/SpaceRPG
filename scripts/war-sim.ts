@@ -50,7 +50,6 @@ for (let i = 0; i < Number(matches); i++) {
     console.log(`  ${h.side} drones: ${f(h.air.damage)} damage (${f(100 * h.air.damage / Math.max(1, h.dealt))}%), ${h.air.sorties} launches, ${h.air.losses} lost`);
   }
   if (war.flanker) console.log('Flanker', war.flanker.setup.title, war.flanker.level, war.flanker.kills, f(war.flanker.dealt));
-  if (war.mate) console.log(`  ${war.mate.setup.title} beside it L${war.mate.level} ${war.mate.kills} kills ${war.mate.deaths} deaths`);
   if (pilot) console.log(`  brought ${f(me.works!.brought)} of ${f(war.commanders.tide.mined)}, built ${me.works!.built}, ${Object.entries(pilot.time).map(([k, v]) => `${k} ${f(v)} s`).join(' ')}; ${me.items.map((o) => o.id + o.grade).join(' ')}`);
   if (verbose) console.log(`  camps cleared at ${camps.join(' ')}`);
 }

@@ -22,13 +22,6 @@ export const RIVALS: Record<string, string> = {
   carrier_osprey: 'Captain Mira Voss',
 };
 
-/** They fight for the player's fleet while the player flies a Mason. */
-export const MATES: Record<string, string> = {
-  tactical_kestrel: 'Captain Lin Marlow',
-  carrier_osprey: 'Captain Eva Vale', vanguard_brawler: 'Captain Nela Brandt', vector_dragoon: 'Captain Tomas Rill', sanctuary_support: 'Captain Odile Kerr',
-  raider_magpie: 'Captain Joss Verity', siege_harrow: 'Captain Anouk Sable', guard_rampart: 'Captain Renn Falk',
-};
-
 export const WAR = {
   edge: 640,                 // ships are turned back here
   dock: 98,                  // around the command station: heroes are repaired and can buy, ships repair more slowly
