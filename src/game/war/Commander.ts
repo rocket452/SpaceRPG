@@ -3,11 +3,12 @@ import type { ShipEntity } from '../../types';
 import { bearing, type Craft, gap, health, plate, roll, type Spot } from './craft';
 import type { Site } from './Camps';
 import { Fleet } from './Fleet';
+import { type Intent, intentsOf } from './intents';
 import type { Moon, WarController } from './WarController';
 import { CRAFT, CraftKind, FLEETS, HOME, isStation, otherSide, RALLY, ShipKind, Side, SITES, StationKind, WAR, YARDS } from './warData';
 
 /** A station that somebody is on the way to build, or is building. */
-interface Job {
+export interface Job {
   kind: StationKind;
   at: Spot;
   moon: string | null;
@@ -28,6 +29,9 @@ export interface Plan {
   /** Something of ours is under attack. */
   alarm: boolean;
 }
+
+/** Seconds between the call to attack and the start, so that everybody can be there. */
+export const MUSTER = 18;
 
 /** Crystal is kept for the base, and for armed ships. */
 export type Purse = 'base' | 'fleet';
@@ -75,6 +79,12 @@ export class Commander {
   /** The guards that are in the way of the next refinery. */
   clearing: Site | null = null;
   plan: Plan = { text: 'Setting up the base', at: null, alarm: false };
+  /** Everything that it is up to, the most important first. */
+  intents: Intent[] = [];
+  /** The next attack, while the fleet still gathers. */
+  muster: { target: ShipEntity; at: number } | null = null;
+  /** The moon that it is saving for. */
+  claim: { moon: Moon; at: Spot } | null = null;
   built: Partial<Record<CraftKind, number>> = {};
   lost: Partial<Record<CraftKind, number>> = {};
   /** What this one likes better: more moons, more ships, or better ones. */
@@ -82,7 +92,7 @@ export class Commander {
   private thinkIn = Math.random();
   private raidAt = roll(190, 260);
   private rest = 0;
-  private threat: { at: ShipEntity; until: number } | null = null;
+  threat: { at: ShipEntity; until: number } | null = null;
   /** What each yard is saving for. */
   private readonly next = new Map<string, ShipKind>();
   private told = 0;
@@ -404,6 +414,7 @@ export class Commander {
       return;
     }
     const wish = this.wish();
+    this.claim = wish?.kind === 'refinery' ? { moon: this.war.moon(wish.moon!), at: wish.at! } : null;
     if (wish?.kind && YARDS[wish.kind] && this.purse.fleet > IDLE) {
       const more = Math.max(0, Math.min(this.purse.fleet - IDLE / 2, wish.cost - this.purse.base));
       this.purse.fleet -= more;
@@ -435,6 +446,10 @@ export class Commander {
     this.spend('base', wish.cost, what, builder.position, this.war.placeOf(wish.at!));
     this.jobs.push({ kind, at: wish.at!, moon: wish.moon ?? null, builder, station: null });
     builder.craft!.order = { do: 'build' };
+    this.claim = null;
+    if (kind === 'refinery') this.war.tell(this.side, `We expand to ${this.war.moon(wish.moon!).def.name}. A builder is on its way, keep it safe.`, true);
+    else if (gap(wish.at!, HOME[this.side]) > 180) this.war.tell(this.side, `A ${what.toLowerCase()} will guard ${this.war.placeOf(wish.at!)}.`);
+    else if (kind !== 'turret') this.war.tell(this.side, `Next at the base: a ${['', 'second ', 'third ', 'fourth '][this.number(kind) - 1] ?? ''}${what.toLowerCase()}.`);
   }
 
   private make(yard: ShipEntity, kind: ShipKind, purse: Purse) {
@@ -534,22 +549,33 @@ export class Commander {
     // Later on a smaller fleet will do, above all while the enemy has hardly any ships left
     const enough = Math.min(strong, minutes > WAR.last ? 650 : minutes > WAR.weary ? 1000 : 1500);
     const chance = minutes > 9 && guard.might > 1.6 * against + 380;
-    if (!this.army && !threat && time > this.rest && minutes > 2.6
+    if (this.muster) {
+      const { target, at } = this.muster;
+      if (threat) {
+        this.muster = null;
+        war.tell(side, 'The attack has to wait. The base comes first.', true);
+      } else if (target.isDestroyed) this.muster = null;
+      else if (time >= at) {
+        this.muster = null;
+        this.army = new Fleet(war, side, 'army', guard.centre());
+        guard.ships.forEach((s) => this.army!.join(s));
+        guard.ships = [];
+        this.army.attack(target);
+        war.tell(side, `All ships, go. Our goal is the ${war.goalName(target)}.`, true);
+      }
+    } else if (!this.army && !threat && time > this.rest && minutes > 2.6 - MUSTER / 60
       && (chance || (guard.might > enough && (guard.might > 0.72 * against || full || minutes > WAR.weary)))) {
       // The Colossus is worth more than any station, if there are enough of them
       const { colossus } = war.camps;
       const target = colossus && guard.might > 1.35 * war.mightOf(colossus) ? colossus : this.target(guard.might);
       if (target) {
-        this.army = new Fleet(war, side, 'army', guard.centre());
-        guard.ships.forEach((s) => this.army!.join(s));
-        guard.ships = [];
-        this.army.attack(target);
-        war.tell(side, `All ships, we attack the ${war.describe(target)}.`, true);
+        this.muster = { target, at: time + MUSTER };
+        war.call(side, target, MUSTER);
       }
     }
 
     // A few frigates after the miners
-    if (!this.raid && !this.army && !threat && time > this.raidAt) {
+    if (!this.raid && !this.army && !this.muster && !threat && time > this.raidAt) {
       this.raidAt = time + roll(120, 190);
       const quick = guard.ships.filter((s) => s.craft!.kind === 'frigate').slice(0, 4);
       const [prey] = war.crafts[foe].filter((s) => s.craft!.kind === 'refinery' && war.might(foe, s.position, 110) < 1.3 * quick.reduce((sum, q) => sum + war.mightOf(q), 0))
@@ -558,6 +584,7 @@ export class Commander {
         this.raid = new Fleet(war, side, 'raid', guard.centre());
         quick.forEach((s) => { guard.leave(s); this.raid!.join(s); });
         this.raid.attack(prey);
+        war.tell(side, `Frigates, go after their miners at the ${war.describe(prey)}.`);
       }
     }
   }
@@ -565,7 +592,7 @@ export class Commander {
   /** Sends as many ships as it takes against the guards of the moon that it wants. The hero may be there already. */
   private clearMoon() {
     const { war, side, guard, clearing } = this;
-    if (!clearing || this.clear || this.army || this.threat) return;
+    if (!clearing || this.clear || this.army || this.muster || this.threat) return;
     const { def } = clearing;
     const help = war.heroesOf(side).filter((h) => gap(h.ship.position, def) < 120).reduce((sum, h) => sum + war.mightOf(h.ship), 0);
     const need = Math.max(30, 1.45 * war.camps.might(clearing) - 0.8 * help);
@@ -583,6 +610,7 @@ export class Commander {
       this.clear!.join(ship);
     });
     this.clear.attack(clearing.mobs[0]);
+    war.tell(side, `${this.clear.ships.length} ${this.clear.ships.length === 1 ? 'ship clears' : 'ships clear'} the guards at ${war.moon(def.moon!).def.name}. Then we can mine there.`, true);
   }
 
   /** What to attack: whatever is worth it and not too well defended. With enough ships, the command station itself. */
@@ -607,8 +635,9 @@ export class Commander {
   // ---------------------------------------------------------------- For the player
 
   private explain() {
-    const { war, army, threat, raid } = this;
+    const { war, army, threat, raid, muster } = this;
     const { time } = war;
+    this.intents = this.side === 'tide' ? intentsOf(war, this) : [];
     if (threat) {
       const what = war.describe(threat.at);
       this.plan = { text: threat.at.craft!.kind === 'command' ? 'Our command station is under attack' : `Our ${what} is under attack`, at: { ...threat.at.position }, alarm: true };
@@ -618,7 +647,9 @@ export class Commander {
       }
       return;
     }
-    if (army?.prize) {
+    if (muster) {
+      this.plan = { text: `The fleet gathers for an attack on the ${war.goalName(muster.target)}`, at: this.guard.centre(), alarm: false };
+    } else if (army?.prize) {
       const what = war.describe(army.prize);
       const text = army.mode === 'home' ? 'The fleet falls back' : army.mode === 'fight' ? `The fleet fights at the ${what}` : `The fleet is on its way to the ${what}`;
       this.plan = { text, at: { ...army.at }, alarm: false };

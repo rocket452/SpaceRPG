@@ -150,7 +150,10 @@ export class Fleet {
     // The light of the Colossus does not last, so the fleet goes right on with it
     const reach = war.camps.shining(side) ? 750 : 300;
     if (next?.mob) this.attack(next);
-    else if (next && gap(next.position, centre) < reach && wounded > 0.55 && this.might > 0.8 * war.fleetMight(foe)) this.attack(next);
+    else if (next && gap(next.position, centre) < reach && wounded > 0.55 && this.might > 0.8 * war.fleetMight(foe)) {
+      if (this.duty === 'army') war.tell(side, `We go on to the ${war.goalName(next)}.`, true);
+      this.attack(next);
+    }
     else this.retreat();
   }
 

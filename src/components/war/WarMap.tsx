@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import type { ShipEntity } from '../../types';
 import type { WarController } from '../../game/war/WarController';
 import { WILD } from '../../game/war/campData';
+import { INTENT_COLORS } from '../../game/war/intents';
 import { BELTS, FLEETS, HOME, SIDES_OF_WAR, WAR } from '../../game/war/warData';
 
 interface WarMapProps {
@@ -140,16 +141,70 @@ export const WarMap: React.FC<WarMapProps> = ({ war, size, whole = false, onFly 
       if (whole && great) text(def.name, px, py - 12, WILD.color, 700, 12);
     });
     war.all.forEach(mark);
-    const { plan } = war.commanders.tide;
-    if (plan.at) {
+    // What the fleet is up to: a line from the ships to their goal, and a mark there
+    const { plan, intents } = war.commanders.tide;
+    const beat = 0.5 + 0.5 * Math.sin(war.time * 4);
+    if (!intents.length && plan.at) {
       const [px, py] = at(plan.at.x, plan.at.z);
-      const beat = 0.5 + 0.5 * Math.sin(war.time * 4);
       pen.beginPath();
-      pen.arc(px, py, 9 + 3 * beat, 0, Math.PI * 2);
-      pen.strokeStyle = plan.alarm ? '#ff6a5a' : '#ffe08a';
+      pen.arc(px, py, 9 + 2 * beat, 0, Math.PI * 2);
+      pen.strokeStyle = '#ffe08a';
       pen.lineWidth = 2;
       pen.stroke();
     }
+    [...intents].reverse().forEach(({ kind, from, to, soon, label }) => {
+      const color = INTENT_COLORS[kind];
+      const [px, py] = at(to.x, to.z);
+      const small = kind === 'build' || kind === 'retreat';
+      const r = (small ? 5 : 9) + (kind === 'defend' ? 3 * beat : 0);
+      pen.strokeStyle = pen.fillStyle = color;
+      pen.globalAlpha = soon ? 0.6 + 0.4 * beat : 1;
+      if (from) {
+        const [fx, fy] = at(from.x, from.z);
+        const far = Math.hypot(px - fx, py - fy);
+        if (far > r + 10) {
+          const [ux, uy] = [(px - fx) / far, (py - fy) / far];
+          const [ex, ey] = [px - ux * (r + 5), py - uy * (r + 5)];
+          pen.beginPath();
+          pen.setLineDash(soon ? [2, 5] : [7, 5]);
+          pen.lineDashOffset = -war.time * 14;
+          pen.moveTo(fx + ux * 5, fy + uy * 5);
+          pen.lineTo(ex, ey);
+          pen.lineWidth = small ? 1.4 : 2.2;
+          pen.stroke();
+          pen.setLineDash([]);
+          pen.beginPath();
+          pen.moveTo(ex + ux * 4, ey + uy * 4);
+          pen.lineTo(ex - ux * 4 - uy * 4.5, ey - uy * 4 + ux * 4.5);
+          pen.lineTo(ex - ux * 4 + uy * 4.5, ey - uy * 4 - ux * 4.5);
+          pen.fill();
+        }
+      }
+      pen.lineWidth = 2;
+      pen.beginPath();
+      if (kind === 'expand' || kind === 'build') {
+        pen.moveTo(px, py - r);
+        pen.lineTo(px + r, py);
+        pen.lineTo(px, py + r);
+        pen.lineTo(px - r, py);
+        pen.closePath();
+        if (!small) {
+          pen.moveTo(px - 4, py);
+          pen.lineTo(px + 4, py);
+          pen.moveTo(px, py - 4);
+          pen.lineTo(px, py + 4);
+        }
+      } else if (kind !== 'retreat') {
+        pen.arc(px, py, r, 0, Math.PI * 2);
+        if (kind !== 'defend') [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
+          pen.moveTo(px + dx * (r - 3), py + dy * (r - 3));
+          pen.lineTo(px + dx * (r + 4), py + dy * (r + 4));
+        });
+      }
+      pen.stroke();
+      if (whole && !small) text(label, px, py + r + 17, color, 700, 12);
+      pen.globalAlpha = 1;
+    });
     const rival = war.heroes[1].ship;
     if (war.rivalSeen()) {
       dot(rival.position.x, rival.position.z, 5, '#ffffff');
@@ -203,7 +258,8 @@ export const WarMap: React.FC<WarMapProps> = ({ war, size, whole = false, onFly 
       pen.restore();
     };
     pointer(HOME.tide.x, HOME.tide.z, TINT.tide);
-    if (plan.at) pointer(plan.at.x, plan.at.z, plan.alarm ? '#ff6a5a' : '#ffe08a');
+    if (!intents.length && plan.at) pointer(plan.at.x, plan.at.z, '#ffe08a');
+    intents.filter((i) => i.kind !== 'build' && i.kind !== 'retreat').slice(0, 3).reverse().forEach(({ kind, to }) => pointer(to.x, to.z, INTENT_COLORS[kind]));
   });
 
   const click = (e: React.MouseEvent) => {

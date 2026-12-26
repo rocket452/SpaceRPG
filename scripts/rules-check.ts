@@ -11,6 +11,7 @@ import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { canRaise, learn, raise, xpToNext } from '../src/game/war/heroes';
 import { ITEMS, ROOM } from '../src/game/war/items';
 import { COLOSSUS, WILD } from '../src/game/war/campData';
+import { MUSTER } from '../src/game/war/Commander';
 import { MASON, WAR_SHIPS } from '../src/game/war/mason';
 import { HELP, patientFor } from '../src/game/war/support';
 import { WarController } from '../src/game/war/WarController';
@@ -796,6 +797,32 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   }
   check('all crystal that a fleet spends is on the list', spent > 8 && Math.abs(start + fleet.mined + changed - fleet.crystal) < 0.01, [spent, start + fleet.mined + changed, fleet.crystal]);
   check('every entry says what it was for', fleet.ledger.length > 0 && fleet.ledger.every((e) => e.what.length > 2));
+}
+
+// The commander says what the fleet is about to do
+{
+  const war = new WarController('vanguard_brawler', 'even');
+  const engine = war.createEngine();
+  const fleet = war.commanders.tide;
+  let [called, left, expand, spoken, lost] = [0, 0, false, '', false];
+  let heard = 0;
+  for (let t = 0; t < 420 && !(left && expand); t += 1 / 20) {
+    engine.update(1 / 20);
+    war.messages.filter((m) => m.id > heard).forEach((m) => {
+      heard = m.id;
+      spoken += `${m.text}\n`;
+    });
+    if (fleet.muster && !called) {
+      called = war.time;
+      lost ||= !fleet.intents.some((i) => i.kind === 'attack' && i.soon && i.from);
+    }
+    if (!fleet.muster && !fleet.army) called = 0;
+    if (fleet.army && called && !left) left = war.time - called;
+    expand ||= fleet.intents.some((i) => i.kind === 'expand' && !i.soon);
+  }
+  check('an attack is called before the fleet leaves', left > MUSTER - 1 && left < MUSTER + 2 && !lost && spoken.includes(`in ${MUSTER} seconds`), [left, lost]);
+  check('a new refinery is announced and has its mark', expand && spoken.includes('We expand to'), spoken);
+  check('the enemy keeps its plans to itself', !war.commanders.cinder.intents.length);
 }
 
 // The Mason mines and builds with the crystal of its whole fleet

@@ -6,6 +6,7 @@ import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { canRaise, HERO, MOST, type Track, upgradeOf, xpToNext } from '../../game/war/heroes';
 import { COLOSSUS, WILD } from '../../game/war/campData';
 import { GRADES, itemById, ITEMS, priceOf, ROOM } from '../../game/war/items';
+import { INTENT_COLORS } from '../../game/war/intents';
 import { HELP, patientFor } from '../../game/war/support';
 import type { Moon, WarController } from '../../game/war/WarController';
 import { FLEETS, HOME, type Side, WAR } from '../../game/war/warData';
@@ -103,7 +104,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
   const range = target && Math.hypot(target.position.x - ship.position.x, target.position.z - ship.position.z);
   const guns = war.guns();
   const charge = ship.plasmaCharge?.isCharging ? ship.plasmaCharge.chargeTime / ship.plasmaCharge.maxChargeTime : 0;
-  const { plan } = war.commanders.tide;
+  const { plan, intents } = war.commanders.tide;
   const atTop = level >= HERO.maxLevel;
   const hint = hintOf(war);
   const messages = war.messages.filter((m) => war.time - m.at < 14).slice(-4);
@@ -213,8 +214,14 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
           <WarMap war={war} size={map} onFly={(x, z) => setCourse(ship, x, z)} />
         </div>
         <div className={`${PANEL} w-full p-2.5 ${plan.alarm ? '!bg-[#3a1210]/90' : ''}`}>
-          <div className={`text-xs ${plan.alarm ? 'font-semibold text-red-200' : 'text-slate-300'}`}>{plan.alarm ? 'Under attack' : 'Your fleet'}</div>
-          <div className="text-sm font-semibold leading-snug text-white">{plan.text}</div>
+          <div className={`text-xs ${plan.alarm ? 'font-semibold text-red-200' : 'text-slate-300'}`}>{plan.alarm ? 'Under attack' : intents.length ? 'Plans of your fleet' : 'Your fleet'}</div>
+          {!intents.length && <div className="text-sm font-semibold leading-snug text-white">{plan.text}</div>}
+          {intents.slice(0, window.innerHeight < 660 ? 2 : 3).map((i) => (
+            <button key={i.id} onClick={() => setCourse(ship, i.to.x, i.to.z)} title="Fly there" className="pointer-events-auto -mx-1 flex w-[calc(100%+0.5rem)] items-start gap-2 rounded px-1 py-[3px] text-left text-[13px] font-semibold leading-snug text-white hover:bg-white/10">
+              <i className={`mt-[4px] h-2.5 w-2.5 shrink-0 border-2 ${i.kind === 'expand' || i.kind === 'build' ? 'rotate-45' : 'rounded-full'}`} style={{ borderColor: INTENT_COLORS[i.kind], background: i.soon ? 'transparent' : INTENT_COLORS[i.kind] }} />
+              <span>{i.text}</span>
+            </button>
+          ))}
           <div className="pointer-events-auto mt-1.5 grid grid-cols-2 gap-1.5 text-xs font-semibold">
             <button disabled={!plan.at} onClick={() => plan.at && setCourse(ship, plan.at.x, plan.at.z)} className="flex items-center justify-center gap-1 rounded-md bg-[#12384a] py-1.5 text-white hover:bg-[#1b4f66] disabled:opacity-50"><Navigation size={12} /> Join (J)</button>
             <button onClick={() => setCourse(ship, HOME.tide.x, HOME.tide.z + 60)} className="rounded-md bg-[#12384a] py-1.5 text-white hover:bg-[#1b4f66]">Home (K)</button>
@@ -324,7 +331,7 @@ const BigMap: React.FC<{ war: WarController; onClose: () => void }> = ({ war, on
               <div className="flex items-center gap-2"><i className="h-2 w-2 rounded-full bg-slate-200" />Ship</div>
               <div className="flex items-center gap-2"><i className="h-3 w-3 rounded-full border-2 border-white bg-[#ff4a3a]" />Enemy hero</div>
               <div className="flex items-center gap-2"><i className="h-2.5 w-3 [clip-path:polygon(50%_0,100%_100%,0_100%)]" style={{ background: WILD.color }} />Camp, hollow once it is cleared</div>
-              <div className="flex items-center gap-2"><i className="h-3 w-3 rounded-full border-2 border-[#ffe08a]" />Goal of your fleet</div>
+              <div className="flex items-center gap-2"><i className="h-0 w-4 border-t-2 border-dashed border-[#ffd05c]" />Plans of your fleet</div>
               <p className="pt-1 leading-snug">You see enemies within {WAR.sight} m of your ships and stations. Inside a belt you are hidden from everybody who is not close.</p>
             </div>
           </div>

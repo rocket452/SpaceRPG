@@ -145,6 +145,11 @@ export class Captain {
       this.goal = army.centre();
       return;
     }
+    if (grown && commander.muster) {
+      this.aim = 'army';
+      this.goal = guard.centre();
+      return;
+    }
     const { clear } = commander;
     if (clear && clear.mode !== 'home') {
       this.site = commander.clearing;

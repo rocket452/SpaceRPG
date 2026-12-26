@@ -252,6 +252,12 @@ export class WarController implements OpenMap {
     return def.name.toLowerCase();
   }
 
+  /** The same for the goal of an attack. */
+  goalName(ship: ShipEntity): string {
+    const name = this.describe(ship);
+    return ship.craft!.kind === 'wild' || name.includes(' at ') ? name : `enemy ${name}`;
+  }
+
   rocksNear({ x, z }: Spot): Asteroid[] {
     return this.grid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? NONE;
   }
@@ -1138,6 +1144,14 @@ export class WarController implements OpenMap {
     if (this.messages.length > 5) this.messages.shift();
     if (important) soundManager.playAlertBeep();
     this.revision++;
+  }
+  /** A commander calls its ships together for an attack. */
+  call(side: Side, target: ShipEntity, seconds: number) {
+    if (side !== 'tide') return;
+    this.tell(side, `We attack the ${this.goalName(target)} in ${seconds} seconds. Come to the fleet or meet us there.`);
+    if (this.banner && this.banner.until > this.time) return;
+    this.show('Your fleet is about to attack', `The goal is the ${this.goalName(target)}. Press J to join.`, '#ffd05c', 5);
+    soundManager.playHorn();
   }
   /** News for both sides. */
   announce(title: string, detail: string, color: string) {
