@@ -1206,29 +1206,37 @@ export class WarController implements OpenMap {
     return mark.shields[SpaceCombatEngine.calculateShieldArcHit(mark.position, mark.rotation.y, from.position)].current;
   }
 
-  /** Whom a gun would hit from here: the target, or somebody else who is in the fight. */
-  private markFor(hero: Hero, weapon: Weapon, foes: ShipEntity[]): ShipEntity | undefined {
-    const { ship } = hero;
-    const reach = (m: ShipEntity) => !!SpaceCombatEngine.aimAt(ship, weapon, m, weapon.range - 1) && !walled(ship.position, m.position);
+  /** The target of a hero, if a gun reaches it from here. Nobody fires at anything else. */
+  private markFor({ ship }: Hero, weapon: Weapon, foes: ShipEntity[]): ShipEntity | undefined {
     const target = this.find(ship.targetId);
-    if (target && target.team !== ship.team && foes.includes(target) && reach(target)) return target;
+    return target && target.team !== ship.team && foes.includes(target) && this.reaches(ship, weapon, target) ? target : undefined;
+  }
+  private reaches(ship: ShipEntity, weapon: Weapon, m: ShipEntity): boolean {
+    return !!SpaceCombatEngine.aimAt(ship, weapon, m, weapon.range - 1) && !walled(ship.position, m.position);
+  }
+  /** Whom a hero would pick out of these, because a gun points there already. */
+  inSights({ ship }: Hero, foes: ShipEntity[]): ShipEntity | undefined {
+    const guns = ship.weapons.filter((w) => !isHeal(w));
     const rank = (m: ShipEntity) => (m.craft && !m.craft.def.power ? 60 : 0) + (m.craft?.station ? 25 : 0) + gap(m.position, ship.position);
-    return foes.filter(reach).sort((a, b) => rank(a) - rank(b))[0];
+    return foes.filter((m) => guns.some((w) => this.reaches(ship, w, m))).sort((a, b) => rank(a) - rank(b))[0];
   }
 
-  /** One press of a fire key, the same rules as in Haven Reach: without a target the first press only picks one. */
+  /**
+   * One press of a fire key, the same rules as in Haven Reach: every gun that points at the target. Without a target the press picks
+   * one, and only fires if that one is in the fight and in the sights already.
+   */
   fire(engine: SpaceCombatEngine, which?: number) {
     const { ship } = this.me;
-    if (ship.isDestroyed) return;
-    const guns = this.guns();
-    if (!guns[which ?? 0]) return;
-    if (!this.mobById(ship.targetId) && !guns.some((g) => g.mark)) {
-      this.cycle(engine);
-      return;
+    if (ship.isDestroyed || !this.guns()[which ?? 0]) return;
+    if (!this.mobById(ship.targetId)) {
+      const near = this.inSights(this.me, this.foesNear('tide', ship.position, 100));
+      if (!near) return this.cycle(engine);
+      ship.targetId = near.id;
     }
+    const guns = this.guns();
     const chosen = which === undefined ? guns.filter((g) => !g.held) : guns.slice(which, which + 1);
     const saved = guns.findIndex((g) => g.held && g.ready);
-    if (!chosen.some((g) => g.mark) && saved >= 0) return this.say(ship.position, `A shield is in the way. ${saved + 1} fires the torpedo anyway`, 'note');
+    if (which === undefined && !chosen.some((g) => g.mark) && saved >= 0) return this.say(ship.position, `A shield is in the way. ${saved + 1} fires the torpedo anyway`, 'note');
     const fired = engine.trigger.press(engine, ship, chosen);
     if (fired || chosen.some((g) => g.mark)) return;
     this.aimless = 1;
@@ -1565,7 +1573,9 @@ export class WarController implements OpenMap {
     }
     const close = target && gapTo(target, ship.position) < 95;
     const guns = this.guns().filter((g) => !g.held);
-    const wrong = !close || guns.some((g) => g.mark) ? null : walled(ship.position, target.position) ? 'The belt is in the way' : whyNoGun(ship, target, guns.map((g) => g.weapon));
+    // Guns only fire at the target, so it has to be one that is close
+    const wrong = !close ? (this.foesNear('tide', ship.position, 60).length ? (target ? 'Your target is far away, Tab picks another' : 'Tab picks a target') : null)
+      : guns.some((g) => g.mark) ? null : walled(ship.position, target.position) ? 'The belt is in the way' : whyNoGun(ship, target, guns.map((g) => g.weapon));
     this.aimless = wrong ? this.aimless + dt : 0;
     this.aim = wrong && this.aimless > 0.4 ? wrong : engine.trigger.unsure ? FIRE_HINT : null;
   }

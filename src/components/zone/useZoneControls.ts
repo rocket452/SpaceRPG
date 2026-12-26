@@ -49,7 +49,7 @@ export function useZoneControls(hunt: Hunt<Flown> | null, busy: boolean, extras:
   more.current = extras;
   useHelm(hunt?.engine ?? null, !busy);
 
-  /** One gun, or every gun that points at an enemy. */
+  /** One gun, or every gun that points at the target. */
   const fire = useCallback((gun?: number) => {
     if (hunt) hunt.zone.fire(hunt.engine, gun);
   }, [hunt]);

@@ -15,9 +15,9 @@ export interface AimedGun {
   weapon: Weapon;
   /** Its place in the ship's list of weapons. */
   index: number;
-  /** Whom it would hit from here. */
+  /** The target of the ship, if this gun reaches it from here. A gun never picks somebody else. */
   mark?: ShipEntity;
-  /** Cooled down and pointing at somebody. */
+  /** Cooled down and pointing at the target. */
   ready: boolean;
   /** A good moment: the hit would do extra damage, or go straight into the hull. */
   open: boolean;
@@ -85,22 +85,16 @@ const teamOf = ({ team, isPlayer }: ShipEntity) => team ?? (isPlayer ? 'alpha' :
 /** Weapons that hardly scratch a bare hull, see applyDamage in the engine. */
 const isForShields = (w: Weapon) => w.type.includes('disruptor') || w.id === 'dragoon_omnidirectional_turret';
 
-/** Whom the player's guns hit from here: the target, or somebody else if there are many. Haven Reach has its own rules. */
+/** Whether the player's guns reach the target from here. Haven Reach and Glass Moons have their own rules. */
 export function playerGuns(engine: SpaceCombatEngine): AimedGun[] {
   if (engine.openMap) return engine.openMap.guns();
-  const { player, enemies, bossRaidController: raid, duel } = engine;
+  const { player, enemies, bossRaidController: raid } = engine;
   const picked = enemies.find((e) => e.id === player.targetId && !e.isDestroyed && teamOf(e) !== teamOf(player));
   // The healer may have picked a friend, and shoots at the Leviathan all the same
   const target = picked ?? (raid && !raid.bossShip.isDestroyed ? raid.bossShip : undefined);
-  let others: ShipEntity[] | undefined;
   return aimGuns(
     player,
-    (weapon) => {
-      if (target && bears(player, target, weapon)) return target;
-      if (raid || duel) return undefined;
-      others ??= engine.getSortedTargets(player);
-      return others.find((e) => bears(player, e, weapon));
-    },
+    (weapon) => (target && bears(player, target, weapon) ? target : undefined),
     (mark, weapon) => {
       const side = mark.shields[SpaceCombatEngine.calculateShieldArcHit(mark.position, mark.rotation.y, player.position)];
       return side.max > 0 && side.current / side.max <= 0.05 && !isForShields(weapon);
@@ -108,7 +102,7 @@ export function playerGuns(engine: SpaceCombatEngine): AimedGun[] {
   );
 }
 
-/** One press: the gun with this number, or every gun that points at an enemy. Without a target it also picks the nearest. */
+/** One press: the gun with this number, or every gun that points at the target. Without a target it also picks the nearest. */
 export function fireGuns(engine: SpaceCombatEngine, which?: number) {
   const { player, openMap: zone } = engine;
   if (engine.still || player.isDestroyed) return;

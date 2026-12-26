@@ -216,7 +216,7 @@ export class HuntingZoneController implements OpenMap, MobWorld {
 
   // ---------------------------------------------------------------- What the player can do
 
-  /** The guns of the player from left to right, as the keys 1, 2 and 3 fire them, and whom each would hit from here. */
+  /** The guns of the player from left to right, as the keys 1, 2 and 3 fire them, and whether each reaches the target from here. */
   guns(): AimedGun[] {
     const { ship, safe } = this.me;
     const foes = this.foesOf(ship);
@@ -289,25 +289,28 @@ export class HuntingZoneController implements OpenMap, MobWorld {
   }
 
   /**
-   * One press of a fire key: the gun with this number, or every gun that points at an enemy. Nothing fires without a press.
-   * Without a target the press only picks one, so that nobody starts a fight by accident after the last kill.
+   * One press of a fire key: the gun with this number, or every gun that points at the target. Nothing fires without a press.
+   * Without a target the press picks one, and only fires if that one is after the player already. So nobody starts a fight by
+   * accident after the last kill.
    * The key for all guns keeps torpedoes for a side without a shield, their own keys fire them at any time.
    */
   fire(engine: SpaceCombatEngine, which?: number) {
     const { ship, safe } = this.me;
     if (ship.isDestroyed) return;
     if (safe) return this.say(ship.position, 'Weapons are off at the outpost', 'note');
+    if (!this.guns()[which ?? 0]) return;
+    if (!this.mobById(ship.targetId)) {
+      // Whoever has burnt-out engines first, then whoever is closest to gone
+      const [near] = this.foesOf(ship).filter((m) => ship.weapons.some((w) => this.reaches(ship, w, m))).sort((a, b) => +(b.mob!.vent > 0) - +(a.mob!.vent > 0) || a.hull - b.hull);
+      if (!near) this.refreshTargets();
+      ship.targetId = (near ?? engine.getSortedTargets(ship)[0])?.id ?? null;
+      if (!near) return;
+    }
     const guns = this.guns();
     const chosen = which === undefined ? guns.filter((g) => !g.held) : guns.slice(which, which + 1);
-    if (!guns[which ?? 0]) return;
-    if (!this.mobById(ship.targetId) && !guns.some((g) => g.mark)) {
-      this.refreshTargets();
-      ship.targetId = engine.getSortedTargets(ship)[0]?.id ?? null;
-      return;
-    }
-    this.me.attacking = !!this.mobById(ship.targetId);
+    this.me.attacking = true;
     const saved = guns.findIndex((g) => g.held && g.ready);
-    if (!chosen.some((g) => g.mark) && saved >= 0) return this.say(ship.position, `A shield is in the way. ${saved + 1} fires the torpedo anyway`, 'note');
+    if (which === undefined && !chosen.some((g) => g.mark) && saved >= 0) return this.say(ship.position, `A shield is in the way. ${saved + 1} fires the torpedo anyway`, 'note');
     const fired = engine.trigger.press(engine, ship, chosen);
     if (fired || chosen.some((g) => g.mark)) return;
     this.aimless = 1; // says at once what is wrong
@@ -939,15 +942,13 @@ export class HuntingZoneController implements OpenMap, MobWorld {
     return this.mobs.filter((m) => !m.isDestroyed && m.mob!.mode === 'fight' && m.mob!.prey === ship.id && gap(m.position, ship.position) < 90);
   }
 
-  /** Whom a gun would hit from here: the target, or somebody else in the fight. */
-  private markFor(pilot: Pilot, weapon: Weapon, foes: ShipEntity[], willing: boolean): ShipEntity | undefined {
-    const { ship } = pilot;
+  /** The target of a pilot, if a gun reaches it from here. Nobody fires at anything else. */
+  private markFor({ ship }: Pilot, weapon: Weapon, foes: ShipEntity[], willing: boolean): ShipEntity | undefined {
     const target = this.mobById(ship.targetId);
-    const reach = (m: ShipEntity) => gap(m.position, ship.position) <= weapon.range - 1
-      && SpaceCombatEngine.isInFiringArc(ship.position, ship.rotation.y, m.position, weapon.firingArc, weapon);
-    if (target && target.mob!.mode !== 'return' && (willing || foes.includes(target)) && reach(target)) return target;
-    // Whoever has burnt-out engines first, then whoever is closest to gone
-    return foes.filter(reach).sort((a, b) => +(b.mob!.vent > 0) - +(a.mob!.vent > 0) || a.hull - b.hull)[0];
+    return target && target.mob!.mode !== 'return' && (willing || foes.includes(target)) && this.reaches(ship, weapon, target) ? target : undefined;
+  }
+  private reaches(ship: ShipEntity, weapon: Weapon, m: ShipEntity): boolean {
+    return gap(m.position, ship.position) <= weapon.range - 1 && SpaceCombatEngine.isInFiringArc(ship.position, ship.rotation.y, m.position, weapon.firingArc, weapon);
   }
 
   /** The guns of a captain fire by themselves. */

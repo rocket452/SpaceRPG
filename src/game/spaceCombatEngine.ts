@@ -420,8 +420,8 @@ export class SpaceCombatEngine {
       if (candidateTeam === shooterTeam) continue;
       // Shield generators sit low on the boss: only a beam aimed at one hits it
       if (candidate.raidRole === 'generator' && candidate.id !== intendedTarget.id) continue;
-      // and a beam never strays into a mob that was left in peace
-      if ((candidate.mob || candidate.craft) && candidate.id !== intendedTarget.id) continue;
+      // and with many ships around a beam only hits the one that it was fired at
+      if ((this.openMap || candidate.mob || candidate.craft) && candidate.id !== intendedTarget.id) continue;
 
       const shieldRadius = ShipModelBuilder.getShieldRadius(candidate.shipClass?.modelType);
       const hullRadius = ShipModelBuilder.getHullRadius(candidate.shipClass?.modelType);
@@ -2251,7 +2251,7 @@ export class SpaceCombatEngine {
 
     // Delegate to dedicated Dragoon AI if enemy is a Vector Dragoon or Interceptor
     if (enemy.shipClass.id.includes('dragoon') || enemy.shipClass.id.includes('interceptor')) {
-      this.updateDragoonAI(enemy, delta, target, activePlayerFighters);
+      this.updateDragoonAI(enemy, delta, target);
       return;
     }
 
@@ -2505,37 +2505,14 @@ export class SpaceCombatEngine {
       // Attempt firing all ready weapons for non-Dragoon ships
       enemy.weapons.forEach((w, idx) => {
         if (w.currentCooldown <= 0) {
-          let firingTarget = target;
-          let firingDist = dist;
-          let firingLeadPos = leadPosition;
-          let firingLeadAngleDiff = leadAngleDiff;
-
-          // Check if primary target is out of range or firing arc, but a fighter is in range and arc
-          const inArcPrimary = SpaceCombatEngine.isInFiringArc(enemy.position, enemy.rotation.y, target.position, w.firingArc, w);
-          if ((dist > w.range || !inArcPrimary) && activePlayerFighters.length > 0) {
-            const oppFighter = activePlayerFighters.find((f) => {
-              const d = Math.hypot(f.position.x - enemy.position.x, f.position.z - enemy.position.z);
-              return d <= w.range && SpaceCombatEngine.isInFiringArc(enemy.position, enemy.rotation.y, f.position, w.firingArc, w);
-            });
-            if (oppFighter) {
-              firingTarget = oppFighter;
-              firingDist = Math.hypot(oppFighter.position.x - enemy.position.x, oppFighter.position.z - enemy.position.z);
-              const fFlight = ShipFlightController.getFlightState(oppFighter);
-              const fVel = fFlight.linearVelocity || { x: Math.sin(oppFighter.rotation.y) * oppFighter.speed, z: Math.cos(oppFighter.rotation.y) * oppFighter.speed };
-              const leadData = ShipCollisionHandler.calculatePredictiveLeadHeading(enemy.position, oppFighter.position, fVel, 45);
-              firingLeadPos = leadData.leadPosition;
-              firingLeadAngleDiff = Math.abs(Math.atan2(Math.sin(leadData.leadHeading - enemy.rotation.y), Math.cos(leadData.leadHeading - enemy.rotation.y)));
-            }
-          }
-
-          if (firingDist <= w.range) {
+          if (dist <= w.range) {
             const isTorpedo = w.isTorpedo || w.type.includes('torpedo');
 
             if (isTorpedo) {
-              if (firingLeadAngleDiff < 0.25) {
-                const asteroidInWay = this.checkLineOfSightAsteroidHit(enemy.position, firingLeadPos);
+              if (leadAngleDiff < 0.25) {
+                const asteroidInWay = this.checkLineOfSightAsteroidHit(enemy.position, leadPosition);
                 if (!asteroidInWay) {
-                  const launched = this.fireWeapon(enemy, idx, firingTarget);
+                  const launched = this.fireWeapon(enemy, idx, target);
                   if (launched && aiState.mode === 'torpedo_strike_run') {
                     const vectorBurst = enemy.abilities?.find((a) => a.id === 'vector_burst' && a.currentCooldown <= 0);
                     if (vectorBurst) {
@@ -2546,7 +2523,7 @@ export class SpaceCombatEngine {
                 }
               }
             } else {
-              this.fireWeapon(enemy, idx, firingTarget);
+              this.fireWeapon(enemy, idx, target);
             }
           }
         }
@@ -2565,15 +2542,14 @@ export class SpaceCombatEngine {
    * Features:
    * 1. Boom-and-Zoom Strafing State Machine (Zoom In -> Charged Plasma Strike -> Vector Pivot Breakaway -> Flanking Kiting Arc -> Reposition)
    * 2. Reactive I-Frame Vector Burst Dodging against incoming torpedoes, hazard mines, and close-range frontal threat cones
-   * 3. 360° Omnidirectional Phaser Stream continuous harassment against primary target and secondary fighters
+   * 3. 360° Omnidirectional Phaser Stream continuous harassment against its target
    * 4. Smart Tactical Subsystem Power Shunting (WEAPONS during charge, ENGINES during breakaway, SHIELDS when low)
    * 5. Emergency Shield Rebalance / Distribution
    */
   public updateDragoonAI(
     enemy: ShipEntity,
     delta: number,
-    target: ShipEntity,
-    activePlayerFighters: ShipEntity[]
+    target: ShipEntity
   ) {
     const enemyTeam = enemy.team || (enemy.isPlayer ? 'alpha' : 'beta');
     const isTargetPlayer = target.id === this.player.id;
@@ -2701,16 +2677,6 @@ export class SpaceCombatEngine {
     const phaserIdx = enemy.weapons.findIndex((w) => !w.isTorpedo);
     if (phaserIdx >= 0 && enemy.weapons[phaserIdx].currentCooldown <= 0 && dist <= (enemy.weapons[phaserIdx].range || 200)) {
       this.fireWeapon(enemy, phaserIdx, target);
-    }
-
-    if (activePlayerFighters.length > 0 && phaserIdx >= 0 && enemy.weapons[phaserIdx].currentCooldown <= 0) {
-      for (const fighter of activePlayerFighters) {
-        const fDist = Math.hypot(fighter.position.x - enemy.position.x, fighter.position.z - enemy.position.z);
-        if (fDist <= (enemy.weapons[phaserIdx].range || 180)) {
-          this.fireWeapon(enemy, phaserIdx, fighter);
-          break;
-        }
-      }
     }
 
     // 4. HARDPOINT 2: CHARGED BOW PLASMA BALL & STRAFING PHASE STATE MACHINE
@@ -3002,7 +2968,7 @@ export class SpaceCombatEngine {
           s.id !== proj.ownerId &&
           (s.team || (s.isPlayer ? 'alpha' : 'beta')) !== projOwnerTeam &&
           // Plasma balls hit a shield generator or mob in their path, pulses only when aimed at it
-          ((s.raidRole !== 'generator' && !s.mob && !s.craft) || proj.isTorpedo || proj.targetId === s.id)
+          ((!this.openMap && s.raidRole !== 'generator' && !s.mob && !s.craft) || proj.isTorpedo || proj.targetId === s.id)
       );
 
       let hitOccurred = false;

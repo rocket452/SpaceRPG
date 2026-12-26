@@ -18,7 +18,7 @@ export interface Guide { name: string; role: string; about: string; guns: GuideG
 
 const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const FLY: [string, string][] = [['W S', 'faster, slower'], ['A D', 'turn'], ['X', 'stop'], ['C', 'boost']];
-const FIRE: [string, string][] = [['Space', 'fire everything that points at an enemy'], ['Tab', 'next target']];
+const FIRE: [string, string][] = [['Space', 'fire everything that points at your target'], ['Tab', 'next target']];
 const SHIELD: [string, string] = ['Arrow keys', 'one shield side takes strength from the others for 10 s'];
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
@@ -77,7 +77,7 @@ export function guideOf(engine: SpaceCombatEngine): Guide {
       name: kit.name, role: kit.roleName, about: kit.pitch,
       guns: [{ key: '', color: kit.guns.color, name: 'Guns, with Space', arc: 360, facing: 0, damage: kit.guns.damage, every: kit.guns.every, range: 0 }],
       skills: kit.abilities.map(({ key, name, hint }) => ({ key, name, text: hint })),
-      keys: [['W A S D', 'fly, W is towards the boss'], ['Q E', 'turn'], ['Space', 'fire'], ['C', 'dash, nothing can hit you'], ['F', 'call a target'], kit.role === 'healer' ? ['Tab', 'choose who gets the beam'] : ['V', 'camera behind the ship'], SHIELD],
+      keys: [['W A S D', 'fly, W is towards the boss'], ['Q E', 'turn'], ['Space', 'fire'], ['C', 'dash, nothing can hit you'], ['F', 'call a target'], kit.role === 'healer' ? ['Tab', 'choose who gets the beam'] : ['Tab', 'aim at the next small enemy, then the boss again'], SHIELD],
     };
   }
   const target = engine.enemies.find((e) => e.id === player.targetId) ?? null;

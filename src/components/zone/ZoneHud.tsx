@@ -26,7 +26,7 @@ interface ZoneHudProps {
   onShips?: () => void;
   /** Opens the page for the guns and parts of the ship. */
   onParts?: () => void;
-  /** One gun, or every gun that points at an enemy. */
+  /** One gun, or every gun that points at the target. */
   onFire: (gun?: number) => void;
   onSkillDown: () => void;
   onSkillUp: () => void;

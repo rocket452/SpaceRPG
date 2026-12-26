@@ -57,6 +57,8 @@ export class Captain {
   private fleeing = false;
   private turn: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
   private turnIn = 6;
+  private lookIn = 0;
+  private robbing = false;
   /** On its way out again after a pass, for ships that also shoot behind them. */
   private past = false;
   private readonly shares: number[] = [];
@@ -99,11 +101,18 @@ export class Captain {
     if (!this.fleeing && danger > 1.4 * friends && gap(ship.position, HOME[otherSide(hero.side)]) < DEEP) this.fleeing = true;
     if (this.fleeing && left > 0.9 && gap(ship.position, HOME[otherSide(hero.side)]) > DEEP + 60) this.fleeing = false;
 
+    // On the run, and on its way with crystal, it aims at whoever it can hit without turning
+    this.lookIn -= dt;
+    if (this.lookIn <= 0 && (this.fleeing || this.aim === 'haul' || this.robbing)) {
+      this.lookIn = 0.6;
+      ship.targetId = war.inSights(hero, around)?.id ?? ship.targetId;
+    }
     this.shootAt(dt, engine, around);
     if (this.fleeing) return this.flee(dt, engine, around);
     this.bored = Math.max(0, this.bored - dt);
     if (this.aim === 'haul') return void steerTo(ship, this.goal, { bend: this.bend });
     const robbing = this.aim === 'hunt' && flyRobber(war, hero, this.goal, danger);
+    this.robbing = !!robbing;
     if (robbing) {
       ship.waypoint = null;
       pointNose(ship, robbing.heading);

@@ -62,12 +62,16 @@ function choose(war: WarController, ship: ShipEntity, craft: Craft): ShipEntity 
   const reach = Math.max(...def.guns.map((g) => g.reach));
   const see = station ? reach + 4 : Math.max(reach + 12, fleet?.mode === 'fight' ? 105 : 78);
   const long = def.way === 'far';
+  // Guns only fire at the target, so somebody that they point at already is worth more. A station cannot turn or fly closer
+  const ready = (foe: ShipEntity) => def.guns.some((gun) => points(ship, gun, foe));
   let best: ShipEntity | null = null;
   let most = -Infinity;
   war.foesNear(side, ship.position, see, fleet?.prize?.mob || fleet?.led?.mark?.mob ? 'all' : 'roused').forEach((foe) => {
     const far = gap(foe.position, ship.position);
     const it = foe.craft;
-    let score = -far;
+    const aimed = ready(foe);
+    if (station && !aimed) return;
+    let score = (aimed ? 15 : 0) - far;
     if (it) {
       const { size, power } = it.def;
       score += 45 * ((def.guns[0].against?.[size] ?? 1) - 1);
@@ -97,10 +101,7 @@ function shoot(war: WarController, ship: ShipEntity, craft: Craft, dt: number) {
   craft.def.guns.forEach((gun, i) => {
     craft.loads[i] -= dt * (craft.stalled > 0 ? 0.6 : 1);
     if (craft.loads[i] > 0) return;
-    let foe = craft.foe && !craft.foe.isDestroyed && points(ship, gun, craft.foe) ? craft.foe : null;
-    if (!foe && gun.points !== 'ahead') {
-      foe = war.foesNear(war.sideOf(ship), ship.position, gun.reach + 15).filter((f) => points(ship, gun, f)).sort((a, b) => gap(a.position, ship.position) - gap(b.position, ship.position))[0] ?? null;
-    }
+    const foe = craft.foe && !craft.foe.isDestroyed && points(ship, gun, craft.foe) ? craft.foe : null;
     if (!foe || war.blocked(ship.position, foe.position)) {
       craft.loads[i] = 0.2;
       return;

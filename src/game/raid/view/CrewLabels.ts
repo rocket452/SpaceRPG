@@ -25,7 +25,9 @@ export abstract class CrewLabels<R extends RaidBattle<any, any> = any> extends S
       const hull = this.project(camera, x, 0, z);
       if (hull) this.places.set(m.ship.id, hull);
       const at = this.project(camera, x, 3.4, z);
-      if (at) this.bar(at.x, at.y, 34, 4, m.ship.hull / m.ship.maxHull, this.minionColor);
+      // The one that the player's guns fire at has the bigger bar
+      const chosen = raid.player.ship.targetId === m.ship.id;
+      if (at) this.bar(at.x, at.y, chosen ? 54 : 34, chosen ? 7 : 4, m.ship.hull / m.ship.maxHull, this.minionColor);
     });
     this.label(camera, raid);
     this.rise(dt, camera, raid.floats);

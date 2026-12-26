@@ -58,10 +58,10 @@ export function advise(raid: HollowSunRaid): Advice | null {
     if (weak && raid.patient(player) !== weak) return { text: `${weak === player ? 'You are' : `${weak.ship.name.split(' ')[0]} is`} in trouble`, color: '#7ef0b8' };
   }
   const far = gap(me, CENTRE);
-  if (kit.role === 'healer' ? !raid.alive().some((c) => c !== player && gap(c.ship.position, me) < SKILL.tether.reach) : far > SKILL.gunReach) {
+  if (kit.role === 'healer' ? !raid.alive().some((c) => c !== player && gap(c.ship.position, me) < SKILL.tether.reach) : !raid.gunTarget(player) && far > SKILL.gunReach) {
     return { text: kit.role === 'healer' ? 'Too far away to heal. Fly to the others' : 'Too far away for your guns. Fly closer', color: '#ffd76a' };
   }
-  if (raid.minions.some((m) => m.flying && gap(m.ship.position, CENTRE) < 60) && kit.role !== 'healer') return { text: kit.role === 'tank' ? 'Challenge pulls the motes to you' : 'Shoot the motes before they arrive', color: POWERS.motes.color };
+  if (raid.minions.some((m) => m.flying && gap(m.ship.position, CENTRE) < 60) && kit.role !== 'healer') return { text: kit.role === 'tank' ? 'Challenge pulls the motes to you' : ship.targetId ? 'Shoot the motes before they arrive' : 'Pick a mote with Tab and shoot it', color: POWERS.motes.color };
   const open = SIDES.find((side) => raid.faces[side].broken && raid.faces[side].left > 1);
   if (open) {
     if (sideToward(raid.boss, me) !== open) return kit.role === 'dps' ? { text: `The ${FACE_NAME[open]} side is open. Get in front of it`, color: '#ffd76a', left: raid.faces[open].left } : null;

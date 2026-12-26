@@ -22,7 +22,7 @@ const Keys: React.FC<{ onClose: () => void; onLayout: () => void; carrier: boole
     <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 max-sm:grid-cols-1">
       <span><kbd className={KEY}>W</kbd> <kbd className={KEY}>S</kbd> faster and slower, <kbd className={KEY}>X</kbd> stop</span>
       <span><kbd className={KEY}>A</kbd> <kbd className={KEY}>D</kbd> turn, <kbd className={KEY}>Shift</kbd> slide on while turning</span>
-      <span><kbd className={KEY}>Space</kbd> fires every gun that points at an enemy, <kbd className={KEY}>1</kbd> <kbd className={KEY}>2</kbd> <kbd className={KEY}>3</kbd> one gun</span>
+      <span><kbd className={KEY}>Space</kbd> fires every gun that points at your target, <kbd className={KEY}>1</kbd> <kbd className={KEY}>2</kbd> <kbd className={KEY}>3</kbd> one gun</span>
       <span><kbd className={KEY}>C</kbd> boost for 3 seconds{!duel && <>, <kbd className={KEY}>Tab</kbd> next target</>}</span>
       <span>{!duel && <><kbd className={KEY}>6</kbd> to <kbd className={KEY}>9</kbd> power, </>}<kbd className={KEY}>5</kbd> stops moving shields</span>
       <span className="col-span-full"><kbd className={KEY}>Arrow keys</kbd> let one shield side take strength from the other three for 10 seconds. It works again 20 seconds later</span>

@@ -61,9 +61,9 @@ export function advise(raid: SingingStormRaid): Advice | null {
     if (!raid.alive().some((c) => c !== player && gap(c.ship.position, me) < SKILL.tether.reach)) return { text: 'Too far away to heal. Fly to the others', color: OPEN };
     return null;
   }
-  if (raid.bossDistance(me) > SKILL.gunReach) return { text: 'Too far away for your guns. Fly closer', color: OPEN };
+  if (!raid.gunTarget(player) && raid.bossDistance(me) > SKILL.gunReach) return { text: 'Too far away for your guns. Fly closer', color: OPEN };
   const near = raid.minions.some((m) => m.flying && !m.lured && gap(m.ship.position, me) < STORM.echoes.reach);
-  if (near) return { text: kit.role === 'tank' ? 'Challenge pulls the echoes to you and silences them' : 'Shoot down the echoes', color: POWERS.echoes.color };
+  if (near) return { text: kit.role === 'tank' ? 'Challenge pulls the echoes to you and silences them' : player.ship.targetId ? 'Shoot down the echoes' : 'Pick an echo with Tab and shoot it down', color: POWERS.echoes.color };
   const open = SIDES.find((side) => raid.faces[side].broken && !raid.faces[OPPOSITE[side]].broken);
   if (!open) return null;
   const goal = OPPOSITE[open];

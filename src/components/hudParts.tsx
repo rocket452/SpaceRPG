@@ -54,7 +54,7 @@ export const Slot: React.FC<{
 );
 
 
-/** The big button for every gun that points at an enemy: ready as soon as one of them is. */
+/** The big button for every gun that points at the target: ready as soon as one of them is. */
 export const FireSlot: React.FC<{ guns: AimedGun[]; hotkey?: string; wide?: string; onFire: () => void }> = ({ guns, hotkey = 'Space', wide, onFire }) => {
   // Torpedoes that a shield would stop are not fired by this key
   const aimed = guns.filter((g) => g.mark && !g.held);
@@ -63,7 +63,7 @@ export const FireSlot: React.FC<{ guns: AimedGun[]; hotkey?: string; wide?: stri
   if (!next) return null;
   return (
     <Slot hotkey={hotkey} wide={wide} name={guns.length > 1 ? 'Fire' : gunName(next.weapon)}
-      hint={`Fires every gun that points at an enemy. Without a target it picks the nearest enemy${guns.some((g) => forHulls(g.weapon)) ? '. Torpedoes wait for a side without a shield' : ''}`}
+      hint={`Fires every gun that points at your target. Without a target it picks the nearest enemy${guns.some((g) => forHulls(g.weapon)) ? '. Torpedoes wait for a side without a shield' : ''}`}
       wait={Math.max(0, next.weapon.currentCooldown)} total={next.weapon.cooldown} dim={!aimed.length} active={next.ready} now={aimed.some((g) => g.ready && g.open)} onDown={onFire} />
   );
 };
@@ -76,7 +76,7 @@ export const GunKeys: React.FC<{ guns: AimedGun[]; keys?: boolean; onFire: (gun:
     </div>
   );
 
-/** A gun that the player fires: filled when it is ready and points at an enemy, with a white border when the hit does extra damage. A torpedo stays dark while a shield is in its way. */
+/** A gun that the player fires: filled when it is ready and points at the target, with a white border when the hit does extra damage. A torpedo stays dark while a shield is in its way. */
 const GunKey: React.FC<{ gun: AimedGun; color: string; hotkey: string; slim?: boolean; onFire: () => void }> = ({ gun: { weapon, mark, open, held }, color, hotkey, slim, onFire }) => {
   const [name, wait, total] = [gunName(weapon), Math.max(0, weapon.currentCooldown), weapon.cooldown];
   const lit = !!mark && !wait && !held;

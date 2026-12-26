@@ -24,6 +24,7 @@ import { RAMPART, type Rampart } from '../src/game/war/rampart';
 import { FIGHTERS, WAR_SHIPS } from '../src/game/war/warShips';
 import { HELP, patientFor } from '../src/game/war/support';
 import { WarController } from '../src/game/war/WarController';
+import { HollowSunRaid } from '../src/game/hollowSun/HollowSunRaid';
 import { CRAFT, HOME, MOONS, SIDES_OF_WAR, SITES, WAR, WAR_SIZES } from '../src/game/war/warData';
 import { PART_TUNING, PARTS, POINTS, runParts } from '../src/game/zone/parts';
 import { DISABLES, GUNS, HULLS, playerShip } from '../src/game/zone/hulls';
@@ -1060,6 +1061,116 @@ const alone = (classId: string) => {
   const run = (seconds: number) => { for (let t = 0; t < seconds; t += 1 / 20) engine.update(1 / 20); };
   return { war, engine, me, at, reload, run };
 };
+
+// Ships only ever fire at their target, on every map: a gun that does not reach it waits and never picks somebody else
+{
+  const deg = Math.PI / 180;
+  const total = (s: ShipEntity) => s.hull + SIDES.reduce((sum, side) => sum + s.shields[side].current, 0);
+  {
+    const { war, engine, me, at, reload, run } = alone(HALBERD.classId);
+    const target = at(0);
+    const other = war.add('cruiser', 'cinder', { x: -260, z: -100 }, 0);
+    SIDES.forEach((s) => (target.shields[s].current = 200));
+    const before = total(other);
+    war.fire(engine);
+    war.fire(engine, 0);
+    check('a gun that only points at another ship does not fire', !reload()[0] && war.guns().every((g) => !g.mark || g.mark === target), reload());
+    run(0.1);
+    check('and the pilot is told why', war.aim === 'Turn right to aim' || war.aim === 'Turn left to aim', war.aim);
+    me.ship.targetId = other.id;
+    war.fire(engine);
+    check('it does as soon as that ship is the target', reload()[0] && total(other) <= before && war.guns()[0].mark === other, reload());
+  }
+  {
+    const { war, engine, me, at, reload } = alone(HALBERD.classId);
+    const foe = at(90 * deg);
+    me.ship.targetId = null;
+    check('without a target no gun has a mark', war.guns().every((g) => !g.mark));
+    war.fire(engine);
+    check('a press makes whoever is in the sights the target and fires at it', me.ship.targetId === foe.id && reload()[0], [me.ship.targetId, reload()]);
+    const far = alone(HALBERD.classId);
+    const away = far.at(180 * deg);
+    far.me.ship.targetId = null;
+    far.war.fire(far.engine);
+    check('out of every arc the press only picks it', far.me.ship.targetId === away.id && !far.reload().includes(true), far.reload());
+  }
+  {
+    // A beam at a ship behind the enemy hero goes past the hero
+    const { war, engine, me, at, run } = alone(HALBERD.classId);
+    const foe = at(90 * deg);
+    const rival = war.rivals[0].ship;
+    Object.assign(rival.position, { x: -280, z: -100 });
+    const before = [total(rival), total(foe)];
+    engine.fireWeapon(me.ship, 0, foe);
+    run(0.1);
+    check('a beam only hits the ship that it was fired at', total(rival) >= before[0] && total(foe) < before[1], [before, total(rival), total(foe)]);
+  }
+  {
+    // The ships and stations of both fleets
+    for (const kind of ['cruiser', 'turret', 'battleship'] as const) {
+      const { war, engine } = alone(HALBERD.classId);
+      Object.assign(war.player.ship.position, { x: -900, z: -900 });
+      const ship = war.add(kind, 'cinder', { x: -300, z: -100 }, 0);
+      const crowd = [70, 110, 250, 290].map((way) => war.add('frigate', 'tide', { x: -300 + Math.sin(way * deg) * 24, z: -100 + Math.cos(way * deg) * 24 }, 0));
+      let [shots, wrong] = [0, 0];
+      const { discharge } = war;
+      war.discharge = (from, gun, foe) => {
+        if (from === ship) {
+          shots++;
+          if (foe !== ship.craft!.foe) wrong++;
+        }
+        discharge.call(war, from, gun, foe);
+      };
+      for (let t = 0; t < 12; t += 1 / 20) {
+        crowd.forEach((s) => Object.assign(s, { hull: s.maxHull, isDestroyed: false }));
+        ship.hull = ship.maxHull;
+        engine.update(1 / 20);
+      }
+      check(`a ${CRAFT[kind].name} among four enemies only fires at its target`, shots > 2 && wrong === 0, { shots, wrong });
+    }
+  }
+  {
+    const zone = new HuntingZoneController(newProgress('vanguard_brawler'), { classId: 'vanguard_brawler', lineup: 'skiffs', count: 2 });
+    const engine = zone.createEngine();
+    const { ship } = zone.player;
+    const [target, other] = zone.mobs;
+    Object.assign(ship.position, { x: 0, z: 0 });
+    ship.rotation.y = 0;
+    // One right ahead and too far away, the other one close on the left
+    Object.assign(target.position, { x: 0, z: 140 });
+    Object.assign(other.position, { x: 25, z: 0 });
+    [target, other].forEach((m) => Object.assign(m.mob!, { mode: 'fight', prey: ship.id }));
+    ship.targetId = target.id;
+    zone.fire(engine);
+    check('Haven Reach: nor does it fire at a mob that is not the target', ship.weapons.every((w) => w.currentCooldown <= 0) && zone.guns().every((g) => !g.mark), ship.weapons.map((w) => w.currentCooldown));
+    ship.targetId = null;
+    zone.fire(engine);
+    check('without a target it takes the one that attacks and is in the sights', ship.targetId === other.id && ship.weapons.some((w) => w.currentCooldown > 0), ship.targetId);
+  }
+  {
+    const raid = new HollowSunRaid('dps', 'normal');
+    raid.createEngine();
+    const { player, boss, minions } = raid;
+    (raid as { stage: string }).stage = 'fight';
+    Object.assign(player.ship.position, { x: 0, z: 45 });
+    const [near, next] = minions;
+    [near, next].forEach((m, i) => {
+      m.flying = true;
+      m.ship.isDestroyed = false;
+      Object.assign(m.ship.position, { x: 6 + i * 8, z: 45 });
+    });
+    check('in the raids the guns fire at the boss, even with a mote beside the ship', raid.gunTarget(player) === boss, raid.gunTarget(player)?.id);
+    raid.cycle();
+    check('Tab aims them at the nearest mote', raid.gunTarget(player) === near.ship);
+    raid.cycle();
+    const second = raid.gunTarget(player) === next.ship;
+    raid.cycle();
+    check('then at the next one, and then at the boss again', second && raid.gunTarget(player) === boss);
+    raid.choose(next.ship.id);
+    Object.assign(next.ship.position, { x: 200, z: 45 });
+    check('and they wait while a picked mote is out of reach', raid.gunTarget(player) === null);
+  }
+}
 
 // The Halberd has two weapons and nothing else: one beam for shields on both sides, one torpedo for hulls ahead
 {

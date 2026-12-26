@@ -171,7 +171,7 @@ export const RaidHud: React.FC<RaidHudProps> = ({ raid, kit: map, isMuted, onTog
             )}
             {keyHint && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{keyHint}</div>}
             <div className="pointer-events-auto flex gap-1.5">
-              <Slot wide="w-[74px]" hotkey="Space" name="Fire" hint={`Your guns, up to ${SKILL.gunReach} m. A small enemy that you picked comes first`} wait={player.gunIn} total={kit.guns.every} dim={!inReach} active={!!inReach && player.gunIn <= 0}
+              <Slot wide="w-[74px]" hotkey="Space" name="Fire" hint={`Your guns, up to ${SKILL.gunReach} m. They fire at the boss, or at a small enemy that you picked with ${role === 'healer' ? 'a click' : 'Tab or a click'}`} wait={player.gunIn} total={kit.guns.every} dim={!inReach} active={!!inReach && player.gunIn <= 0}
                 now={!!inReach && player.gunIn <= 0 && raid.isOpen(player, inReach)} onDown={() => raid.fire()} />
               <Slot wide="w-[74px]" hotkey={DASH.key} name={DASH.name} hint={DASH.hint} wait={player.wait[0]} total={DASH.cooldown} active={player.dash.left > 0} onDown={() => raid.press(0)} />
               {patient && (
@@ -201,7 +201,7 @@ export const RaidHud: React.FC<RaidHudProps> = ({ raid, kit: map, isMuted, onTog
                   <span><kbd className={KEY}>Space</kbd> fire your guns</span>
                   <span><kbd className={KEY}>C</kbd> dash, nothing can hit you</span>
                   <span><kbd className={KEY}>F</kbd> {map.callHint}</span>
-                  <span>{role === 'healer' ? <><kbd className={KEY}>R</kbd> Heal Beam, <kbd className={KEY}>Tab</kbd> choose who gets it</> : <><kbd className={KEY}>V</kbd> camera behind the ship</>}</span>
+                  <span>{role === 'healer' ? <><kbd className={KEY}>R</kbd> Heal Beam, <kbd className={KEY}>Tab</kbd> choose who gets it</> : <><kbd className={KEY}>Tab</kbd> aim at a small enemy, <kbd className={KEY}>V</kbd> camera</>}</span>
                   <span className="col-span-full"><kbd className={KEY}>Arrow keys</kbd> let one shield side take strength from the other three for 10 seconds, then again 20 seconds later. <kbd className={KEY}>P</kbd> pauses</span>
                 </div>
                 <ul className="space-y-1 text-sm">

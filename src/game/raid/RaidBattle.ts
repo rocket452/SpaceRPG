@@ -305,16 +305,29 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
 
   choose(id: string | null) {
     const { player } = this;
-    if (player.kit.role === 'healer') player.friend = this.crew.some((c) => c.ship.id === id) ? id : null;
-    else player.ship.targetId = this.minions.some((m) => m.flying && m.ship.id === id) ? id : null;
+    const minion = this.minions.some((m) => m.flying && m.ship.id === id);
+    if (player.kit.role === 'healer' && !minion) player.friend = this.crew.some((c) => c.ship.id === id) ? id : null;
+    if (player.kit.role !== 'healer' || minion || id === this.boss.id) player.ship.targetId = minion ? id : null;
   }
 
-  /** Tab: the next crew member for a healer, the next small enemy for the others. */
+  /** The small enemies that the player's guns could reach, the nearest first. */
+  private preyOf({ ship }: Crew): string[] {
+    const far = (m: Minion) => gap(m.ship.position, ship.position);
+    return this.minions.filter((m) => m.flying && far(m) < SKILL.gunReach).sort((a, b) => far(a) - far(b)).map((m) => m.ship.id);
+  }
+
+  /** The small enemies that Tab went past since the boss was the target. */
+  private readonly passed = new Set<string>();
+  /** Tab: the next crew member for a healer. For the others the next small enemy, and after the last one the boss again. */
   cycle(back = false) {
     const { player } = this;
-    const list = player.kit.role === 'healer' ? this.crew.map((c) => c.ship.id) : this.minions.filter((m) => m.flying).map((m) => m.ship.id);
-    if (!list.length) return this.choose(null);
-    const now = list.indexOf((player.kit.role === 'healer' ? player.friend : player.ship.targetId) ?? '');
+    if (player.kit.role !== 'healer') {
+      if (!player.ship.targetId || back) this.passed.clear();
+      else this.passed.add(player.ship.targetId);
+      return this.choose((!back && this.preyOf(player).find((id) => !this.passed.has(id))) || null);
+    }
+    const list = this.crew.map((c) => c.ship.id);
+    const now = list.indexOf(player.friend ?? '');
     this.choose(list[(now + (back ? -1 : 1) + list.length) % list.length]);
   }
 
@@ -762,13 +775,18 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     if (byHand) this.earlyShot = Math.max(0, this.earlyShot - dt);
   }
 
-  /** The small enemy that was picked, otherwise the nearest one, otherwise the boss. */
+  /**
+   * What the guns of a ship fire at, if it is in reach. For a player that is the small enemy that was picked, or the boss if none is,
+   * and never anything else. The rest of the crew goes for the small one that is closest to the boss.
+   */
   gunTarget(c: Crew): ShipEntity | null {
     const { position, targetId } = c.ship;
     const near = this.minions.filter((m) => m.flying && gap(m.ship.position, position) < SKILL.gunReach);
-    const picked = near.find((m) => m.ship.id === targetId);
-    const nearest = near.sort((a, b) => gap(a.ship.position, this.boss.position) - gap(b.ship.position, this.boss.position))[0];
-    if (picked ?? nearest) return (picked ?? nearest).ship;
+    if (c.human && !this.autopilot) {
+      if (targetId) return near.find((m) => m.ship.id === targetId)?.ship ?? null;
+    } else if (near.length) {
+      return near.sort((a, b) => gap(a.ship.position, this.boss.position) - gap(b.ship.position, this.boss.position))[0].ship;
+    }
     if (this.exposed && this.bossDistance(position) < SKILL.gunReach) return this.boss;
     return null;
   }
@@ -926,7 +944,8 @@ export abstract class RaidBattle<P extends string = string, K extends Cast<P> = 
     m.flying = false;
     m.lured = null;
     m.ship.isDestroyed = true;
-    if (this.player.ship.targetId === m.ship.id) this.player.ship.targetId = null;
+    // The next one that is close, as after every kill, or the boss again
+    if (this.player.ship.targetId === m.ship.id) this.player.ship.targetId = (burst && this.preyOf(this.player)[0]) || null;
     if (burst) this.engine.emitEffect({ kind: 'bloom', position: { ...m.ship.position }, color: this.minionColor, size: 4.5 });
   }
 
