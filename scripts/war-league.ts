@@ -13,9 +13,18 @@ if (!soundManager.getMuted()) soundManager.toggleMute();
 const even = LEVELS.find((l) => l.id === 'even')!;
 Object.assign(even, { skill: Number(skill), income: 1 });
 
+/** ONLY=Kestrel,Wisp before the command puts one of these into every war, to measure a change to them sooner. */
+const only = process.env.ONLY?.split(',');
+const pair = () => {
+  const mix = [...FIGHTERS].sort(() => Math.random() - 0.5);
+  const one = mix.find((s) => !only || only.includes(s.title))!;
+  const other = mix.find((s) => s !== one)!;
+  return Math.random() < 0.5 ? [one, other] : [other, one];
+};
+
 const until = Date.now() + Number(seconds) * 1000;
 while (Date.now() < until) {
-  const [a, b] = [...FIGHTERS].sort(() => Math.random() - 0.5);
+  const [a, b] = pair();
   const war = new WarController(a.classId, 'even', { autopilot: Number(skill), rival: b.classId });
   const engine = war.createEngine();
   const marks: Record<number, number[]> = {};
