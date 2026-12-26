@@ -58,7 +58,8 @@ export class WarLabels extends MobLabels<FloatKind> {
       const name = chosen || pointed || (craft.station && away < 130) ? craft.def.name : '';
       const bar = chosen || (hurt && away < (foe ? 120 : 90)) || craft.built < 1;
       const fade = chosen || pointed ? 1 : Math.min(1, (reach - away) / 40) * (foe ? 0.95 : 0.75);
-      this.plate(camera, ship, name, color, HEIGHT[craft.def.size], chosen, bar, chosen, fade, me);
+      const mine = craft.founder === me.id && craft.built >= 1;
+      this.plate(camera, ship, mine && name ? `Your refinery, ${Math.round(craft.earned)} so far` : name, mine && name ? '#8ff7e0' : color, HEIGHT[craft.def.size], chosen, bar, chosen, fade, me);
     }
     war.camps.sites.forEach(({ mobs }) => {
       const first = [...mobs].sort((a, b) => gap(a.position, me.position) - gap(b.position, me.position))[0];

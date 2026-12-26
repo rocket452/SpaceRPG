@@ -8,14 +8,17 @@ import { SIDES } from '../src/game/shieldRecharge';
 import { COLOSSUS, WILD } from '../src/game/war/campData';
 import { gap, health } from '../src/game/war/craft';
 import { canRaise, type Hero, HERO, learn, MOST, raise, TRACKS, tune, upgradeOf, xpToNext } from '../src/game/war/heroes';
+import { Fleet } from '../src/game/war/Fleet';
 import { GATHER } from '../src/game/war/gathering';
 import { ITEMS, itemById, itemsFor, ROOM } from '../src/game/war/items';
+import { WORKS } from '../src/game/war/mason';
 import { PASSIVE, PASSIVES } from '../src/game/war/passives';
 import { RELIC, RELICS } from '../src/game/war/relics';
 import { bountyOn, prizeFor, REWARD, worthFor } from '../src/game/war/rewards';
+import { SIEGE } from '../src/game/war/siege';
 import { ULTIMATE, ULTIMATES } from '../src/game/war/ultimates';
 import { WarController } from '../src/game/war/WarController';
-import type { CraftKind, Side } from '../src/game/war/warData';
+import { type CraftKind, type Side, WAR } from '../src/game/war/warData';
 import { WAR_SHIPS } from '../src/game/war/warShips';
 import type { ShipEntity } from '../src/types';
 
@@ -379,6 +382,99 @@ const own = (hero: Hero, id: string, grade = 1) => {
   Object.assign(me.ship.position, { x: great.position.x, z: great.position.z - 30 });
   for (let i = 0; i < 40 && !great.isDestroyed; i++) engine.applyDamage(me.ship, great, 60, 'phaser_beam');
   check('whoever hits it last has its light, even as a thief', camps.shining('tide') && camps.past[0].stolen && war.banner!.title.startsWith('You stole'), camps.past);
+}
+
+// ---------------------------------------------------------------- The Mason
+{
+  const { war, engine, me, put, add, run } = arena('works_mason', 2);
+  const works = me.works!;
+  const fleet = war.commanders.tide;
+  const moon = war.moons.find((m) => m.refinery && war.sideOf(m.refinery) === 'tide')!;
+  const refinery = moon.refinery!;
+  const beside = (s: ShipEntity) => Object.assign(me.ship.position, { x: s.position.x, z: s.position.z - s.craft!.def.room - 6 });
+  me.ship.position.x = moon.def.x;
+  me.ship.position.z = moon.def.z - moon.rim - 15;
+  works.load = works.hold - 1;
+  const { maxSpeed } = me.ship.shipClass;
+  works.mine();
+  run(1.5);
+  check('mining stops when the hold is full', !works.digging && works.full && me.ship.shipClass.maxSpeed === maxSpeed);
+  works.mine();
+  run(40);
+  check('and goes on if somebody wants it to, but then the ship is slow', near(works.load, works.hold * (1 + WORKS.over)) && near(me.ship.shipClass.maxSpeed / maxSpeed, 1 - WORKS.heavy), [works.load, me.ship.shipClass.maxSpeed]);
+  refinery.craft!.founder = me.ship.id;
+  refinery.craft!.earned = 0;
+  beside(refinery);
+  const { credits } = me;
+  run(0.3);
+  check('the first load from an own refinery is an occasion', !!war.banner?.title.startsWith('First crystal from') && me.credits - credits >= WORKS.first.pay, war.banner?.title);
+  run(4);
+  check('without the load it is as fast as before', works.load === 0 && me.ship.shipClass.maxSpeed === maxSpeed);
+  check('the refinery knows what it brought in', refinery.craft!.earned >= 140 && works.founded[0] === refinery, refinery.craft!.earned);
+
+  const yard = add('tide', 'shipyard', 0, 0);
+  yard.craft!.making = { kind: 'cruiser', left: 17, total: 17 };
+  // The commander may spend it at once, so what counts is where it goes
+  let ships = 0;
+  const earn = fleet.earn.bind(fleet);
+  fleet.earn = (crystal, all) => {
+    if (all === 'fleet') ships += crystal;
+    earn(crystal, all);
+  };
+  works.load = 60;
+  beside(yard);
+  run(1.5);
+  check('crystal straight into a yard makes it faster, and pays for ships', works.load === 0 && near(yard.craft!.making!.left, 17 - 1.5 - 6, 0.05) && near(ships, 60), [yard.craft!.making, ships]);
+
+  fleet.purse.base = 100;
+  fleet.purse.fleet = 40;
+  Object.assign(fleet.saving, { base: 'Nothing to build', fleet: { what: 'Cruiser', cost: 125 } });
+  const late = fleet.delayOf(130);
+  check('it says what a turret would hold up', late?.what === 'Cruiser' && late.seconds > 0 && !fleet.delayOf(90), late);
+
+  const raiders = Array.from({ length: 4 }, (_, i) => add('cinder', 'frigate', 0, 0));
+  put(me.ship, 200, -200);
+  const raid = new Fleet(war, 'cinder', 'raid', { x: refinery.position.x + 10, z: refinery.position.z + 240 });
+  raiders.forEach((s, i) => {
+    Object.assign(s.position, { x: refinery.position.x + i * 8, z: refinery.position.z + 240 });
+    raid.join(s);
+  });
+  war.commanders.cinder.raid = raid;
+  raid.attack(refinery);
+  run(0.6);
+  check('its stations see raiders from far away', works.alarm?.at === refinery && works.alarm.seconds > 5 && war.banner!.title.startsWith('Raiders') && fleet.threat?.at !== refinery, [works.alarm?.seconds, war.banner?.title]);
+  void engine;
+}
+
+// ---------------------------------------------------------------- The end of a war
+{
+  const { war, me, rival, put, add, run } = arena('siege_harrow');
+  const heart = war.command.cinder!;
+  put(me.ship, 0, 200);
+  const foe = add('tide', 'battleship', 0, 0);
+  let [slow, full, back, stands] = [0, false, false, 0];
+  for (let t = 0; t < 300 && !war.result; t += 0.05) {
+    if (heart.hull < heart.maxHull * 0.46 && !stands && !rival.ship.isDestroyed) war['fall'](rival, me.ship);
+    war['strike'](foe, heart, 900, heart.position);
+    if (heart.hull < heart.maxHull * 0.9) slow += 0.05;
+    if (war.siege.stands('cinder') > 0 && !stands) [stands, full, back] = [war.siege.stands('cinder'), heart.shields.port.current === heart.shields.port.max, rival.gone > 100 || !rival.ship.isDestroyed];
+    run(0.05);
+  }
+  check('a command station does not fall in a few seconds, whatever hits it', slow > 38 && slow < 90 && !!war.result?.won, slow);
+  check('it makes a last stand with full shields, and its captain is back', stands === SIEGE.stand.time && full && back, [stands, full, back]);
+}
+{
+  const { war, run } = arena('siege_harrow');
+  war.time = WAR.weary * 60 - 1;
+  check('stations are as strong as ever until the sixteenth minute', war.siege.weakness === 1);
+  run(2);
+  check('then everybody is told', war.siege.weakness > 1 && war.banner!.title.includes('grow weak'), war.banner?.title);
+  const army = new Fleet(war, 'cinder', 'army', { x: 0, z: -150 });
+  Array.from({ length: 6 }, () => war.add('cruiser', 'cinder', { x: 0, z: -150 }, Math.PI)).forEach((s) => army.join(s));
+  war.commanders.cinder.army = army;
+  army.attack(war.command.tide!);
+  run(0.6);
+  check('a fleet that comes for the base is announced', war.banner!.title.startsWith('Their fleet comes') && /about \d+ seconds/.test(war.banner!.detail), war.banner);
 }
 
 // ---------------------------------------------------------------- What a victory is worth

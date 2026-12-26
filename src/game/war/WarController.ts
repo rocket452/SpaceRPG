@@ -27,6 +27,7 @@ import { bearing, buildCraft, clamp, gap, health, roll, type Spot, wrap } from '
 import type { Fleet } from './Fleet';
 import { buildHero, HERO, type Hero, learn, SKILL, tune } from './heroes';
 import { type Item, priceOf } from './items';
+import { Siege } from './siege';
 import { MASON, WORKS, Works } from './mason';
 import { Opening } from './opening';
 import { fleetToJoin, followers, LEAD, meetingPoint, rallyRest } from './rally';
@@ -70,6 +71,7 @@ export class WarController implements OpenMap {
   /** The player's first, then the enemy's, then the captain who fights beside a Mason. */
   readonly heroes: Hero[];
   readonly camps: Camps;
+  readonly siege: Siege;
   readonly fleetOf = new Map<ShipEntity, Fleet>();
   readonly floats: FloatText[] = [];
   readonly messages: Message[] = [];
@@ -143,6 +145,7 @@ export class WarController implements OpenMap {
     });
     SIDES_OF_WAR.forEach((side) => this.setUp(side));
     this.camps = new Camps(this);
+    this.siege = new Siege(this);
     SIDES_OF_WAR.forEach((side) => {
       const { moon } = (this.commanders[side].opening = new Opening(this, this.commanders[side]));
       const site = this.camps.sites.find((s) => s.def.moon === moon.def.id)!;
@@ -652,7 +655,7 @@ export class WarController implements OpenMap {
       craft.lastHit = this.time;
       amount *= craft.shelter * (craft.built < 1 ? 1.5 : 1) * (target.mob ? this.camps.soft(target, side) : 1);
       // The longer the war, the weaker the command stations
-      if (craft.kind === 'command') amount *= 1 + Math.max(0, this.time / 60 - WAR.weary) * 0.5;
+      if (craft.kind === 'command') amount *= this.siege.weakness;
     } else {
       const hero = this.heroOf(target);
       if (hero) hero.lastHit = this.time;
@@ -673,9 +676,11 @@ export class WarController implements OpenMap {
         this.noise(target.position, 'shield', 0.13, () => soundManager.playShieldHit());
       }
     }
-    const hull = rest * onHull;
+    const base = craft?.kind === 'command';
+    const hull = base ? this.siege.hold(target, rest * onHull) : rest * onHull;
     if (hull > 0) {
       target.hull -= hull;
+      if (base) this.siege.struck(target);
       if (!craft) this.beat(this.heroOf(target));
       if (near) {
         this.engine.createImpactSparks(impact, '#ff9a3c', 7, 'hull');
@@ -923,6 +928,32 @@ export class WarController implements OpenMap {
     if (hero.setup.classId === 'raider_magpie') credits = Math.round(credits * (1 + PASSIVE.quick.pay[hero.ranks.passive]));
     hero.credits += credits;
     if (hero === this.me) this.say({ x: at.x, y: 0.5, z: at.z }, `+${credits} credits`, 'loot');
+  }
+
+  /** Crystal arrives at a refinery. If a hero built it, the first load is an occasion, and so is the day when it has paid for itself. */
+  shipment(refinery: ShipEntity | null, crystal: number) {
+    const craft = refinery?.craft;
+    if (!craft || craft.kind !== 'refinery') return;
+    const before = craft.earned;
+    craft.earned += crystal;
+    const hero = craft.founder ? this.heroes.find((h) => h.ship.id === craft.founder) : undefined;
+    if (!hero) return;
+    const { cost } = craft.def;
+    const { name } = this.moon(craft.moon!).def;
+    const { first, repaid } = WORKS;
+    if (!before) {
+      this.teach(hero, first.xp, refinery.position);
+      this.pay(hero, first.pay, refinery.position);
+      if (hero !== this.me) return;
+      this.show(`First crystal from ${name}`, `After ${cost} crystal your refinery has paid for itself`, '#8ff7e0', 6);
+      this.flash({ kind: 'levelUp', shipId: hero.ship.id });
+      soundManager.playContractDone();
+      this.revision++;
+    } else if (before < cost && craft.earned >= cost) {
+      this.pay(hero, repaid, refinery.position);
+      if (hero !== this.me) return;
+      this.tell(hero.side, `Your refinery at ${name} has paid for itself. The rest is profit.`, true);
+    }
   }
 
   /** The shop is at the command station, and a lost ship is fitted out there. */
@@ -1354,6 +1385,7 @@ export class WarController implements OpenMap {
           if (h.rally > 0) craft.shelter = Math.min(craft.shelter, 1 - HERO.rally.shelter);
           if (h.effects.guard) craft.shelter *= 1 - h.effects.guard;
         });
+        craft.lead += this.siege.leadFor(ship);
         craft.shelter = Math.min(craft.shelter, domeOver(this, side, ship.position));
         if (craft.station) return;
         if (guard && craft.def.power && near(guard, ship, PASSIVE.shared.reach)) craft.shelter *= 1 - PASSIVE.shared.shelter[guard.ranks.passive];
@@ -1380,6 +1412,7 @@ export class WarController implements OpenMap {
       if (!ship.isDestroyed) runCraft(this, ship, dt);
     });
     this.camps.update(dt, engine);
+    if (!this.result) this.siege.update(dt);
     this.flyOff(dt);
     this.stopShots();
     makeRoom(this, dt);

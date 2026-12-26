@@ -42,9 +42,11 @@ export class Gathering {
   get busy() {
     return !!this.stand && this.stand !== 'leave';
   }
-  /** Ships of the enemy at the Colossus that this side can see. */
+  /** Ships of the enemy that came for the Colossus, as far as this side can see them. */
   private rivals() {
     const { war, chief } = this;
+    const { army } = war.commanders[otherSide(chief.side)];
+    if (!army || gap(army.goal, war.camps.lair) > 160) return 0;
     return war.crafts[otherSide(chief.side)].filter((s) => !s.craft!.station && s.craft!.def.power > 0 && gap(s.position, war.camps.lair) < 175 && war.canSee(chief.side, s)).length;
   }
 
@@ -104,9 +106,9 @@ export class Gathering {
     this.tries = 0;
     this.said.clear();
     const when = `The Glass Colossus wakes in ${Math.max(1, Math.round(due / 10) * 10)} seconds`;
-    war.tell(side, this.stand === 'take' ? `${when}. We gather in front of it and take it on. Come with us.`
-      : this.stand === 'ambush' ? `${when}, and they are stronger than we are. We wait close by and strike once they are busy with it.`
-        : `${when}, and we have too few ships to go. If you get close, the last hit is all that counts.`, true);
+    war.tell(side, this.stand === 'take' ? `${when}. We take it on, come with us.`
+      : this.stand === 'ambush' ? `${when}. They are stronger, so we strike once they are busy with it.`
+        : `${when}. We are too few to go, but the last hit is all that counts.`, true);
     if (this.busy) war.heroesOf(side).forEach((h) => war.giveRally(h));
   }
 
@@ -126,7 +128,7 @@ export class Gathering {
       war.tell('tide', text, true);
     };
     const rivals = this.rivals();
-    if (rivals >= 4) once('rivals', `${rivals} of their ships are at the Colossus. ${this.stand === 'take' ? 'Expect a fight for it.' : 'They look at it and not behind them, Captain.'}`);
+    if (rivals >= 4) once('rivals', `${rivals} of their ships are at the Colossus. ${this.stand === 'take' ? 'Expect a fight for it.' : 'Now is the time to strike from behind.'}`);
     if (out && health(war.camps.colossus!) < GATHER.breaking) once('breaking', 'The Colossus is about to break. Whoever hits it last gets its light.');
   }
 }

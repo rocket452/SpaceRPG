@@ -61,6 +61,9 @@ export interface Craft {
   making: { kind: CraftKind; left: number; total: number } | null;
   /** The hero who built it, for the turrets of a Mason. */
   owner: string | null;
+  /** The hero who built this refinery, and the crystal that it has brought in so far. */
+  founder: string | null;
+  earned: number;
   /** Whom a tender repairs. */
   patient: ShipEntity | null;
   /** From heroes close by: more damage done, and less taken. */
@@ -75,7 +78,7 @@ const EVEN_POWER = { weapons: 44.44, shields: 45, engines: 62.5, auxiliary: 43 }
 
 export const buildCraftState = (kind: Craft['kind'], side: Craft['side'], at: Spot, def: CraftBase): Craft => ({
   kind, def, side, station: def.size === 'station', built: 1, age: 0, order: { do: 'wait', at }, foe: null, lookIn: Math.random() * 0.5, steerIn: 0, loads: def.guns.map(() => Math.random()),
-  turn: Math.random() < 0.5 ? 1 : -1, lastHit: -99, hurtBy: new Map(), stalled: 0, muted: 0, drawn: null, until: Infinity, haste: 1, seen: false, load: 0, works: null, step: 'out', wait: 0, spot: { ...at }, moon: null, making: null, owner: null, patient: null, lead: 1, shelter: 1, lift: 0, liftFor: 0,
+  turn: Math.random() < 0.5 ? 1 : -1, lastHit: -99, hurtBy: new Map(), stalled: 0, muted: 0, drawn: null, until: Infinity, haste: 1, seen: false, load: 0, works: null, step: 'out', wait: 0, spot: { ...at }, moon: null, making: null, owner: null, founder: null, earned: 0, patient: null, lead: 1, shelter: 1, lift: 0, liftFor: 0,
 });
 
 export function buildCraft(id: string, kind: CraftKind, side: Side, at: Spot, heading: number, armour: number): ShipEntity {

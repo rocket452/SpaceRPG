@@ -35,7 +35,7 @@ const ABILITIES: Record<string, [string, string]> = {
   raider_magpie: ['Pulls crystal out of an enemy miner or refinery', 'Hides you, then you hit much harder from behind'],
   siege_harrow: ['Stands still, charges, and fires through a whole line', 'Throws every enemy ship near you away'],
   guard_rampart: ['A wall of light in front that stops enemy shots', 'Drags an enemy ship in front of your guns'],
-  works_mason: ['Digs crystal. Bring it to a refinery', 'Builds a turret in front of you'],
+  works_mason: ['Digs crystal. Bring it to a refinery or a busy shipyard', 'Builds a turret in front of you'],
 };
 /** What each ship is good at, from 1 to 5. */
 const TRAITS = ['Mobility', 'Damage', 'Durability', 'Help for the fleet'];
@@ -48,7 +48,7 @@ const RULES: [string, string][] = [
   ['Every level makes you stronger', 'and gives you a point for an ability. Your ultimate opens at level 6. At your base you buy equipment.'],
   ['The enemy has a hero as well.', 'The war ends when a command station falls, usually after 15 to 25 minutes.'],
   ['Pirates and creatures', 'guard free moons and camp in the belts. Two packs far out guard relics that no shop has.'],
-  ['After 8 minutes the Glass Colossus', 'comes to the middle. Whoever destroys it has a stronger fleet for a while.'],
+  ['After 8 minutes the Glass Colossus', 'comes to the middle. The last hit makes a whole fleet stronger for a while.'],
 ];
 const KEYS: [string, string][] = [
   ['W A S D', 'fly'], ['Tab', 'pick a target'], ['Space', 'fire'], ['1 to 3', 'one weapon'], ['E Q R F', 'abilities'], ['6 to 9', 'upgrade'], ['Arrow keys', 'recharge a shield side'],

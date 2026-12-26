@@ -9,6 +9,7 @@ import { health } from '../../game/war/craft';
 import { GATHER } from '../../game/war/gathering';
 import { GRADES, itemById, ITEMS, priceOf, ROOM } from '../../game/war/items';
 import { INTENT_COLORS } from '../../game/war/intents';
+import type { Work } from '../../game/war/mason';
 import { followers, LEAD } from '../../game/war/rally';
 import { relicById } from '../../game/war/relics';
 import { bountyOn, prizeFor, REWARD, worthFor } from '../../game/war/rewards';
@@ -54,6 +55,8 @@ const Camp: React.FC<{ war: WarController; side: Side }> = ({ war, side }) => {
   const ships = war.commanders[side].armed.length;
   const moons = war.moons.filter((m) => m.refinery?.craft!.side === side && m.left > 0).length;
   const { light } = war.camps;
+  const { weakness } = war.siege;
+  const stand = Math.ceil(war.siege.stands(side));
   return (
     <div className={`w-48 ${ours ? '' : 'text-right'}`} title={`Command station of the ${name}. The war is over when it falls.`}>
       <div className="flex justify-between text-[13px] font-bold" style={{ color, flexDirection: ours ? 'row' : 'row-reverse' }}>
@@ -63,12 +66,23 @@ const Camp: React.FC<{ war: WarController; side: Side }> = ({ war, side }) => {
         <div style={{ width: percent(base?.hull ?? 0, base?.maxHull ?? 1), background: color }} />
       </div>
       <div className="mt-1 text-xs tabular-nums text-slate-300">
-        {light?.side === side ? <b style={{ color: WILD.color }} title={`From the Glass Colossus: ${COLOSSUS.light.damage * 100}% more damage, ${COLOSSUS.light.shelter * 100}% less taken`}>{COLOSSUS.light.name} for {Math.max(0, Math.ceil(light.until - war.time))} s</b>
-          : <>{ships} {ships === 1 ? 'warship' : 'warships'}, {moons} {moons === 1 ? 'moon' : 'moons'}</>}
+        {stand > 0 ? <b className="text-amber-300" title="It loses half as much, and the ships around it fight harder">Last stand, {stand} s</b> : light?.side === side ? <b style={{ color: WILD.color }} title={`From the Glass Colossus: ${COLOSSUS.light.damage * 100}% more damage, ${COLOSSUS.light.shelter * 100}% less taken`}>{COLOSSUS.light.name} for {Math.max(0, Math.ceil(light.until - war.time))} s</b>
+          : <>{ships} {ships === 1 ? 'warship' : 'warships'}, {weakness === 1 && `${moons} ${moons === 1 ? 'moon' : 'moons'}`}{weakness > 1 && <span className="text-amber-300" title="Command stations grow weak late in a war: they take this much more damage and do not recharge"> station hit ×{weakness.toFixed(1)}</span>}</>}
       </div>
     </div>
   );
 };
+
+/** What the fleet has to wait for if the Mason builds this now. */
+function costNote(war: WarController, kind: Work): { text: string; good: boolean } | undefined {
+  const fleet = war.commanders.tide;
+  const works = war.player.works!;
+  if (works.order || typeof works.siteFor(kind) === 'string') return undefined;
+  const cost = works.priceOf(kind);
+  if (fleet.crystal < cost) return { text: `${Math.ceil(cost - fleet.crystal)} missing`, good: false };
+  const late = fleet.delayOf(cost);
+  return late ? { text: `${late.what} +${late.seconds} s`, good: false } : { text: 'Delays nothing', good: true };
+}
 
 /** The Glass Colossus: how long until it wakes, then what is left of it. */
 const Countdown: React.FC<{ war: WarController }> = ({ war }) => {
@@ -91,6 +105,7 @@ function workHint(war: WarController): string | null {
   const { crystal } = war.commanders.tide;
   if (!works || works.order || works.digging) return null;
   if (works.full && !works.brought) return 'Your hold is full. Fly close to a refinery or your command station, and it unloads by itself.';
+  if (works.full && war.time < 420) return 'Unload at a refinery, or fly it to a shipyard or laboratory that is at work: that one is done sooner.';
   if (!works.brought) return works.moonNear() ? 'Press E to mine. At the bright seam you get much more.' : `Fly to the moon ${war.moons.filter((m) => m.refinery?.craft!.side === 'tide' && m.left > 0).sort((a, b) => far(a) - far(b))[0]?.def.name ?? 'next to your base'} and press E beside it to mine crystal.`;
   if (points > 0) return 'You have an upgrade to spend: press 6 to 9.';
   if (!works.built && crystal >= works.priceOf('turret')) return 'Q builds a turret in front of you, R a refinery beside a moon. Your fleet pays for them.';
@@ -146,7 +161,10 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
   const hint = order ? null : hintOf(war);
   const crew = ranks.rally && !hero.works && !ship.isDestroyed ? followers(war, hero).length : 0;
   const { tricks } = hero;
-  const messages = war.messages.filter((m) => war.time - m.at < 14).slice(-4);
+  // The newest ones, as many as there is room for between the panels on the left
+  let lines = Math.floor((window.innerHeight - (window.innerWidth > 1500 ? 234 : 454)) / 19);
+  const messages = war.messages.filter((m) => war.time - m.at < 14).slice(-4).reverse()
+    .filter((m, i) => (lines -= Math.ceil((m.who.length + m.text.length + 2) / 34)) >= 0 || i === 0).reverse();
   const status = ship.isDestroyed ? 'Lost' : jump.running ? 'Jumping' : hero.docked ? (war.time - hero.lastHit > 1.5 ? 'At your base, repairing' : 'At your base') : !hero.calm ? 'In combat' : hero.hidden ? 'Hidden in the belt' : 'All quiet';
   const icon = 'rounded-lg bg-[#071621]/80 p-2 text-slate-200 hover:bg-[#12384a]';
   const map = window.innerHeight < 660 ? 150 : 184;
@@ -303,17 +321,17 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
           </div>
           <div className="pointer-events-auto flex gap-2">
             {ability('passive', '6', <FireSlot guns={guns} onFire={props.onFire} />)}
-            {ability('skill', '7', works ? <Slot hotkey={`E, ${Math.floor(works.load)} of ${works.hold}`} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={0} total={1} charge={works.load / works.hold} fill="bg-[#1f6a72]" active={!!works.digging} dim={!works.digging && (works.full || !works.moonNear())} onDown={props.onSkillDown} />
+            {ability('skill', '7', works ? <Slot hotkey={`E, ${Math.floor(works.load)} of ${works.hold}`} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={0} total={1} charge={Math.min(1, works.load / works.hold)} fill={works.load > works.hold + 1 ? 'bg-[#8a5a1c]' : 'bg-[#1f6a72]'} active={!!works.digging} dim={!works.digging && (works.load >= works.brim - 0.01 || !works.moonNear())} onDown={props.onSkillDown} />
               : tricks ? (() => {
                 const { key, active, dim, charge: part, fill } = tricks.button();
                 return <Slot hotkey={key} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={active ? 0 : war.skillWait()} total={war.skillTotal()} charge={part} fill={fill} active={active} dim={dim} onDown={props.onSkillDown} />;
               })()
               : <Slot hotkey={isWisp ? 'Hold E' : isSolace ? patientName : 'E'} dim={isSolace && !patient} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={war.skillWait()} total={war.skillTotal()} charge={charge} active={charge > 0} onDown={props.onSkillDown} onUp={props.onSkillUp} />)}
-            {ability('special', '8', works ? <Slot hotkey={`Q, ${works.priceOf('turret')} crystal`} name={`Turret ${works.turrets}/${works.mostTurrets}`} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} active={works.order?.kind === 'turret'} dim={typeof works.siteFor('turret') === 'string'} onDown={props.onSpecial} />
+            {ability('special', '8', works ? <Slot hotkey={`Q, ${works.priceOf('turret')} crystal`} name={`Turret ${works.turrets}/${works.mostTurrets}`} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} note={costNote(war, 'turret')} active={works.order?.kind === 'turret'} dim={typeof works.siteFor('turret') === 'string'} onDown={props.onSpecial} />
               : <Slot hotkey="Q" name={setup.special.name} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} onDown={props.onSpecial} />)}
             {ability('ultimate', '9', <Slot hotkey={ranks.ultimate ? 'F' : level < HERO.ultimate[0] ? `From level ${HERO.ultimate[0]}` : 'Learn it with 9'} name={ultimate.name} hint={ultimate.text(Math.max(1, ranks.ultimate))} wait={hero.ult.left > 0 ? 0 : hero.ult.wait} total={hero.ult.full}
               dim={!ranks.ultimate} active={hero.ult.left > 0} now={!!ranks.ultimate && !hero.ult.wait && !hero.calm} onDown={props.onUltimate} />)}
-            {ability('rally', '', works ? <Slot hotkey={`R, ${works.priceOf('refinery')} crystal`} name="Refinery" hint={upgradeOf(setup, 'rally').text(ranks.rally)} wait={war.specialWait()} total={war.specialTotal()} active={works.order?.kind === 'refinery'} dim={typeof works.siteFor('refinery') === 'string'} onDown={props.onRally} />
+            {ability('rally', '', works ? <Slot hotkey={`R, ${works.priceOf('refinery')} crystal`} name="Refinery" hint={upgradeOf(setup, 'rally').text(ranks.rally)} wait={war.specialWait()} total={war.specialTotal()} note={costNote(war, 'refinery')} active={works.order?.kind === 'refinery'} dim={typeof works.siteFor('refinery') === 'string'} onDown={props.onRally} />
               : <Slot hotkey={ranks.rally ? `R, ${crew} ${crew === 1 ? 'ship' : 'ships'}` : 'From level 3'} now={crew >= LEAD.worth && !hero.rallyWait && !hero.calm} name="Rally" hint={upgradeOf(setup, 'rally').text(Math.max(1, ranks.rally))} wait={hero.rallyWait} total={war.rallyTotal()} dim={!ranks.rally || (!crew && !hero.rallyWait)} active={hero.rally > 0} onDown={props.onRally} />)}
           </div>
           <div className="w-full">
@@ -396,6 +414,12 @@ const BigMap: React.FC<{ war: WarController; onClose: () => void }> = ({ war, on
                 </React.Fragment>
               ))}
             </div>
+            {!!war.player.works?.founded.length && (
+              <div className="mt-3 text-xs">
+                <div className="font-semibold text-white">Your refineries</div>
+                {war.player.works.founded.map((r) => <div key={r.id} className="mt-0.5 flex justify-between gap-2 text-slate-300"><span>{war.moon(r.craft!.moon!).def.name}</span><span className="tabular-nums text-[#8ff7e0]">{nf(r.craft!.earned)} crystal</span></div>)}
+              </div>
+            )}
             <div className="mt-3 text-xs font-semibold text-white">What teaches your captain most</div>
             <div className="mt-1 space-y-0.5 text-xs text-slate-300">
               {pays(war).map(([what, xp]) => <div key={what} className="flex justify-between gap-2"><span>{what}</span><span className="whitespace-nowrap tabular-nums text-[#c9a7ff]">{xp}</span></div>)}

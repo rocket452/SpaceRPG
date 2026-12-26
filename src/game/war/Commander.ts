@@ -144,9 +144,14 @@ export class Commander {
     return this.own.filter((s) => !s.craft!.station && s.craft!.def.power > 0 && s.craft!.kind !== 'drone');
   }
 
-  earn(crystal: number) {
+  /** Miners bring it, and then the commander shares it out. Straight from a hero it can go to one purse. */
+  earn(crystal: number, all?: Purse) {
     const got = crystal * this.income;
     this.mined += got;
+    if (all) {
+      this.purse[all] += got;
+      return;
+    }
     const minutes = this.war.time / 60;
     // First the base, then more and more ships
     const early = minutes < 2 ? 0.8 : minutes < 5 ? 0.58 : minutes < 10 ? 0.45 : 0.3;
@@ -187,6 +192,19 @@ export class Commander {
     this.purse.fleet -= cost - base;
     this.note(-cost, what, 'hero', at, where);
     return true;
+  }
+  /** What has to wait, and how many seconds longer, if a hero spends this much right now. Nothing if it does not matter. */
+  delayOf(cost: number): { what: string; seconds: number } | null {
+    const { base, fleet } = this.purse;
+    const pace = Math.max(1, this.rate / 60);
+    const left = { base: base - Math.min(cost, base), fleet: fleet - Math.max(0, cost - base) };
+    const late = (['fleet', 'base'] as const).map((purse) => {
+      const next = this.saving[purse];
+      if (typeof next === 'string' || next === this.kept) return null;
+      const missing = (had: number) => Math.max(0, next.cost - had);
+      return { what: next.what, seconds: Math.round((missing(left[purse]) - missing(this.purse[purse])) / (pace * 0.5)) };
+    }).filter((l) => !!l && l.seconds >= 2);
+    return late[0] ?? null;
   }
   /** A Magpie pulls crystal out of a refinery. Nobody loses more than they have. */
   rob(crystal: number, from: ShipEntity) {

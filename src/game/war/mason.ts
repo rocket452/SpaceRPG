@@ -1,12 +1,12 @@
 /** The Mason: a hero ship that helps its fleet with work instead of guns. It mines, carries crystal and builds, all with the one pool of its fleet. */
 import { soundManager } from '../../audio/soundManager';
 import type { ZoneShip } from '../zone/zoneData';
-import { bearing, gap, plate, roll, type Spot, wrap } from './craft';
+import { bearing, clamp, gap, plate, roll, type Spot, wrap } from './craft';
+import type { Fleet } from './Fleet';
 import type { Hero } from './heroes';
 import type { Moon, WarController } from './WarController';
-import { dockNear } from './tricks';
 import { CRAFT, FLEETS, HOME, otherSide } from './warData';
-import type { ShipEntity } from '../../types';
+import type { ShipClass, ShipEntity } from '../../types';
 
 export const MASON: ZoneShip = {
   classId: 'works_mason', title: 'Mason', role: 'Builder',
@@ -44,6 +44,14 @@ export const WORKS = {
   mate: 0.35,
   /** And how much of the usual experience and credits this captain gets. */
   green: 0.65,
+  /** It can take in this share more than its hold has room for, and is this much slower once that is full too. */
+  over: 0.5, heavy: 0.4,
+  /** Crystal that goes straight from the hold into a yard or a laboratory: seconds that the work there is done sooner, for every 100. */
+  rush: 10,
+  /** For the first load from a refinery that it built, and credits once the refinery has paid for itself. */
+  first: { xp: 40, pay: 60 }, repaid: 80,
+  /** Metres from which its stations notice a fleet that comes for them. */
+  watch: 280,
   /** Share of the hull that it repairs in a second on stations close by. */
   mend: 0.012,
 };
@@ -74,6 +82,16 @@ export class Works {
   private batch = 0;
   private beat = 0;
   private spark = 0;
+  /** It takes in more than there is room for. */
+  private greedy = false;
+  /** The usual values of the ship, for when it is not too heavy. */
+  private light: ShipClass | null = null;
+  /** Seconds that the last load saved at a yard or a laboratory. */
+  private saved = 0;
+  private lookIn = 0;
+  /** Enemies on their way to one of its stations. */
+  alarm: { at: ShipEntity; ships: number; seconds: number; until: number } | null = null;
+  private readonly warned = new WeakMap<Fleet, Set<string>>();
   private readonly seams = new Map<Moon, Seam>();
 
   constructor(private readonly war: WarController, private readonly hero: Hero) {}
@@ -83,6 +101,10 @@ export class Works {
   }
   get full(): boolean {
     return this.load >= this.hold - 0.01;
+  }
+  /** The most that it can take in at all. */
+  get brim(): number {
+    return Math.round(this.hold * (1 + WORKS.over));
   }
   private get fleet() {
     return this.war.commanders[this.hero.side];
@@ -125,9 +147,10 @@ export class Works {
       return true;
     }
     const moon = this.moonNear();
-    if (this.full) this.say('The hold is full');
+    if (this.load >= this.brim - 0.01) this.say('There is no more room at all');
     else if (!moon) this.say('Fly closer to a moon');
     else {
+      this.greedy = this.full;
       this.digging = moon;
       this.beat = 0;
     }
@@ -143,7 +166,8 @@ export class Works {
     const seam = this.seamOf(moon);
     const rich = this.atSeam(moon);
     const { ranks, effects } = this.hero;
-    const got = Math.min(moon.left, this.hold - this.load, WORKS.dig[ranks.skill] * (1 + effects.dig) * (rich ? WORKS.seam : 1) * dt);
+    const most = this.greedy ? this.brim : this.hold;
+    const got = Math.min(moon.left, most - this.load, WORKS.dig[ranks.skill] * (1 + effects.dig) * (rich ? WORKS.seam : 1) * dt);
     moon.left -= got;
     this.load += got;
     if (rich) seam.left -= got;
@@ -152,26 +176,43 @@ export class Works {
       this.beat = 1.05;
       this.war.drill(this.hero.ship, moon, rich ? seam.way : undefined);
     }
-    if (!this.full && moon.left > 0) return;
+    if (this.load < most - 0.01 && moon.left > 0) return;
     this.digging = null;
-    if (this.full) this.say(`Hold full: ${Math.round(this.load)} crystal`, false);
+    if (this.full) this.say(this.greedy ? `Packed full: ${Math.round(this.load)} crystal` : `Hold full: ${Math.round(this.load)} crystal`, false);
     if (this.hero === this.war.player) soundManager.playPickup();
   }
 
-  /** The station that takes the crystal from here: a refinery, or the command station. */
+  /** The station that takes the crystal from here: a refinery or the command station, or one that is at work and gets on faster with it. */
   dock(): ShipEntity | undefined {
-    return dockNear(this.war, this.hero.side, this.at, WORKS.dock);
+    return this.war.crafts[this.hero.side].filter((s) => (s.craft!.kind === 'refinery' || s.craft!.kind === 'command' || this.works(s)) && s.craft!.built >= 1 && gap(s.position, this.at) < s.craft!.def.room + WORKS.dock)
+      .sort((a, b) => Number(this.works(b)) - Number(this.works(a)))[0];
+  }
+  /** A yard that builds a ship, or a laboratory that works on something. */
+  works(station: ShipEntity): boolean {
+    const { kind, making } = station.craft!;
+    return kind === 'shipyard' || kind === 'drydock' ? !!making : kind === 'lab' && !!this.fleet.research;
+  }
+  /** Crystal straight into a yard or a laboratory. */
+  private hurry(dock: ShipEntity, crystal: number) {
+    const job = dock.craft!.kind === 'lab' ? this.fleet.research : dock.craft!.making;
+    if (!job || !this.works(dock)) return;
+    const seconds = Math.min(Math.max(0, job.left - 0.1), (crystal / 100) * WORKS.rush);
+    job.left -= seconds;
+    this.saved += seconds;
   }
 
   private unload(dt: number) {
     const dock = this.load > 0 && !this.digging ? this.dock() : undefined;
     this.unloading = !!dock;
     if (dock) {
+      const { kind } = dock.craft!;
       const got = Math.min(this.load, WORKS.unload * dt);
       this.load -= got;
       this.batch += got;
       this.brought += got;
-      this.fleet.earn(got);
+      this.fleet.earn(got, kind === 'lab' ? 'base' : kind === 'shipyard' || kind === 'drydock' ? 'fleet' : undefined);
+      this.hurry(dock, got);
+      this.war.shipment(dock, got);
       this.spark -= dt;
       if (this.spark <= 0) {
         this.spark = 0.45;
@@ -183,6 +224,8 @@ export class Works {
     if (this.batch < 1) return;
     const [sum, { ship }] = [Math.round(this.batch), this.hero];
     this.batch = 0;
+    if (this.saved >= 1) this.war.say({ ...ship.position, y: 5 }, `Done ${Math.round(this.saved)} s sooner`, 'heal');
+    this.saved = 0;
     this.fleet.note(sum, 'Mined by you', 'hero', ship.position, this.war.placeOf(ship.position));
     this.war.teach(this.hero, Math.round(sum * WORKS.xp), ship.position);
     this.war.pay(this.hero, Math.round(sum * WORKS.pay), ship.position);
@@ -264,6 +307,7 @@ export class Works {
     const craft = station.craft!;
     craft.built = 0;
     craft.owner = kind === 'turret' ? hero.ship.id : null;
+    craft.founder = kind === 'refinery' ? hero.ship.id : null;
     craft.moon = moon?.def.id ?? null;
     if (kind === 'turret') {
       const by = WORKS.sturdy[hero.ranks.special];
@@ -341,8 +385,54 @@ export class Works {
 
   // ---------------------------------------------------------------- Every step
 
+  /** A ship that carries too much is slow. */
+  private weigh() {
+    const { ship } = this.hero;
+    this.light ??= ship.shipClass;
+    const much = clamp((this.load - this.hold) / (this.brim - this.hold || 1), 0, 1);
+    const top = Math.round(this.light.maxSpeed * (1 - WORKS.heavy * much) * 10) / 10;
+    if (ship.shipClass.maxSpeed === top) return;
+    // What the throttle is set to stays the same
+    ship.targetSpeed *= top / ship.shipClass.maxSpeed;
+    ship.shipClass = much ? { ...this.light, maxSpeed: top } : this.light;
+  }
+
+  /** The refineries that it built. */
+  get founded(): ShipEntity[] {
+    return this.war.crafts[this.hero.side].filter((s) => s.craft!.founder === this.hero.ship.id && s.craft!.built >= 1);
+  }
+  /** Looks out for fleets that come for one of its stations. */
+  private watch() {
+    const { war, hero } = this;
+    if (this.alarm && (this.alarm.until < war.time || this.alarm.at.isDestroyed)) this.alarm = null;
+    const { army, raid } = war.commanders[otherSide(hero.side)];
+    const mine = war.crafts[hero.side].filter((s) => s.craft!.founder === hero.ship.id || s.craft!.owner === hero.ship.id);
+    [army, raid].forEach((fleet) => {
+      if (!fleet?.ships.length || fleet.mode === 'home' || fleet.post) return;
+      const from = fleet.centre();
+      const [at] = mine.filter((s) => gap(s.position, fleet.goal) < 110 && gap(s.position, from) < WORKS.watch).sort((a, b) => gap(a.position, from) - gap(b.position, from));
+      if (!at) return;
+      const seconds = Math.max(0, Math.round((gap(at.position, from) - 70) / Math.max(4, Math.min(...fleet.ships.map((s) => s.craft!.def.speed)) * 0.9)));
+      const ships = fleet.ships.length;
+      this.alarm = { at, ships, seconds, until: war.time + 1.5 };
+      const known = this.warned.get(fleet) ?? new Set<string>();
+      if (known.has(at.id) || seconds < 4) return;
+      this.warned.set(fleet, known.add(at.id));
+      if (hero !== war.player) return;
+      war.show(`Raiders on their way to ${at.craft!.kind === 'refinery' ? 'your refinery' : 'your turrets'}`, `${ships} ${ships === 1 ? 'ship' : 'ships'} at ${war.placeOf(at.position)} in about ${seconds} seconds`, '#ff9d86', 6);
+      war.tell(hero.side, `${ships} of their ships are heading for your ${war.describe(at)}.`, true);
+      war.revision++;
+    });
+  }
+
   update(dt: number) {
     this.wait = Math.max(0, this.wait - dt);
+    this.lookIn -= dt;
+    if (this.lookIn <= 0) {
+      this.lookIn = 0.5;
+      this.watch();
+    }
+    this.weigh();
     if (this.digging) this.dig(dt, this.digging);
     this.unload(dt);
     if (this.order) this.construct(dt, this.order);
@@ -350,7 +440,7 @@ export class Works {
   }
   /** The ship is gone, and what it carried with it. */
   lose() {
-    this.load = this.batch = 0;
+    this.load = this.batch = this.saved = 0;
     this.digging = null;
     this.unloading = false;
     if (this.order && !this.order.station) this.order = this.fleet.kept = null;
@@ -359,12 +449,16 @@ export class Works {
   /** What it is doing, for the line above the guns. */
   status(): string | null {
     const { order, digging, load, hold } = this;
-    const held = `${Math.floor(load)} of ${hold}`;
+    const held = `${Math.floor(load)} of ${this.greedy && load > hold - 1 ? this.brim : hold}`;
     if (order && !order.station) return `The ${CRAFT[order.kind].name.toLowerCase()} waits for ${Math.max(1, Math.ceil(order.cost - this.fleet.crystal))} more crystal. ${order.kind === 'turret' ? 'Q' : 'R'} calls it off.`;
     if (order) return `${this.close ? 'Building the' : 'Come back to finish the'} ${CRAFT[order.kind].name.toLowerCase()}: ${Math.floor(order.station!.craft!.built * 100)}%`;
     if (digging) return `Mining ${digging.def.name}: ${held}${this.atSeam(digging) ? ', from the bright seam' : ''}`;
-    if (this.unloading) return `Unloading: ${Math.ceil(load)} left`;
-    if (this.full) return `The hold is full: ${held}. Fly to a refinery.`;
+    if (this.unloading) {
+      const dock = this.dock();
+      return dock && this.works(dock) ? `Unloading at the ${dock.craft!.def.name.toLowerCase()}, its work is done sooner` : `Unloading: ${Math.ceil(load)} left`;
+    }
+    if (load > hold + 1) return `Overloaded: ${held}. The ship is slow until it unloads.`;
+    if (this.full) return `The hold is full: ${held}. Unload it, or press E to overload the ship.`;
     return load >= 1 ? `${held} crystal in the hold` : null;
   }
 }

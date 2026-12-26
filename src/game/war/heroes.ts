@@ -32,9 +32,9 @@ export const HERO = {
  * shoots back: whoever stands in it needs more, and whoever strikes from its edge less.
  */
 export const FIT: Record<string, { hull: number; shield: number; damage: number }> = {
-  vanguard_brawler: { hull: 1.04, shield: 1.04, damage: 1.02 },
-  vector_dragoon: { hull: 1.06, shield: 1.06, damage: 0.9 },
-  sanctuary_support: { hull: 1.03, shield: 1.03, damage: 1.03 },
+  vanguard_brawler: { hull: 1, shield: 1, damage: 0.96 },
+  vector_dragoon: { hull: 1.16, shield: 1.16, damage: 0.94 },
+  sanctuary_support: { hull: 0.94, shield: 0.94, damage: 0.94 },
 };
 const AS_IS = { hull: 1, shield: 1, damage: 1 };
 /** Quick at first, so that the ultimate comes in time for the first big fights. The last levels belong to the end of the war. */

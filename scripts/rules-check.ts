@@ -782,8 +782,12 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   while (!foe.isDestroyed) hurt(foe);
   check('it is paid for the ships it destroys', me.kills === 1 && war.commanders.cinder.lost.miner === lost + 1 && !war.crafts.cinder.includes(foe), me.kills);
   const heart = war.command.cinder!;
-  while (!war.result) hurt(heart);
-  check('the war ends with the command station', war.result.won && heart.isDestroyed);
+  for (let i = 0; i < 6000 && !war.result; i++) {
+    me.ship.hull = me.ship.maxHull;
+    hurt(heart);
+    engine.update(1 / 20);
+  }
+  check('the war ends with the command station', !!war.result?.won && heart.isDestroyed);
 }
 
 // The crystal of a fleet

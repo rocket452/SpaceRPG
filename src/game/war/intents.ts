@@ -40,6 +40,8 @@ export function intentsOf(war: WarController, c: Commander): Intent[] {
   const { threat, muster, army, clear, clearing, raid, jobs, claim } = c;
 
   if (threat) add('defend', 'defend', `Defend the ${war.describe(threat.at)}`, 'Defend', c.guard.ships.length ? c.guard.centre() : null, threat.at.position);
+  const alarm = c.side === 'tide' ? war.player.works?.alarm : null;
+  if (alarm && alarm.at !== threat?.at) add('alarm', 'defend', `${alarm.ships} raiders ${alarm.seconds ? `${alarm.seconds} s from` : 'at'} your ${war.describe(alarm.at)}`, 'Raiders', null, alarm.at.position, true);
   if (muster) {
     const left = Math.max(1, Math.ceil(muster.at - war.time));
     const waits = war.time >= muster.at;

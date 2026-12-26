@@ -52,7 +52,7 @@ export const WAR = {
   /** After this many minutes command stations no longer recharge, take more damage every minute, and fleets fight harder. No war lasts for ever. */
   weary: 16,
   /** From this minute on the command stations wear out by this share a minute, that of the poorer side faster. */
-  last: 25,
+  last: 23,
   wear: [0.09, 0.15],
 };
 

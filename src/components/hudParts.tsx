@@ -22,8 +22,10 @@ export const Slot: React.FC<{
   wide?: string;
   /** It would do nothing at the moment. */
   dim?: boolean;
+  /** What using it costs besides. */
+  note?: { text: string; good: boolean };
   onDown: () => void; onUp?: () => void;
-}> = ({ hotkey, name, hint, wait, total, active, charge = 0, fill = 'bg-amber-400/70', now, dim, wide = 'w-28', onDown, onUp }) => (
+}> = ({ hotkey, name, hint, wait, total, active, charge = 0, fill = 'bg-amber-400/70', now, dim, note, wide = 'w-28', onDown, onUp }) => (
   <button
     title={hint}
     onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); onDown(); }}
@@ -33,9 +35,10 @@ export const Slot: React.FC<{
   >
     {charge > 0 && <span className={`absolute inset-x-0 bottom-0 ${fill}`} style={{ height: percent(charge, 1) }} />}
     {wait > 0 && <span className="absolute inset-x-0 top-0 bg-black/65" style={{ height: percent(wait, total) }} />}
-    <span className="relative flex h-full flex-col items-center justify-center gap-0.5">
+    <span className={`relative flex h-full flex-col items-center justify-center ${note ? '' : 'gap-0.5'}`}>
       <span className="text-[13px] font-semibold leading-tight text-white">{name}</span>
       <span className="text-xs text-slate-300">{wait > 0.05 ? `${wait.toFixed(wait < 3 ? 1 : 0)} s` : hotkey}</span>
+      {note && <span className={`max-w-full truncate px-1 text-[11px] leading-tight ${note.good ? 'text-emerald-300' : 'text-amber-300'}`}>{note.text}</span>}
     </span>
   </button>
 );

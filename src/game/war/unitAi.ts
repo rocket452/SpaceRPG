@@ -276,6 +276,7 @@ function mine(war: WarController, ship: ShipEntity, craft: Craft, dt: number) {
       craft.wait -= dt;
       if (craft.wait > 0) return;
       war.commanders[war.sideOf(ship)].earn(craft.load);
+      war.shipment(works, craft.load);
       craft.load = 0;
       craft.step = 'out';
   }
