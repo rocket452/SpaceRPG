@@ -50,7 +50,7 @@ const ENGINES: Partial<Record<ModelType, Engines>> = {
 };
 /** Where the big gun of a siege ship ends. */
 const MUZZLES: Partial<Record<ModelType, [number, number, number]>> = { mob_hauler: [0, 1.55, 5] };
-const NO_ENGINES: ModelType[] = ['station', 'shield_generator', 'boss_leviathan', 'mob_ray', 'mob_mender', 'mob_jelly', 'raid_mote', 'boss_caldrith', 'raid_echo', 'boss_ondrith',
+const NO_ENGINES: ModelType[] = ['station', 'shield_generator', 'boss_leviathan', 'mob_ray', 'mob_mender', 'mob_jelly', 'mob_colossus', 'raid_mote', 'boss_caldrith', 'raid_echo', 'boss_ondrith',
   'war_command', 'war_refinery', 'war_shipyard', 'war_drydock', 'war_lab', 'war_turret'];
 
 /** Below this speed, in m/s, a ship counts as stopped and its engines are dark. */

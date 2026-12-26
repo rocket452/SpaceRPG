@@ -17,8 +17,10 @@ import {
   Area, AREAS, Camp, CAMPS, CAPTAINS, MOBS, MobKind, xpToNext, ZoneShip, zoneShipFor, ZONE_TUNING as T,
 } from './zoneData';
 import { contractDef, contractXp, refillContracts, ZoneProgress } from './zoneProgress';
-import { burstBell, flyBell } from './bells';
-import { flyMender, unlink } from './menders';
+import { type Advice, advice, alert, incoming, type Run, SIDE_NAMES } from './mobAdvice';
+import { burstBell } from './bells';
+import { unlink } from './menders';
+import { backfire, fight, graze, inside, type MobWorld, type Prey, steer } from './mobAi';
 import { contact, Pack } from './packs';
 import { outfit, rollWeapon, shipIn, SPARE, take } from './arsenal';
 import { type Make, makeOf, WHEN } from './makes';
@@ -35,7 +37,7 @@ type Spot = { x: number; z: number };
 const PART_COLOR = '#8fe9ff';
 
 /** A ship flown by the player or by the computer on the same side. */
-export interface Pilot {
+export interface Pilot extends Prey {
   ship: ShipEntity;
   setup: ZoneShip;
   level: number;
@@ -121,8 +123,6 @@ const SMALL_TALK = [
   'Bells trail after you in a heap. Then one of them bursts.',
 ];
 
-export const SIDE_NAMES = { front: 'front', port: 'left', starboard: 'right', back: 'back' };
-
 /** How a mob's name is coloured for somebody of a level. */
 export function threatColor(mobLevel: number, level: number): string {
   const over = mobLevel - level;
@@ -135,7 +135,7 @@ export function threatColor(mobLevel: number, level: number): string {
 
 const xpShare = (over: number) => (over >= 0 ? 1 + 0.08 * Math.min(over, 4) : [1, 0.9, 0.72, 0.5, 0.28][-over] ?? 0.1);
 
-export class HuntingZoneController implements OpenMap {
+export class HuntingZoneController implements OpenMap, MobWorld {
   readonly pilots: Pilot[] = [];
   readonly mobs: ShipEntity[] = [];
   readonly loot: LootPod[] = [];
@@ -161,7 +161,7 @@ export class HuntingZoneController implements OpenMap {
   private slow = 0;
   private serial = 0;
   private talkIn = 14;
-  private readonly rocks: Asteroid[];
+  readonly rocks: Asteroid[];
   private arrived = false;
 
   /** The camps of this map. The combat test has a single one in the middle of an empty arena. */
@@ -520,7 +520,7 @@ export class HuntingZoneController implements OpenMap {
     if (torpedo && !amount && pilot === this.me) this.say({ ...ship.position, y: 4 }, 'The shield stopped it', 'note');
     if (siege && mob.cast) {
       if (arc !== 'front') mob.cast.hurt += amount;
-      if (mob.cast.hurt >= ship.maxHull * siege.breaks) this.backfire(engine, ship, pilot);
+      if (mob.cast.hurt >= ship.maxHull * siege.breaks) backfire(this, engine, ship, pilot);
     }
 
     if (plasma) {
@@ -586,7 +586,7 @@ export class HuntingZoneController implements OpenMap {
       // The name plates of the others show it as well
       if (this.me.ship.targetId === ship.id) this.say({ ...ship.position, y: 5 }, `${PART_NAMES[part]} down!`, 'crit', '#ffc861');
     }
-    if (part === 'weapons' && mob.def.siege && mob.cast) this.backfire(engine, ship, pilot);
+    if (part === 'weapons' && mob.def.siege && mob.cast) backfire(this, engine, ship, pilot);
   }
 
   /** The ship is about to be lost. Whether something on board saves it. */
@@ -618,22 +618,6 @@ export class HuntingZoneController implements OpenMap {
       p.hurt[part] = Math.max(0, p.hurt[part] - dt);
       if (p.hurt[part] === 0) p.ship.subsystems[part] = 100;
     });
-  }
-
-  /** A siege ship lost too much hull while it charged: the shot goes off inside it. */
-  private backfire(engine: SpaceCombatEngine, ship: ShipEntity, pilot: Pilot) {
-    const mob = ship.mob!;
-    const { backfire, vent } = mob.def.siege!;
-    const { angle, color } = mob.cast!;
-    const damage = ship.maxHull * backfire;
-    mob.cast = null;
-    mob.vent = vent;
-    mob.castIn = mob.def.cast!.cooldown;
-    ship.hull -= damage;
-    engine.emitEffect({ kind: 'bloom', position: { x: ship.position.x + Math.sin(angle) * 3, y: 1.4, z: ship.position.z + Math.cos(angle) * 3 }, color, size: 5 });
-    if (pilot !== this.me) return;
-    soundManager.playInterrupted();
-    this.say({ ...ship.position, y: 3 }, `Backfire! ${Math.round(damage)}`, 'crit', '#ffb347');
   }
 
   /** The support ship's beam feeds its shields and jumps to other mobs in the fight. */
@@ -1052,7 +1036,7 @@ export class HuntingZoneController implements OpenMap {
   // ---------------------------------------------------------------- Mobs
 
   private readonly packs = new Map<Camp, Pack>();
-  private packOf(camp: Camp): Pack {
+  packOf(camp: Camp): Pack {
     if (!this.packs.has(camp)) this.packs.set(camp, new Pack(this));
     return this.packs.get(camp)!;
   }
@@ -1081,7 +1065,7 @@ export class HuntingZoneController implements OpenMap {
     }
 
     if (mob.mode === 'idle') {
-      this.graze(ship, mob);
+      graze(this, ship, mob);
       if (def.hostile && def.aggro > 0 && mob.age > 3) {
         const near = this.pilots.find((p) => {
           if (p.safe || p.ship.isDestroyed) return false;
@@ -1095,7 +1079,7 @@ export class HuntingZoneController implements OpenMap {
     }
 
     if (mob.mode === 'return') {
-      this.steer(ship, mob.home, def.speed * 1.8);
+      steer(this, ship, mob.home, def.speed * 1.8);
       ship.shipClass.maxSpeed = def.speed * 1.8;
       ship.hull = Math.min(ship.maxHull, ship.hull + ship.maxHull * 0.3 * dt);
       if (gap(ship.position, mob.home) < 9) {
@@ -1120,146 +1104,8 @@ export class HuntingZoneController implements OpenMap {
     }
     mob.prey = prey.ship.id;
     ship.shipClass.maxSpeed = def.speed;
-    const distance = gap(prey.ship.position, ship.position);
-    const power = 1 + T.mob.damage * (mob.level - 1);
-
-    this.act(dt, engine, ship, prey, power, distance);
+    fight(this, dt, engine, ship, prey, 1 + T.mob.damage * (mob.level - 1));
     if (isDown(ship, 'engines')) ship.targetSpeed = ship.targetAngularVelocity = 0;
-  }
-
-  /** What each kind does in a fight. */
-  private act(dt: number, engine: SpaceCombatEngine, ship: ShipEntity, prey: Pilot, power: number, distance: number) {
-    const mob = ship.mob!;
-    const { def } = mob;
-    if (def.siege) return this.siege(dt, engine, ship, mob, prey, power);
-    if (def.pack) return this.packOf(mob.camp).fly(dt, engine, ship, prey, power);
-    if (def.swell) return flyBell(this, dt, engine, ship, prey, power);
-    if (def.mend) return flyMender(this, dt, engine, ship, prey, power);
-
-    // Heavy ships turn slowly: nothing stays behind one for long, where no gun reaches it
-    const { position, rotation } = prey.ship;
-    const behind = Math.abs(wrap(Math.atan2(ship.position.x - position.x, ship.position.z - position.z) - rotation.y)) > 2.1;
-    mob.behind = behind ? mob.behind + dt : Math.max(0, mob.behind - dt);
-    if (mob.behind > 2.5) {
-      mob.side = -mob.side as 1 | -1;
-      mob.behind = -5;
-    }
-    this.circle(ship, mob, position, distance);
-    this.keepApart(dt, ship, mob);
-    mob.attackIn -= dt;
-    if (def.attack && mob.attackIn <= 0 && distance <= def.attack.range) {
-      mob.attackIn = def.attack.cooldown * roll(0.85, 1.2);
-      this.shoot(engine, ship, prey.ship, def.attack.damage * power, def.attack.color, def.attack.pulse ?? 1);
-    }
-  }
-
-  /**
-   * A siege ship takes turns: it brings its bow round to its prey, holds still to charge a shot along it, then cools down.
-   * It can only turn in the first of the three, and that is what makes it easy to beat for those who fly around it.
-   */
-  private siege(dt: number, engine: SpaceCombatEngine, ship: ShipEntity, mob: MobState, prey: Pilot, power: number) {
-    const { def } = mob;
-    const { aim, vent, gun, patience } = def.siege!;
-    const { position } = prey.ship;
-    const distance = gap(position, ship.position);
-    const off = wrap(Math.atan2(position.x - ship.position.x, position.z - ship.position.z) - ship.rotation.y);
-    const limit = (def.turn * Math.PI) / 180;
-    mob.attackIn -= dt;
-
-    if (mob.cast) {
-      ship.targetSpeed = 0;
-      ship.targetAngularVelocity = clamp(wrap(mob.cast.angle - ship.rotation.y) * 3, -limit * 2, limit * 2);
-      mob.cast.left -= dt;
-      if (mob.cast.left > 0) return;
-      const second = mob.loaded && !mob.cast.again;
-      this.strike(engine, ship, mob, power);
-      if (gap(this.me.ship.position, ship.position) < 120) {
-        soundManager.outOfEarshot = false;
-        soundManager.playSunlance();
-      }
-      if (second) this.beginCharge(ship, mob, clamp(off, -T.loaded.swing, T.loaded.swing), T.loaded.again, true);
-      else Object.assign(mob, { vent, castIn: vent + def.cast!.cooldown * roll(0.85, 1.15) });
-      return;
-    }
-
-    if (def.attack && mob.attackIn <= 0 && distance <= def.attack.range && Math.abs(off) < gun) {
-      mob.attackIn = def.attack.cooldown * roll(0.85, 1.2);
-      this.shoot(engine, ship, prey.ship, def.attack.damage * power, def.attack.color, def.attack.pulse ?? 1);
-    }
-    mob.castIn -= dt;
-    if (mob.vent > 0) {
-      mob.vent -= dt;
-      ship.targetSpeed = 0;
-      ship.targetAngularVelocity = 0;
-      return;
-    }
-    // Somebody who stays behind it makes it lose its patience, and it charges at nothing
-    const lined = Math.abs(off) < (isDown(ship, 'engines') ? 0.08 : aim);
-    if (!isDown(ship, 'weapons') && distance <= def.cast!.within && mob.castIn <= (lined ? 0 : -patience)) {
-      this.beginCharge(ship, mob, lined ? off : 0, def.cast!.time);
-      if (prey === this.me) soundManager.playCastWarning(lined);
-      return;
-    }
-    this.steer(ship, position, distance > def.distance ? def.speed : 0);
-  }
-
-  /** Begins to charge along its bow, turned by `off`. */
-  private beginCharge(ship: ShipEntity, mob: MobState, off: number, time: number, again = false) {
-    const { name, shape, length, width, color } = mob.def.cast!;
-    mob.cast = { name, shape, x: ship.position.x, z: ship.position.z, angle: ship.rotation.y + off, length, width, color, left: time, total: time, hurt: 0, again };
-  }
-
-  /** Drifts from spot to spot around its place in the camp. */
-  private graze(ship: ShipEntity, mob: MobState) {
-    ship.shipClass.maxSpeed = mob.def.speed;
-    if (gap(ship.position, mob.goal) < 5 || mob.timer < -14) {
-      if (mob.timer > 0) {
-        ship.targetSpeed = mob.def.creature ? 1.2 : 0;
-        ship.targetAngularVelocity = 0;
-        return;
-      }
-      const turn = Math.random() * Math.PI * 2;
-      const r = mob.camp.spread * Math.sqrt(Math.random());
-      mob.goal = { x: mob.camp.x + Math.cos(turn) * r, z: mob.camp.z + Math.sin(turn) * r };
-      mob.timer = roll(3, 8);
-    }
-    this.steer(ship, mob.goal, mob.def.speed * 0.24);
-  }
-
-  /** Keeps its distance from the prey while moving around it. */
-  circle(ship: ShipEntity, mob: MobState, prey: Spot, distance: number) {
-    const { def } = mob;
-    if (distance > def.distance * 1.35) return this.steer(ship, prey, def.speed);
-    const toPrey = Math.atan2(prey.x - ship.position.x, prey.z - ship.position.z);
-    // 90 degrees off is a circle, more than that moves away
-    const off = clamp(1.57 + (1 - distance / def.distance) * 1.6, 0.9, 2.5) * mob.side;
-    const heading = toPrey + off;
-    this.steer(ship, { x: ship.position.x + Math.sin(heading) * 20, z: ship.position.z + Math.cos(heading) * 20 }, def.speed * 0.62);
-  }
-
-  steer(ship: ShipEntity, to: Spot, speed: number) {
-    ship.waypoint = null;
-    let heading = Math.atan2(to.x - ship.position.x, to.z - ship.position.z);
-    if (speed > 0) heading += around(ship, this.rocks, heading, gap(to, ship.position));
-    const off = wrap(heading - ship.rotation.y);
-    const limit = (ship.shipClass.turnRate * Math.PI) / 180;
-    ship.targetAngularVelocity = clamp(off * 3, -limit, limit);
-    // Slow enough to come round to a spot nearby instead of circling it
-    const tight = Math.abs(off) > 0.35 ? Math.max(3, limit * gap(to, ship.position) * 0.5) : speed;
-    ship.targetSpeed = Math.min(tight, speed * (Math.abs(off) > 1.3 ? 0.55 : 1));
-  }
-
-  keepApart(dt: number, ship: ShipEntity, mob: MobState) {
-    this.mobs.forEach((other) => {
-      if (other === ship || other.isDestroyed || other.mob!.prey !== mob.prey) return;
-      const dx = ship.position.x - other.position.x;
-      const dz = ship.position.z - other.position.z;
-      const distance = Math.hypot(dx, dz) || 0.1;
-      if (distance > 13) return;
-      const push = ((13 - distance) * dt * 0.9) / distance;
-      ship.position.x += dx * push;
-      ship.position.z += dz * push;
-    });
   }
 
   shoot(engine: SpaceCombatEngine, from: ShipEntity, to: ShipEntity, damage: number, color: string, pulses: number) {
@@ -1272,34 +1118,6 @@ export class HuntingZoneController implements OpenMap {
         isTorpedo: false, isPulse: true, launchDelay: i * 0.12, hasLaunched: false, color, lifetime: 1.2,
       });
     }
-  }
-
-  /** An announced attack goes off: whoever is still inside the marked ground is hit. Without `power` it only looks like it. */
-  strike(engine: SpaceCombatEngine, ship: ShipEntity, mob: MobState, power: number | null): boolean {
-    const cast = mob.cast!;
-    mob.cast = null;
-    const along = { x: Math.sin(cast.angle), z: Math.cos(cast.angle) };
-    engine.emitEffect({
-      kind: 'strike', shape: cast.shape, position: { x: cast.x, y: 0, z: cast.z }, angle: cast.angle, length: cast.length, width: cast.width, color: cast.color,
-    });
-    if (power === null) return false;
-    let hit = false;
-    const damage = mob.def.cast!.damage * power;
-    this.pilots.forEach((p) => {
-      if (p.ship.isDestroyed || p.safe) return;
-      const dx = p.ship.position.x - cast.x;
-      const dz = p.ship.position.z - cast.z;
-      const ahead = dx * along.x + dz * along.z;
-      const aside = Math.abs(dx * along.z - dz * along.x);
-      const inside = cast.shape === 'circle' ? Math.hypot(dx, dz) < cast.length + 1 : ahead > 0 && ahead < cast.length && aside < cast.width / 2 + 1.5;
-      if (inside) {
-        hit = true;
-        this.smash(engine, ship, p, damage);
-      } else if (p === this.me && Math.hypot(dx, dz) < cast.length + 14) {
-        this.say(p.ship.position, 'Dodged', 'note', '#8fe9ff');
-      }
-    });
-    return hit;
   }
 
   mobsIn(at: Spot, radius: number): ShipEntity[] {
@@ -1414,7 +1232,7 @@ export class HuntingZoneController implements OpenMap {
     if (mind.retreat) {
       const out = Math.hypot(ship.position.x, ship.position.z) || 1;
       const home = out < T.safeRadius * 0.7 ? { x: ship.position.x + 10, z: ship.position.z } : { x: 0, z: 0 };
-      this.steer(ship, home, ship.shipClass.maxSpeed * (out < T.safeRadius * 0.7 ? 0.1 : 1));
+      steer(this, ship, home, ship.shipClass.maxSpeed * (out < T.safeRadius * 0.7 ? 0.1 : 1));
       if (out > JUMP.least && !foes.length) ship.waypoint = { x: 0, z: 0 };
       return;
     }
@@ -1445,13 +1263,13 @@ export class HuntingZoneController implements OpenMap {
     const distance = gap(target.position, ship.position);
     pilot.attacking = distance < setup.ranges;
 
-    const danger = this.mobs.map((m) => m.mob!.cast).find((c) => c && this.inDanger(c, ship.position));
+    const danger = this.mobs.map((m) => m.mob!.cast).find((c) => c && inside(c, ship.position, 4));
     if (danger) {
       const side = Math.sign((ship.position.x - danger.x) * Math.cos(danger.angle) - (ship.position.z - danger.z) * Math.sin(danger.angle)) || 1;
       const out = danger.shape === 'lane'
         ? danger.angle + (side * Math.PI) / 2
         : Math.atan2(ship.position.x - danger.x, ship.position.z - danger.z);
-      this.steer(ship, { x: ship.position.x + Math.sin(out) * 20, z: ship.position.z + Math.cos(out) * 20 }, ship.shipClass.maxSpeed);
+      steer(this, ship, { x: ship.position.x + Math.sin(out) * 20, z: ship.position.z + Math.cos(out) * 20 }, ship.shipClass.maxSpeed);
       return;
     }
 
@@ -1460,12 +1278,12 @@ export class HuntingZoneController implements OpenMap {
       if (!ship.waypoint || gap(ship.waypoint, target.position) > 30) ship.waypoint = { x: target.position.x, z: target.position.z };
       steerTo(ship, ship.waypoint, { bend: (heading, far) => around(ship, this.rocks, heading, far) });
     } else if (distance > 34) {
-      this.steer(ship, target.position, ship.shipClass.maxSpeed);
+      steer(this, ship, target.position, ship.shipClass.maxSpeed);
     } else if (setup.classId === 'vector_dragoon' && !ship.weapons.find((w) => w.isTorpedo)?.currentCooldown) {
-      this.steer(ship, target.position, 7);
+      steer(this, ship, target.position, 7);
     } else {
       const heading = Math.atan2(target.position.x - ship.position.x, target.position.z - ship.position.z) + (distance < 18 ? 1.9 : 1.35) * mind.side;
-      this.steer(ship, { x: ship.position.x + Math.sin(heading) * 20, z: ship.position.z + Math.cos(heading) * 20 }, pilot.speed * 0.6);
+      steer(this, ship, { x: ship.position.x + Math.sin(heading) * 20, z: ship.position.z + Math.cos(heading) * 20 }, pilot.speed * 0.6);
     }
 
     if (setup.classId === 'vector_dragoon') {
@@ -1480,95 +1298,12 @@ export class HuntingZoneController implements OpenMap {
     if (setup.classId === 'sanctuary_support' && share < 0.5) this.useSpecial(engine, pilot);
   }
 
-  /** Attack runs that would hit the player as things stand: where they come from, in degrees clockwise from the nose. */
-  incoming(): { from: number; side: ShieldArcKey; left: number }[] {
-    const { ship } = this.me;
-    return this.mobs.flatMap((foe) => {
-      const { mob } = foe;
-      const cast = mob!.def.pack && mob!.cast;
-      if (!cast || mob!.prey !== ship.id) return [];
-      const dx = ship.position.x - cast.x;
-      const dz = ship.position.z - cast.z;
-      if (Math.abs(dx * Math.cos(cast.angle) - dz * Math.sin(cast.angle)) > contact(foe, ship)) return [];
-      const side = SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, { x: cast.x, y: 0, z: cast.z });
-      return [{ from: (-wrap(Math.atan2(-dx, -dz) - ship.rotation.y) * 180) / Math.PI, side, left: cast.left }];
-    });
-  }
-
+  /** Attack runs that are about to hit the player, see mobAdvice.ts. */
+  incoming = (): Run[] => incoming(this);
   /** One line about what matters most right now: attacks that are on their way, or a chance to take. */
-  alert(): { text: string; good: boolean } | null {
-    const { ship } = this.me;
-    if (ship.isDestroyed) return null;
-    const runs = this.incoming();
-    if (runs.length) {
-      const sides = [...new Set(runs.map((r) => SIDE_NAMES[r.side]))].join(' and ');
-      const bare = runs.some((r) => ship.shields[r.side].current <= 0);
-      return { good: false, text: `${runs.length > 1 ? 'Pincer' : 'Attack run'}: ${sides} in ${Math.max(0, runs[0].left).toFixed(1)} s${bare ? ', no shield there' : ''}` };
-    }
-    const after = this.mobs.filter((m) => m.mob!.prey === ship.id && !m.isDestroyed);
-    const bell = after.find((m) => m.mob!.def.swell && m.mob!.cast);
-    if (bell) {
-      const cast = bell.mob!.cast!;
-      const time = `Burst in ${Math.max(0, cast.left).toFixed(1)} s`;
-      const caught = this.caughtBy(bell);
-      if (this.inRing(bell)) return { good: false, text: `${time}: fly on, out of the ring` };
-      return { good: caught > 0, text: `${time}: ${caught ? `${caught} other${caught > 1 ? 's' : ''} in the ring` : 'you are out of the ring'}` };
-    }
-    if (after.some((m) => m.mob!.link)) return { good: true, text: 'Fly through the green line to steal the repair' };
-    return null;
-  }
-
-  /** Whether the player would be hit by a Bell that bursts now, and how many mobs would. */
-  inRing(bell: ShipEntity): boolean {
-    return gap(this.me.ship.position, bell.position) < bell.mob!.cast!.length + 1;
-  }
-  caughtBy(bell: ShipEntity): number {
-    return this.mobsIn(bell.position, bell.mob!.cast!.length + 1).filter((m) => m !== bell && m.mob!.mode === 'fight').length;
-  }
-
-  /** What the player can do about an enemy right now. `good` while the ship is where it should be. */
-  advice(ship: ShipEntity): { text: string; good: boolean } | null {
-    const mob = ship.mob;
-    if (!mob || mob.mode !== 'fight') return null;
-    const gapSide = this.gapOf(ship);
-    if (gapSide && gapSide === this.sideTo(ship)) return { good: true, text: this.torpedoes.some((w) => w.currentCooldown <= 0) ? 'Open side: send a torpedo' : 'Open side: hits go into the hull' };
-    const down = PARTS.filter((part) => isDown(ship, part));
-    // Behind a siege ship or next to a burnt-out one there is something better to say
-    if (down.length && !mob.cast && !mob.run) return { good: true, text: down.map((part) => `${PART_NAMES[part]} down: it ${mob.def.parts![part]}`)[0] };
-    if (gapSide && !mob.cast && !mob.run && !mob.def.siege) return { good: false, text: `Its ${SIDE_NAMES[gapSide]} side is open, get around to it` };
-    if (mob.def.pack) {
-      if (mob.vent > 0) return { good: true, text: 'Burnt out, no shields: shoot it now' };
-      if (mob.cast || mob.run) return { good: false, text: 'It is about to ram you' };
-      return { good: false, text: mob.def.pack.leads ? 'It sends the skiffs. Without it the pack falls apart' : 'Circling. It opens up after an attack run' };
-    }
-    if (mob.def.swell) {
-      if (mob.vent > 0) return { good: true, text: 'Limp: your hits do double, shoot it now' };
-      if (mob.cast) return { good: false, text: 'It follows you until it bursts' };
-      return { good: false, text: 'Waits for its turn to swell up' };
-    }
-    if (mob.def.mend) {
-      if (mob.vent > 0) return { good: true, text: 'Shorted out, no shields: shoot it now' };
-      return { good: false, text: mob.link ? 'Fly through its line to cut it' : 'Repairs the others through a line' };
-    }
-    if (!mob.def.siege) return null;
-    const side = SpaceCombatEngine.calculateShieldArcHit(ship.position, ship.rotation.y, this.me.ship.position);
-    const good = side === 'back';
-    if (mob.cast) {
-      return good ? { good, text: 'Keep hitting it, the shot can blow up inside' } : { good, text: `${mob.cast.name} in ${mob.cast.left.toFixed(1)} s, fly around behind it` };
-    }
-    if (mob.vent > 0) return good ? { good, text: 'It cannot turn, hit it now' } : { good, text: `Cooling down for ${mob.vent.toFixed(1)} s, get behind it` };
-    if (good) return { good, text: 'Behind it: your hits do 50% more' };
-    return { good, text: `${side === 'front' ? 'Thick shield in front' : 'Thin shield on this side'}, none at the back` };
-  }
-
-  inDanger(cast: NonNullable<MobState['cast']>, at: Spot): boolean {
-    const dx = at.x - cast.x;
-    const dz = at.z - cast.z;
-    if (cast.shape === 'circle') return Math.hypot(dx, dz) < cast.length + 4;
-    const ahead = dx * Math.sin(cast.angle) + dz * Math.cos(cast.angle);
-    const aside = Math.abs(dx * Math.cos(cast.angle) - dz * Math.sin(cast.angle));
-    return ahead > -4 && ahead < cast.length + 4 && aside < cast.width / 2 + 4;
-  }
+  alert = (): Advice | null => alert(this);
+  /** What the player can do about an enemy right now. */
+  advice = (ship: ShipEntity): Advice | null => advice(ship, this.me.ship, this.gapOf(ship), this.torpedoes.some((w) => w.currentCooldown <= 0));
 
   private smallTalk(dt: number) {
     this.talkIn -= dt;

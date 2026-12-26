@@ -18,8 +18,13 @@ for (let i = 0; i < Number(matches); i++) {
   let next = 60;
   const began = Date.now();
   let peak = 0;
+  const camps: string[] = [];
+  let before = { tide: 0, cinder: 0, light: war.camps.light };
   while (!war.result && war.time < 40 * 60) {
     engine.update(step);
+    const { taken, light } = war.camps;
+    (['tide', 'cinder'] as const).forEach((side) => taken[side] > before[side] && camps.push(`${f(war.time / 60, 1)}${side[0]}${light && light !== before.light ? '!' : ''}`));
+    before = { ...taken, light };
     if (war.time < next) continue;
     next += 60;
     peak = Math.max(peak, war.all.length);
@@ -36,6 +41,7 @@ for (let i = 0; i < Number(matches); i++) {
   if (war.result?.won) wins++;
   lengths.push(war.time / 60);
   const lost = (side: 'tide' | 'cinder') => Object.values(war.commanders[side].lost).reduce((a, b) => a + b, 0);
-  console.log(`${war.result ? (war.result.won ? 'won ' : 'lost') : 'open'} after ${f(war.time / 60, 1)} min, ${me.setup.title} L${me.level} ${me.kills} kills ${me.deaths} deaths ${f(me.dealt)} dmg, ${foe.setup.title} L${foe.level} ${foe.kills} kills ${foe.deaths} deaths ${f(foe.dealt)} dmg; lost ${lost('tide')} : ${lost('cinder')}; most ships ${peak}; ${f((Date.now() - began) / 1000, 1)} s to compute`);
+  console.log(`${war.result ? (war.result.won ? 'won ' : 'lost') : 'open'} after ${f(war.time / 60, 1)} min, ${me.setup.title} L${me.level} ${me.kills} kills ${me.deaths} deaths ${f(me.dealt)} dmg, ${foe.setup.title} L${foe.level} ${foe.kills} kills ${foe.deaths} deaths ${f(foe.dealt)} dmg; lost ${lost('tide')} : ${lost('cinder')}; camps ${war.camps.taken.tide} : ${war.camps.taken.cinder}, hunted ${me.hunted} : ${foe.hunted}; most ships ${peak}; ${f((Date.now() - began) / 1000, 1)} s to compute`);
+  if (verbose) console.log(`  camps cleared at ${camps.join(' ')}`);
 }
 console.log(`${wins} of ${matches} won, ${f(lengths.reduce((a, b) => a + b, 0) / lengths.length, 1)} min on average`);

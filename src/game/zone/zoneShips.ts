@@ -25,6 +25,8 @@ export interface MobCast {
   hurt: number;
   /** The second shot of a loaded ship. */
   again?: boolean;
+  /** Instead of the damage that its `def` gives. */
+  damage?: number;
 }
 
 export interface MobState {
@@ -140,8 +142,7 @@ export function strengthen(ship: ShipEntity, setup: ZoneShip, level: number, hea
   });
 }
 
-export function buildMob(id: string, kind: MobKind, camp: Camp, home: { x: number; z: number }): ShipEntity {
-  const def = MOBS[kind];
+export function buildMob(id: string, kind: MobKind, camp: Camp, home: { x: number; z: number }, def: MobDef = MOBS[kind]): ShipEntity {
   const mob: MobState = {
     kind, def, camp, level: 1, home, mode: 'idle', timer: Math.random() * 6, goal: { ...home }, threat: new Map(), prey: null,
     side: Math.random() < 0.5 ? 1 : -1, behind: 0, attackIn: 1, castIn: 2, vent: 0, link: null, loaded: false, seen: false, run: null, parts: wholeParts(), kept: [0, 0, 0, 0], ran: 0, hurtAt: -99, age: 99, cast: null,

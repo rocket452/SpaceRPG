@@ -5,6 +5,7 @@ import { SIDES } from '../shieldRecharge';
 import { isHeal } from '../shipGuns';
 import { SpaceCombatEngine } from '../spaceCombatEngine';
 import { bearing, gap, health, type Spot, wrap } from './craft';
+import type { Site } from './Camps';
 import { canRaise, type Hero, raise, type Track } from './heroes';
 import { type Item, itemById, priceOf } from './items';
 import type { WarController } from './WarController';
@@ -21,10 +22,11 @@ const ORDER: Record<string, Track[]> = {
 };
 /** Where a shot from ahead, from the left, from behind and from the right hits. */
 
-type Aim = 'shop' | 'army' | 'defend' | 'hunt' | 'raid';
+type Aim = 'shop' | 'army' | 'defend' | 'hunt' | 'raid' | 'camp';
 
 export class Captain {
   private aim: Aim = 'army';
+  private site: Site | null = null;
   private goal: Spot;
   private thinkIn = 0;
   private fireIn = 0;
@@ -60,8 +62,9 @@ export class Captain {
     }
     const left = health(ship);
     const bold = 0.24 + 0.14 * this.skill;
-    const around = war.foesNear(hero.side, ship.position, 95);
-    const danger = war.might(otherSide(hero.side), ship.position, 85);
+    const wild = this.aim === 'camp' ? 'all' : 'roused';
+    const around = war.foesNear(hero.side, ship.position, 95, wild);
+    const danger = war.danger(hero.side, ship.position, 85, wild);
     const friends = war.might(hero.side, ship.position, 95);
     if (!this.fleeing && (left < bold || (left < 0.55 && danger > 2.2 * friends))) this.fleeing = true;
     if (this.fleeing && left > 0.9) this.fleeing = false;
@@ -131,12 +134,25 @@ export class Captain {
       this.goal = army.centre();
       return;
     }
+    const { clear } = commander;
+    if (clear && clear.mode !== 'home') {
+      this.site = commander.clearing;
+      this.aim = 'camp';
+      this.goal = clear.prize?.position ?? clear.centre();
+      return;
+    }
     if (raid && raid.mode !== 'home') {
       this.aim = 'raid';
       this.goal = raid.centre();
       return;
     }
-    // On its own: whatever is badly guarded, a refinery and its miners first
+    // On its own: a camp, or whatever is badly guarded, a refinery and its miners first
+    this.site = this.camp();
+    if (this.site) {
+      this.aim = 'camp';
+      this.goal = this.site.mobs[0].position;
+      return;
+    }
     const might = war.mightOf(ship);
     const prey = war.crafts[foe].filter((s) => s.craft!.kind === 'refinery' || s.craft!.built < 1)
       .map((s) => ({ s, guards: war.might(foe, s.position, 110) }))
@@ -151,16 +167,31 @@ export class Captain {
     }
   }
 
+  /** The best camp to clear alone. The one that its commander wants gone counts as closer. */
+  private camp(): Site | null {
+    const { hero, war, skill } = this;
+    const { ship, side } = hero;
+    const { camps, commanders } = war;
+    if (health(ship) < 0.55) return null;
+    const might = war.mightOf(ship) * (0.8 + 0.5 * skill);
+    const helped = (site: Site) => war.might(side, site.def, 90) - (gap(ship.position, site.def) < 90 ? war.mightOf(ship) : 0);
+    const far = (site: Site) => gap(site.def, ship.position) - (site === commanders[side].clearing ? 260 : 0) - (site === this.site ? 60 : 0);
+    return camps.sites
+      .filter((s) => s.mobs.length && gap(s.def, HOME[otherSide(side)]) > 260 && far(s) < 420)
+      .filter((s) => camps.might(s) < might + helped(s) && war.might(otherSide(side), s.def, 120) < might)
+      .sort((a, b) => far(a) - far(b))[0] ?? null;
+  }
+
   /** Whom to fight: those that are weak and close, but no fight that cannot be won. */
   private pick(near: ShipEntity[]): ShipEntity | undefined {
     const { hero, war } = this;
     const { ship } = hero;
     const others = war.might(hero.side, ship.position, 110);
-    const against = war.might(otherSide(hero.side), ship.position, 90);
+    const against = war.danger(hero.side, ship.position, 90, this.aim === 'camp' ? 'all' : 'roused');
     if (against > others * 1.9 && against > 200) return undefined;
     const rank = (s: ShipEntity) => gap(s.position, ship.position) - 30 * (1 - health(s)) - (s.id === ship.targetId ? 16 : 0)
       - (!s.craft ? 14 : s.craft.kind === 'miner' && !against ? 25 : 0) + (s.craft?.station ? (s.craft.def.power ? 12 : 30) : 0);
-    return near.filter((s) => s.craft || !this.bored).filter((s) => gap(s.position, this.goal) < 170 || s.id === ship.targetId || !s.craft).sort((a, b) => rank(a) - rank(b))[0];
+    return near.filter((s) => s.craft || !this.bored).filter((s) => s.mob?.mode !== 'idle' || this.site?.mobs.includes(s)).filter((s) => gap(s.position, this.goal) < 170 || s.id === ship.targetId || !s.craft).sort((a, b) => rank(a) - rank(b))[0];
   }
 
   // ---------------------------------------------------------------- Flying and shooting
@@ -230,6 +261,13 @@ export class Captain {
     const together = war.crafts[hero.side].filter((s) => s.craft!.def.power && !s.craft!.station && gap(s.position, ship.position) < 90).length;
     if (hero.rallyWait === 0 && (together >= 3 || danger > 260) && hero.ranks.rally) war.callRally(hero);
 
+    // Off the marked ground first, as soon as it has noticed
+    const out = Math.random() < 0.25 + skill ? war.camps.wayOut(ship.position) : null;
+    if (out !== null) {
+      pointNose(ship, out + this.bend(out, 30));
+      ship.targetSpeed = top;
+      return;
+    }
     const reach = setup.ranges * 0.72;
     if (far > reach) {
       steerTo(ship, foe.position, { stop: false, bend: this.bend });

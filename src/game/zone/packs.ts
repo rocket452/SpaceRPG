@@ -10,7 +10,7 @@ import type { ShieldArcKey, ShipEntity } from '../../types';
 import { ShipFlightController } from '../ShipFlightController';
 import { ShipModelBuilder } from '../shipModelBuilder';
 import type { SpaceCombatEngine } from '../spaceCombatEngine';
-import type { HuntingZoneController, Pilot } from './HuntingZoneController';
+import { keepApart, type MobWorld, type Prey, steer } from './mobAi';
 import { isDown, POINTS } from './parts';
 import { burnOut, drifting } from './zoneShips';
 
@@ -59,7 +59,7 @@ export class Pack {
   private gathering = 0;
   private flying: ShipEntity[] = [];
 
-  constructor(private readonly zone: HuntingZoneController) {}
+  constructor(private readonly zone: MobWorld) {}
 
   /** Once per step, with the members that are in the fight. */
   think(dt: number, members: ShipEntity[]) {
@@ -88,7 +88,7 @@ export class Pack {
     return this.flying.find((m) => m.mob!.def.pack!.leads);
   }
 
-  private preyOf(ship: ShipEntity): Pilot | undefined {
+  private preyOf(ship: ShipEntity): Prey | undefined {
     return this.zone.pilotById(ship.mob!.prey);
   }
 
@@ -163,7 +163,7 @@ export class Pack {
   }
 
   /** One member, once per step. */
-  fly(dt: number, engine: SpaceCombatEngine, ship: ShipEntity, prey: Pilot, power: number) {
+  fly(dt: number, engine: SpaceCombatEngine, ship: ShipEntity, prey: Prey, power: number) {
     const mob = ship.mob!;
     const { def } = mob;
     if (mob.run) return this.dash(dt, engine, ship, power);
@@ -191,8 +191,8 @@ export class Pack {
     const left = Math.hypot(to.x - ship.position.x, to.z - ship.position.z);
     const speed = def.speed * (this.runners.includes(ship) ? T.hurry : 1);
     ship.shipClass.maxSpeed = speed;
-    this.zone.steer(ship, to, Math.min(speed, 3 + left * 0.8));
-    this.zone.keepApart(dt, ship, mob);
+    steer(this.zone, ship, to, Math.min(speed, 3 + left * 0.8));
+    keepApart(this.zone, dt, ship, mob);
     mob.attackIn -= dt;
     if (!def.attack || mob.attackIn > 0 || far > def.attack.range) return;
     mob.attackIn = def.attack.cooldown * (0.85 + Math.random() * 0.35);

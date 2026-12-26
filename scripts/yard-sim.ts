@@ -8,6 +8,7 @@
  */
 import { pointNose, steerTo } from '../src/game/helm';
 import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
+import { inside } from '../src/game/zone/mobAi';
 import { Build, DISABLES, fitted, HULLS } from '../src/game/zone/shipyard';
 import { zoneShipFor } from '../src/game/zone/zoneData';
 import { newProgress } from '../src/game/zone/zoneProgress';
@@ -120,7 +121,7 @@ function fight(build: Build, lineup: string, count: number, good: boolean) {
     }
     const { cast, vent } = foe.mob!;
     const angle = wrap(bearing(foe.position, ship.position) - foe.rotation.y);
-    const danger = alive.map((m) => m.mob!.cast).find((c) => c && zone.inDanger(c, ship.position));
+    const danger = alive.map((m) => m.mob!.cast).find((c) => c && inside(c, ship.position, 4));
     known = danger ? known + STEP : 0;
     if (known > REACT && danger!.shape === 'lane') {
       const out = Math.sign((ship.position.x - danger!.x) * Math.cos(danger!.angle) - (ship.position.z - danger!.z) * Math.sin(danger!.angle)) || 1;

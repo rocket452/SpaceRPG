@@ -63,10 +63,9 @@ export interface Gun {
   against?: Partial<Record<Size, number>>;
 }
 
-export interface CraftDef {
+export interface CraftBase {
   name: string;
   plural: string;
-  model: WarModel;
   size: Size;
   /** Crystal and seconds that it takes to build. */
   cost: number;
@@ -89,6 +88,9 @@ export interface CraftDef {
   room: number;
   /** What a station does, for the player. */
   tip: string;
+}
+export interface CraftDef extends CraftBase {
+  model: WarModel;
 }
 
 const even = (n: number) => ({ front: n, port: n, starboard: n, back: n });

@@ -5,11 +5,14 @@ import { ChaseCamera } from '../../chaseCamera';
 import type { MapView } from '../../mapView';
 import { ShipModelBuilder } from '../../shipModelBuilder';
 import { zoneFog, ZoneSky } from '../../zone/view/ZoneSky';
+import { MobMarks, poseMob } from '../../zone/view/mobMarks';
+import { WILD } from '../campData';
 import { type Craft, gap, wrap } from '../craft';
 import { HERO } from '../heroes';
 import { LOAD } from '../unitAi';
 import type { WarController } from '../WarController';
-import { CRAFT, type CraftKind, FLEETS, HOME } from '../warData';
+import { CRAFT, type CraftKind, FLEETS, HOME, type Side } from '../warData';
+import { poseColossus } from './colossusModel';
 import { buildWarModel } from './warModels';
 import { WarLabels } from './WarLabels';
 import { WarScenery } from './WarScenery';
@@ -30,6 +33,8 @@ export class WarView implements MapView {
   private readonly ring = createSector(4, 4.7, 0, Math.PI * 2, 0xffffff);
   /** Around heroes who lead the ships near them. */
   private readonly rallies = [0, 1].map(() => createSector(HERO.rally.reach - 0.8, HERO.rally.reach, 0, Math.PI * 2, 0xffffff));
+  /** Ground that the wild ones marked, and where to be. */
+  private readonly marks: MobMarks;
   private readonly before: { fog: THREE.Scene['fog'] };
 
   constructor(private readonly scene: THREE.Scene, container: HTMLElement, private readonly war: WarController) {
@@ -38,8 +43,9 @@ export class WarView implements MapView {
       { ...HOME.tide, radius: 190, color: '#2fb7c9' }, { ...HOME.cinder, radius: 190, color: '#d2583a' },
     ], ICE);
     this.scenery = new WarScenery(war);
+    this.marks = new MobMarks(war.camps);
     [this.ring, ...this.rallies].forEach((mesh) => (mesh.rotation.x = -Math.PI / 2));
-    this.group.add(this.sky.group, this.scenery.group, this.lamp, this.ring, ...this.rallies);
+    this.group.add(this.sky.group, this.scenery.group, this.lamp, this.ring, ...this.rallies, this.marks.group);
     scene.add(this.group);
     this.before = { fog: scene.fog };
     scene.fog = zoneFog();
@@ -74,6 +80,11 @@ export class WarView implements MapView {
   pose(ship: ShipEntity, model: THREE.Group): boolean {
     const { craft } = ship;
     if (!craft) return false;
+    if (ship.mob) {
+      poseMob(ship, model, this.war.camps);
+      if (model.visible && craft.def.size === 'large') poseColossus(ship, model, this.war.time);
+      return true;
+    }
     model.visible = !ship.isDestroyed && gap(ship.position, this.war.player.ship.position) < SIGHT;
     if (!model.visible) return true;
     const { time } = this.war;
@@ -116,7 +127,7 @@ export class WarView implements MapView {
       model.userData.making = undefined;
     }
     if (!making) return;
-    const now = (model.userData.making ??= { kind: making.kind, ship: buildWarModel(CRAFT[making.kind].model, side) }) as { kind: CraftKind; ship: THREE.Group };
+    const now = (model.userData.making ??= { kind: making.kind, ship: buildWarModel(CRAFT[making.kind].model, side as Side) }) as { kind: CraftKind; ship: THREE.Group };
     if (!now.ship.parent) model.add(now.ship);
     const part = 1 - making.left / making.total;
     now.ship.position.y = -1;
@@ -138,9 +149,10 @@ export class WarView implements MapView {
       // Bright once a shot would hit it, amber when it would go straight into the hull
       const aimed = war.guns().filter((g) => g.ready && !g.held && g.mark === target);
       const open = aimed.some((g) => g.open);
-      const color = target.team === me.team ? FLEETS.tide.color : FLEETS.cinder.color;
+      const color = target.mob ? WILD.color : target.team === me.team ? FLEETS.tide.color : FLEETS.cinder.color;
       lightZone(this.ring, open ? 0xffb52e : new THREE.Color(color).getHex(), aimed.length ? 0.4 : 0.06, aimed.length ? 1.2 : 0.5, false);
     }
+    this.marks.update(target, target?.mob ? war.camps.gapOf(target) : null);
     this.rallies.forEach((mesh, i) => {
       const hero = war.heroes[i];
       mesh.visible = hero.rally > 0 && !hero.ship.isDestroyed;

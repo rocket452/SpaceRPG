@@ -2,7 +2,7 @@
 import type { ShieldArcKey, ShipClass, ShipEntity } from '../../types';
 import { PLAYABLE_SHIP_ARCHETYPES } from '../ShipArchetypeDefinitions';
 import { SIDES } from '../shieldRecharge';
-import { CRAFT, CraftDef, CraftKind, isStation, Side, TEAM } from './warData';
+import { CRAFT, CraftBase, CraftKind, isStation, Side, TEAM } from './warData';
 
 export interface Spot { x: number; z: number }
 
@@ -15,9 +15,10 @@ export type Order =
   | { do: 'fleet' };
 
 export interface Craft {
-  kind: CraftKind;
-  def: CraftDef;
-  side: Side;
+  /** The camps have ships as well, see Camps.ts. */
+  kind: CraftKind | 'wild';
+  def: CraftBase;
+  side: Side | 'wild';
   station: boolean;
   /** 1 once it is finished. A station under construction does nothing yet. */
   built: number;
@@ -57,13 +58,15 @@ export interface Craft {
 
 const EVEN_POWER = { weapons: 44.44, shields: 45, engines: 62.5, auxiliary: 43 };
 
+export const buildCraftState = (kind: Craft['kind'], side: Craft['side'], at: Spot, def: CraftBase): Craft => ({
+  kind, def, side, station: def.size === 'station', built: 1, age: 0, order: { do: 'wait', at }, foe: null, lookIn: Math.random() * 0.5, steerIn: 0, loads: def.guns.map(() => Math.random()),
+  turn: Math.random() < 0.5 ? 1 : -1, lastHit: -99, hurtBy: new Map(), stalled: 0, seen: false, load: 0, works: null, step: 'out', wait: 0, spot: { ...at }, moon: null, making: null, patient: null, lead: 1, shelter: 1,
+});
+
 export function buildCraft(id: string, kind: CraftKind, side: Side, at: Spot, heading: number, armour: number): ShipEntity {
   const def = CRAFT[kind];
   const station = isStation(kind);
-  const craft: Craft = {
-    kind, def, side, station, built: 1, age: 0, order: { do: 'wait', at }, foe: null, lookIn: Math.random() * 0.5, steerIn: 0, loads: def.guns.map(() => Math.random()),
-    turn: Math.random() < 0.5 ? 1 : -1, lastHit: -99, hurtBy: new Map(), stalled: 0, seen: false, load: 0, works: null, step: 'out', wait: 0, spot: { ...at }, moon: null, making: null, patient: null, lead: 1, shelter: 1,
-  };
+  const craft = buildCraftState(kind, side, at, def);
   const ship: ShipEntity = {
     id,
     name: def.name,

@@ -9,6 +9,7 @@
  */
 import { dropCourse, setCourse } from '../src/game/helm';
 import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
+import { inside } from '../src/game/zone/mobAi';
 import { CAMPS, ZONE_SHIPS, zoneShipFor } from '../src/game/zone/zoneData';
 import { loadout, mountWeapon } from '../src/game/zone/arsenal';
 import { fits, yardWeapon } from '../src/game/zone/shipyard';
@@ -166,7 +167,7 @@ function play(classId: string, style: 'lazy' | 'awake', minutes: number) {
     }
     const distance = gap(target.position, ship.position);
     const top = ship.shipClass.maxSpeed;
-    const cast = zone.mobs.map((m) => m.mob!.cast).find((c) => c && c.left < c.total - 0.45 && zone.inDanger(c, ship.position));
+    const cast = zone.mobs.map((m) => m.mob!.cast).find((c) => c && c.left < c.total - 0.45 && inside(c, ship.position, 4));
     if (cast) {
       const side = Math.sign((ship.position.x - cast.x) * Math.cos(cast.angle) - (ship.position.z - cast.z) * Math.sin(cast.angle)) || 1;
       const out = cast.shape === 'lane' ? cast.angle + (side * Math.PI) / 2 : Math.atan2(ship.position.x - cast.x, ship.position.z - cast.z);

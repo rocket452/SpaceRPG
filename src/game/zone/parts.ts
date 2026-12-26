@@ -43,9 +43,9 @@ export function isGap(ship: ShipEntity, side: ShieldArcKey): boolean {
 }
 
 /** The gap that is closest to a direction, seen from the bow. Null if there is none. */
-export function nearestGap(ship: ShipEntity, from: number): ShieldArcKey | null {
+export function nearestGap(ship: ShipEntity, from: number, open = isGap): ShieldArcKey | null {
   const off = (side: ShieldArcKey) => Math.abs(Math.atan2(Math.sin(from - POINTS[side]), Math.cos(from - POINTS[side])));
-  return SIDES.filter((side) => isGap(ship, side)).sort((a, b) => off(a) - off(b))[0] ?? null;
+  return SIDES.filter((side) => open(ship, side)).sort((a, b) => off(a) - off(b))[0] ?? null;
 }
 
 /** Where a side points, seen from the bow. +X is on the left. */

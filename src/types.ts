@@ -133,6 +133,7 @@ export type ModelType =
   | 'mob_hauler'
   | 'mob_mender'
   | 'mob_jelly'
+  | 'mob_colossus'
   | 'raid_bulwark'
   | 'raid_vesper'
   | 'raid_javelin'
@@ -238,7 +239,7 @@ export interface ShipEntity {
   isDestroyed: boolean;
   is_lockable?: boolean;
   isLockable?: boolean;
-  team?: 'alpha' | 'beta';
+  team?: Team;
   isMinion?: boolean;
   minionHealth?: MinionHealth;
   shieldsDistributedRecently?: boolean;
@@ -263,9 +264,9 @@ export interface ShipEntity {
   /** Its shield plates are gold in front and behind, violet left and right, see singingStorm/. */
   twoTone?: boolean;
 
-  /** Set on the common mobs of the hunting zone. */
+  /** Set on the common mobs of the hunting zone and of the camps in the war. */
   mob?: MobState;
-  /** Set on the ships and stations of the two fleets in the war. */
+  /** Set on everything in the war but the heroes: ships and stations of the two fleets, and the wild ones. */
   craft?: Craft;
 }
 
@@ -297,11 +298,14 @@ export interface PlasmaChargeState {
   selfDamageAmount: number; // 0.20 (20% hull)
 }
 
+/** Wild are the camps of the war, who fight both sides. */
+export type Team = 'alpha' | 'beta' | 'wild';
+
 export interface InertialMine {
   id: string;
   name: string;
   ownerId: string;
-  team?: 'alpha' | 'beta';
+  team?: Team;
   position: { x: number; y: number; z: number };
   velocity: { x: number; y: number; z: number };
   targetPoint?: { x: number; z: number } | null;

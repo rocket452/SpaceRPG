@@ -11,6 +11,7 @@
  */
 import { pointNose, steerTo } from '../src/game/helm';
 import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
+import { inside } from '../src/game/zone/mobAi';
 import { ZONE_SHIPS, zoneShipFor } from '../src/game/zone/zoneData';
 import { newProgress } from '../src/game/zone/zoneProgress';
 import { setMobLevel } from '../src/game/zone/zoneShips';
@@ -119,7 +120,7 @@ function open(classId: string, level: number, loaded: boolean) {
         continue;
       }
       if (style === 'dodger') {
-        const danger = cast && known > REACT && zone.inDanger(cast, ship.position);
+        const danger = cast && known > REACT && inside(cast, ship.position, 4);
         if (danger) {
           const out = Math.sign((ship.position.x - cast.x) * Math.cos(cast.angle) - (ship.position.z - cast.z) * Math.sin(cast.angle)) || 1;
           steerTo(ship, { x: ship.position.x + Math.cos(cast.angle) * 30 * out, z: ship.position.z - Math.sin(cast.angle) * 30 * out }, { stop: false });

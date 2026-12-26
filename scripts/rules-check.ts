@@ -10,6 +10,7 @@ import { MAKES, PLAIN } from '../src/game/zone/makes';
 import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { canRaise, learn, raise, xpToNext } from '../src/game/war/heroes';
 import { ITEMS, ROOM } from '../src/game/war/items';
+import { COLOSSUS, WILD } from '../src/game/war/campData';
 import { WarController } from '../src/game/war/WarController';
 import { CRAFT, MOONS, SIDES_OF_WAR, WAR_SIZES } from '../src/game/war/warData';
 import { PART_TUNING, PARTS, POINTS, runParts } from '../src/game/zone/parts';
@@ -774,6 +775,62 @@ for (const lineup of ['skiff', 'hauler', 'mender']) {
   const heart = war.command.cinder!;
   while (!war.result) hurt(heart);
   check('the war ends with the command station', war.result.won && heart.isDestroyed);
+}
+
+// Neutral camps in Glass Moons
+{
+  const war = new WarController('vanguard_brawler', 'even');
+  const engine = war.createEngine();
+  const { camps, player: me } = war;
+  const run = (secs: number) => {
+    for (let t = 0; t < secs; t += 1 / 30) engine.update(1 / 30);
+  };
+  const free = war.moons.filter((m) => !m.refinery).map((m) => m.def.id);
+  check('every moon to expand to is guarded, the two home moons are not', free.length === 5 && war.moons.every((m) => !!camps.guardsOf(m) === free.includes(m.def.id)), free);
+  const { ship } = me;
+  const site = camps.sites.find((s) => s.def.id === 'thistle')!;
+  const place = (far: number) => {
+    Object.assign(ship.position, { x: site.def.x + far, z: site.def.z });
+    ship.hull = ship.maxHull;
+  };
+  place(80);
+  run(4);
+  check('a camp leaves those alone who stay away', site.mobs.length === 3 && site.mobs.every((m) => m.mob!.mode === 'idle') && !war.foesNear('tide', ship.position, 200).some((s) => s.mob));
+  const home = war.command.tide!;
+  const whole = home.hull;
+  check('Tab finds them anyway', war.foesNear('tide', ship.position, 200, 'all').some((s) => s.mob));
+  place(20);
+  run(0.5);
+  check('and goes for whoever comes close', site.mobs.every((m) => m.mob!.mode === 'fight' && m.mob!.prey === ship.id));
+  const had = [me.xp + me.level, me.credits];
+  [...site.mobs].forEach((mob) => {
+    for (let i = 0; i < 200 && !mob.isDestroyed; i++) engine.applyDamage(ship, mob, 60, 'phaser_beam');
+  });
+  check('clearing it pays, and frees the moon', !camps.guardsOf(war.moon('thistle')) && camps.taken.tide === 1 && me.hunted === 3 && me.xp + me.level > had[0] && me.credits > had[1], [me.hunted, me.credits]);
+  place(400);
+  war.time = site.back + 1;
+  run(0.5);
+  check('it comes back while nobody mines there', site.mobs.length === 3);
+
+  let early = '';
+  for (let i = 0; i < 300; i++) {
+    run(0.7);
+    war.moons.forEach((m) => m.refinery && camps.guardsOf(m) && (early = m.def.id));
+  }
+  check('no fleet builds at a guarded moon', !early && war.moons.filter((m) => m.refinery).length >= 2, early);
+  check('the camps do not touch a base', home.hull === whole);
+
+  war.time = COLOSSUS.first + 1;
+  run(0.5);
+  const great = camps.colossus!;
+  const side = () => Object.values(great.shields).filter((arc) => arc.current <= 0).length;
+  Object.assign(ship.position, { x: great.position.x + Math.sin(great.rotation.y) * 30, z: great.position.z + Math.cos(great.rotation.y) * 30 });
+  for (let i = 0; i < 60 && !side(); i++) engine.applyDamage(ship, great, 60, 'phaser_beam');
+  check('the Colossus comes after 8 minutes, with four sides of its own', !!great && side() === 1 && great.shields.front.current <= 0);
+  for (let i = 0; i < 900 && !great.isDestroyed; i++) engine.applyDamage(ship, great, 60, 'phaser_beam');
+  run(0.6);
+  check('whoever destroys it has a stronger fleet for a while', camps.shining('tide') && !camps.shining('cinder') && war.crafts.tide.every((s) => s.craft!.lead >= 1 + COLOSSUS.light.damage));
+  check('one of them pays less than in Haven Reach', WILD.worth < 1);
 }
 
 console.log(failed ? `${failed} failed` : 'all fine');

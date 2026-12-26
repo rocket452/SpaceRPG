@@ -4,6 +4,7 @@ import { setCourse } from '../../game/helm';
 import { JUMP } from '../../game/jumpDrive';
 import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { canRaise, HERO, MOST, type Track, upgradeOf, xpToNext } from '../../game/war/heroes';
+import { COLOSSUS, WILD } from '../../game/war/campData';
 import { GRADES, itemById, ITEMS, priceOf, ROOM } from '../../game/war/items';
 import type { WarController } from '../../game/war/WarController';
 import { FLEETS, HOME, type Side, WAR } from '../../game/war/warData';
@@ -39,6 +40,7 @@ const Camp: React.FC<{ war: WarController; side: Side }> = ({ war, side }) => {
   const ours = side === 'tide';
   const ships = war.commanders[side].armed.length;
   const moons = war.moons.filter((m) => m.refinery?.craft!.side === side && m.left > 0).length;
+  const { light } = war.camps;
   return (
     <div className={`w-48 ${ours ? '' : 'text-right'}`} title={`Command station of the ${name}. The war is over when it falls.`}>
       <div className="flex justify-between text-[13px] font-bold" style={{ color, flexDirection: ours ? 'row' : 'row-reverse' }}>
@@ -47,7 +49,10 @@ const Camp: React.FC<{ war: WarController; side: Side }> = ({ war, side }) => {
       <div className="mt-1 flex h-2 overflow-hidden rounded bg-black/60" style={{ justifyContent: ours ? 'flex-end' : 'flex-start' }}>
         <div style={{ width: percent(base?.hull ?? 0, base?.maxHull ?? 1), background: color }} />
       </div>
-      <div className="mt-1 text-xs tabular-nums text-slate-300">{ships} {ships === 1 ? 'warship' : 'warships'}, {moons} {moons === 1 ? 'moon' : 'moons'}</div>
+      <div className="mt-1 text-xs tabular-nums text-slate-300">
+        {light?.side === side ? <b style={{ color: WILD.color }} title={`From the Glass Colossus: ${COLOSSUS.light.damage * 100}% more damage, ${COLOSSUS.light.shelter * 100}% less taken`}>{COLOSSUS.light.name} for {Math.max(0, Math.ceil(light.until - war.time))} s</b>
+          : <>{ships} {ships === 1 ? 'warship' : 'warships'}, {moons} {moons === 1 ? 'moon' : 'moons'}</>}
+      </div>
     </div>
   );
 };
@@ -60,6 +65,7 @@ function hintOf(war: WarController): string | null {
   if (!hero.items.length && war.canBuy()) return `You have ${nf(hero.credits)} credits: press B to buy an item.`;
   if (war.time < 90 && hero.level === 1) return 'Press J to join your fleet. Enemies lost near you give experience.';
   if (hero.points > 0) return 'You have an upgrade to spend: press 6 to 9.';
+  if (hero.level < 4 && war.time < 240 && !hero.hunted && hero.calm && war.camps.clearing) return `Violet triangles on the map are camps. The one at ${war.moon(war.camps.clearing.def.moon!).def.name} keeps your fleet from mining there.`;
   if (hero.calm && !hero.docked && hero.items.length < ROOM && ITEMS.some((i) => (priceOf(hero.items, i) ?? 1e9) <= hero.credits - 150)) return 'You can afford a new item: press K to fly home, then B.';
   return null;
 }
@@ -70,6 +76,9 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
   const { ship, setup, level, ranks, jump } = hero;
   const target = war.find(ship.targetId);
   const foe = target && war.heroOf(target);
+  const mob = target?.mob;
+  const advice = mob && war.camps.advice(target);
+  const alert = war.camps.alert();
   const craft = target?.craft;
   const enemy = !!target && target.team !== ship.team;
   const facing = target && SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, ship.position);
@@ -140,15 +149,16 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
             <ShieldArcs ship={target} small className="h-14 w-14 shrink-0" marked={facing} />
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline justify-between gap-2">
-                <span className="truncate font-bold" style={{ color: FLEETS[enemy ? 'cinder' : 'tide'].color }}>{foe ? target.name.replace('Captain ', '') : craft!.def.name}</span>
-                <span className="whitespace-nowrap text-sm tabular-nums text-slate-200">{foe && `Level ${foe.level}, `}{Math.round(range!)} m</span>
+                <span className="truncate font-bold" style={{ color: mob ? WILD.color : FLEETS[enemy ? 'cinder' : 'tide'].color }}>{foe ? target.name.replace('Captain ', '') : craft!.def.name}</span>
+                <span className="whitespace-nowrap text-sm tabular-nums text-slate-200">{(foe || mob) && `Level ${foe ? foe.level : mob!.level}, `}{Math.round(range!)} m</span>
               </div>
               <div className="mt-1 space-y-1">
                 <Bar part={target.shields[facing!].current} whole={target.shields[facing!].max} color={shieldColor(target.shields[facing!].current / (target.shields[facing!].max || 1))} high="h-1.5" />
                 <Bar part={target.hull} whole={target.maxHull} color={enemy ? '#d2564a' : '#3fb979'} high="h-3.5" label={`${nf(Math.ceil(target.hull))} / ${nf(target.maxHull)}`} />
               </div>
               <div className="mt-1 text-xs leading-snug text-slate-300">
-                {foe ? 'The enemy hero. It fights by the same rules as you.' : craft!.built < 1 ? 'Under construction: it takes more damage and cannot do anything yet.'
+                {advice ? <b className={`font-semibold ${advice.good ? 'text-emerald-300' : mob.cast ? 'text-amber-300' : 'text-slate-200'}`}>{advice.text}</b> : mob?.mode === 'return' ? 'Going back to its camp'
+                  : foe ? 'The enemy hero. It fights by the same rules as you.' : craft!.built < 1 ? 'Under construction: it takes more damage and cannot do anything yet.'
                   : !enemy && setup.classId === 'sanctuary_support' && !craft!.station ? 'On your side. E mends it.' : craft!.def.tip}
               </div>
             </div>
@@ -196,13 +206,14 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
       {/* Shields, abilities and engines */}
       <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-end gap-2.5">
         <div className={`${PANEL} h-[196px] w-[172px] shrink-0 p-2.5`}>
-          <ShieldArcs ship={ship} filling={ship.recharge?.to} className="mx-auto h-[152px] w-[152px]" />
+          <ShieldArcs ship={ship} filling={ship.recharge?.to} threats={war.camps.incoming().map((r) => r.from)} className="mx-auto h-[152px] w-[152px]" />
           <div className="mt-1.5">
             <Bar part={ship.hull} whole={ship.maxHull} color={ship.hull / ship.maxHull > 0.3 ? '#2f9a63' : '#d2564a'} label={`Hull ${nf(Math.ceil(ship.hull))} / ${nf(ship.maxHull)}`} />
           </div>
         </div>
         <div className="flex flex-col items-center gap-2">
           {hero.rally > 0 ? <div className="rounded-md bg-[#062b28]/85 px-2.5 py-1 text-sm font-semibold text-[#8ff7e0]">Your fleet follows you for {Math.ceil(hero.rally)} s</div>
+            : alert ? <div className={`whitespace-nowrap rounded-md px-2.5 py-1 text-sm font-semibold ${alert.good ? 'bg-[#062318]/85 text-emerald-300' : 'bg-[#2a1405]/85 text-orange-300'}`}>{alert.text}</div>
             : war.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{war.aim}</div>}
           <GunKeys guns={guns} keys onFire={props.onFire} />
           <div className="pointer-events-auto flex gap-2">
@@ -252,6 +263,7 @@ const BigMap: React.FC<{ war: WarController; onClose: () => void }> = ({ war, on
     ['Gun level', (s) => war.commanders[s].guns + 1],
     ['Armour level', (s) => war.commanders[s].armour + 1],
     ['Hero level', (s) => war.heroes.find((h) => h.side === s)!.level],
+    ['Camps cleared', (s) => war.camps.taken[s]],
     ['Hero victories', (s) => war.heroes.find((h) => h.side === s)!.kills],
   ];
   return (
@@ -281,6 +293,7 @@ const BigMap: React.FC<{ war: WarController; onClose: () => void }> = ({ war, on
               <div className="flex items-center gap-2"><i className="h-2.5 w-2.5 rotate-45 bg-slate-200" />Station</div>
               <div className="flex items-center gap-2"><i className="h-2 w-2 rounded-full bg-slate-200" />Ship</div>
               <div className="flex items-center gap-2"><i className="h-3 w-3 rounded-full border-2 border-white bg-[#ff4a3a]" />Enemy hero</div>
+              <div className="flex items-center gap-2"><i className="h-2.5 w-3 [clip-path:polygon(50%_0,100%_100%,0_100%)]" style={{ background: WILD.color }} />Camp, hollow once it is cleared</div>
               <div className="flex items-center gap-2"><i className="h-3 w-3 rounded-full border-2 border-[#ffe08a]" />Goal of your fleet</div>
               <p className="pt-1 leading-snug">You see enemies within {WAR.sight} m of your ships and stations. Inside a belt you are hidden from everybody who is not close.</p>
             </div>

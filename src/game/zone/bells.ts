@@ -7,13 +7,13 @@
 import { soundManager } from '../../audio/soundManager';
 import type { ShipEntity } from '../../types';
 import type { SpaceCombatEngine } from '../spaceCombatEngine';
-import type { HuntingZoneController, Pilot } from './HuntingZoneController';
+import { circle, keepApart, type MobWorld, type Prey, steer, strike } from './mobAi';
 import { burnOut, drifting } from './zoneShips';
 
 const roll = (low: number, high: number) => low + Math.random() * (high - low);
 const gap = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 
-export function flyBell(zone: HuntingZoneController, dt: number, engine: SpaceCombatEngine, ship: ShipEntity, prey: Pilot, power: number) {
+export function flyBell(zone: MobWorld, dt: number, engine: SpaceCombatEngine, ship: ShipEntity, prey: Prey, power: number) {
   const mob = ship.mob!;
   const { def } = mob;
   const { chase } = def.swell!;
@@ -22,7 +22,7 @@ export function flyBell(zone: HuntingZoneController, dt: number, engine: SpaceCo
   const distance = gap(prey.ship.position, ship.position);
 
   if (mob.cast) {
-    zone.steer(ship, prey.ship.position, distance > 4 ? chase : 0);
+    steer(zone, ship, prey.ship.position, distance > 4 ? chase : 0);
     mob.cast.x = ship.position.x;
     mob.cast.z = ship.position.z;
     mob.cast.left -= dt;
@@ -31,13 +31,13 @@ export function flyBell(zone: HuntingZoneController, dt: number, engine: SpaceCo
   }
 
   if (zone.mobs.some((m) => m.mob!.def.swell && m.mob!.cast && m.mob!.prey === mob.prey)) {
-    zone.steer(ship, prey.ship.position, distance > def.distance ? def.speed : 0);
+    steer(zone, ship, prey.ship.position, distance > def.distance ? def.speed : 0);
     mob.castIn = Math.max(mob.castIn, roll(1.2, 2.6));
     return;
   }
 
-  zone.circle(ship, mob, prey.ship.position, distance);
-  zone.keepApart(dt, ship, mob);
+  circle(zone, ship, mob, prey.ship.position, distance);
+  keepApart(zone, dt, ship, mob);
   mob.castIn -= dt;
   if (mob.castIn > 0 || distance > cast.within) return;
   const { name, shape, length, width, color, time } = cast;
@@ -46,12 +46,12 @@ export function flyBell(zone: HuntingZoneController, dt: number, engine: SpaceCo
 }
 
 /** It goes off. Without `power` it was shot before its time, and only burns its own kind. */
-export function burstBell(zone: HuntingZoneController, engine: SpaceCombatEngine, ship: ShipEntity, power: number | null) {
+export function burstBell(zone: MobWorld, engine: SpaceCombatEngine, ship: ShipEntity, power: number | null) {
   const mob = ship.mob!;
   const { burns, spent, sated } = mob.def.swell!;
   const { length } = mob.cast!;
   const prey = zone.pilotById(mob.prey);
-  const hit = zone.strike(engine, ship, mob, power);
+  const hit = strike(zone, engine, ship, power);
   mob.castIn = mob.def.cast!.cooldown * roll(0.85, 1.2);
   if (!ship.isDestroyed) burnOut(ship, hit ? sated : spent);
 

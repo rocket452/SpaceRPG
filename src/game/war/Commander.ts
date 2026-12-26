@@ -1,6 +1,7 @@
 /** The computer that runs one of the two fleets: it mines, builds, researches and sends its ships to war. Both sides think alike. */
 import type { ShipEntity } from '../../types';
 import { bearing, type Craft, gap, health, plate, roll, type Spot } from './craft';
+import type { Site } from './Camps';
 import { Fleet } from './Fleet';
 import type { Moon, WarController } from './WarController';
 import { CRAFT, CraftKind, FLEETS, HOME, isStation, otherSide, RALLY, ShipKind, Side, SITES, StationKind, WAR, YARDS } from './warData';
@@ -44,6 +45,10 @@ export class Commander {
   readonly guard: Fleet;
   army: Fleet | null = null;
   raid: Fleet | null = null;
+  /** Sent out against the guards of a moon. */
+  clear: Fleet | null = null;
+  /** The guards that are in the way of the next refinery. */
+  clearing: Site | null = null;
   plan: Plan = { text: 'Setting up the base', at: null, alarm: false };
   built: Partial<Record<CraftKind, number>> = {};
   lost: Partial<Record<CraftKind, number>> = {};
@@ -56,6 +61,7 @@ export class Commander {
   /** What each yard is saving for. */
   private readonly next = new Map<string, ShipKind>();
   private told = 0;
+  private readonly asked = new Set<string>();
 
   constructor(private readonly war: WarController, readonly side: Side, readonly income: number) {
     this.guard = new Fleet(war, side, 'guard', this.spot(RALLY));
@@ -107,6 +113,7 @@ export class Commander {
     this.guard.update(dt);
     this.army?.update(dt);
     this.raid?.update(dt);
+    this.clear?.update(dt);
     this.thinkIn -= dt;
     if (this.thinkIn > 0) return;
     this.thinkIn = 0.5;
@@ -222,6 +229,7 @@ export class Commander {
   /** The most important thing that the base lacks. */
   private wish(): Wish | null {
     const minutes = this.war.time / 60 + 0.5 * this.mood.greed;
+    this.clearing = null;
     const craft = (kind: CraftKind, at?: Spot, moon?: string): Wish => ({ what: 'craft', kind, at, moon, cost: CRAFT[kind].cost });
     const works = this.all('refinery').filter((r) => this.war.moon(r.craft!.moon!).left > 0);
     const mining = works.filter((r) => r.craft!.built > 0.6).length;
@@ -236,7 +244,9 @@ export class Commander {
     const more = (most: number): Wish | null => {
       if (claims >= most) return null;
       const moon = this.nextMoon();
-      return moon ? craft('refinery', this.besides(moon), moon.def.id) : null;
+      const guards = moon && this.war.camps.guardsOf(moon);
+      if (guards) this.clearing = guards; // first they have to go
+      return moon && !guards ? craft('refinery', this.besides(moon), moon.def.id) : null;
     };
     // A turret at every refinery outside of the home base
     const outpost = (each: number): Wish | null => {
@@ -283,7 +293,7 @@ export class Commander {
       && !this.jobs.some((j) => gap(j.at, at) < CRAFT[j.kind].room + room);
   }
 
-  /** The nearest moon that nobody mines, not behind the enemy. */
+  /** The nearest moon that nobody mines, not behind the enemy. One without guards may be a little farther away. */
   private nextMoon(): Moon | undefined {
     const [home, foe] = [HOME[this.side], HOME[otherSide(this.side)]];
     const late = this.war.time > 330;
@@ -291,7 +301,8 @@ export class Commander {
       .filter((m) => m.left > 200 && (!m.refinery || m.refinery.isDestroyed) && !this.jobs.some((j) => j.moon === m.def.id))
       .filter((m) => gap(m.def, home) < gap(m.def, foe) * (late ? 1.35 : 0.8))
       .filter((m) => this.war.might(otherSide(this.side), m.def, 120) < 60)
-      .sort((a, b) => gap(a.def, home) - gap(b.def, home))[0];
+      .map((moon) => ({ moon, far: gap(moon.def, home) + (this.war.camps.guardsOf(moon) ? 230 : 0) }))
+      .sort((a, b) => a.far - b.far)[0]?.moon;
   }
 
   /** Next to a moon, on the side of the home base. */
@@ -392,7 +403,7 @@ export class Commander {
     const { time } = war;
     const minutes = time / 60;
     const foe = otherSide(side);
-    [this.army, this.raid].forEach((fleet) => {
+    [this.army, this.raid, this.clear].forEach((fleet) => {
       if (!fleet) return;
       if (fleet.mode === 'home' && gap(fleet.at, this.spot(RALLY)) < 60) {
         fleet.ships.forEach((s) => this.guard.join(s));
@@ -402,7 +413,8 @@ export class Commander {
       if (fleet === this.army) {
         this.army = null;
         this.rest = time + 14;
-      } else this.raid = null;
+      } else if (fleet === this.raid) this.raid = null;
+      else this.clear = null;
     });
 
     // Those at home stand up for everything that is ours, unless there is no hope
@@ -415,8 +427,10 @@ export class Commander {
       else guard.go(home, null);
       // The army turns round if the base itself is in danger and it is not about to win
       if (this.army && near && this.army.mode !== 'home' && against > guard.might * 1.2 + 200 && gap(this.army.at, HOME[foe]) > 300) this.army.goHome();
+      if (this.clear && near && this.clear.mode !== 'home' && against > guard.might) this.clear.goHome();
     } else guard.go(home, null);
 
+    this.clearMoon();
     const strong = 230 + 62 * minutes - 60 * this.mood.nerve;
     const against = war.fleetMight(foe);
     const full = this.armed.length >= WAR.ships - 2;
@@ -425,7 +439,9 @@ export class Commander {
     const chance = minutes > 9 && guard.might > 1.6 * against + 380;
     if (!this.army && !threat && time > this.rest && minutes > 2.6
       && (chance || (guard.might > enough && (guard.might > 0.72 * against || full || minutes > WAR.weary)))) {
-      const target = this.target(guard.might);
+      // The Colossus is worth more than any station, if there are enough of them
+      const { colossus } = war.camps;
+      const target = colossus && guard.might > 1.35 * war.mightOf(colossus) ? colossus : this.target(guard.might);
       if (target) {
         this.army = new Fleet(war, side, 'army', guard.centre());
         guard.ships.forEach((s) => this.army!.join(s));
@@ -447,6 +463,29 @@ export class Commander {
         this.raid.attack(prey);
       }
     }
+  }
+
+  /** Sends as many ships as it takes against the guards of the moon that it wants. The hero may be there already. */
+  private clearMoon() {
+    const { war, side, guard, clearing } = this;
+    if (!clearing || this.clear || this.army || this.threat) return;
+    const { def } = clearing;
+    const help = war.heroesOf(side).filter((h) => gap(h.ship.position, def) < 120).reduce((sum, h) => sum + war.mightOf(h.ship), 0);
+    const need = Math.max(30, 1.45 * war.camps.might(clearing) - 0.8 * help);
+    if (!this.asked.has(def.id) && war.time > 20) {
+      this.asked.add(def.id);
+      war.tell(side, `We want to mine at ${war.moon(def.moon!).def.name}, but the moon is guarded. Clear it if you can.`, true);
+    }
+    if (guard.might < need) return;
+    this.clear = new Fleet(war, side, 'clear', guard.centre());
+    let sent = 0;
+    [...guard.ships].sort((a, b) => a.craft!.def.power - b.craft!.def.power).forEach((ship) => {
+      if (sent > need * 1.25) return;
+      sent += war.mightOf(ship);
+      guard.leave(ship);
+      this.clear!.join(ship);
+    });
+    this.clear.attack(clearing.mobs[0]);
   }
 
   /** What to attack: whatever is worth it and not too well defended. With enough ships, the command station itself. */
@@ -487,6 +526,8 @@ export class Commander {
       const text = army.mode === 'home' ? 'The fleet falls back' : army.mode === 'fight' ? `The fleet fights at the ${what}` : `The fleet is on its way to the ${what}`;
       this.plan = { text, at: { ...army.at }, alarm: false };
     } else if (army) this.plan = { text: 'The fleet falls back', at: { ...army.at }, alarm: false };
+    else if (this.clear && this.clear.mode !== 'home') this.plan = { text: `A few ships clear the guards at ${war.placeOf(this.clear.prize?.position ?? this.clear.goal)}`, at: { ...this.clear.at }, alarm: false };
+    else if (this.clearing) this.plan = { text: `The guards at ${war.moon(this.clearing.def.moon!).def.name} are in the way of our next refinery`, at: { x: this.clearing.def.x, z: this.clearing.def.z }, alarm: false };
     else if (raid?.prize && raid.mode !== 'home') this.plan = { text: `Frigates hunt miners at the ${war.describe(raid.prize)}`, at: { ...raid.at }, alarm: false };
     else {
       const { length } = this.guard.ships;
@@ -496,7 +537,7 @@ export class Commander {
 
   /** The state of the war in one number: ships, stations and savings. */
   get worth() {
-    return this.own.reduce((sum, s) => sum + CRAFT[s.craft!.kind].cost * health(s) * s.craft!.built, 0) + this.purse.base + this.purse.fleet;
+    return this.own.reduce((sum, s) => sum + s.craft!.def.cost * health(s) * s.craft!.built, 0) + this.purse.base + this.purse.fleet;
   }
   get name() {
     return FLEETS[this.side].commander;

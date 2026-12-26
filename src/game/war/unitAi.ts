@@ -1,5 +1,5 @@
 /** How the ships and stations of both fleets fly and shoot. The commanders say where, this is how. */
-import type { ShipEntity } from '../../types';
+import type { ShipEntity, WarModel } from '../../types';
 import { around, pointNose, steerTo } from '../helm';
 import { bearing, type Craft, gap, health, type Spot, wrap } from './craft';
 import type { WarController } from './WarController';
@@ -20,7 +20,7 @@ export function runCraft(war: WarController, ship: ShipEntity, dt: number) {
   recover(war, ship, craft, dt);
   if (craft.def.guns.length) {
     craft.lookIn -= dt;
-    if (craft.lookIn <= 0 || (craft.foe && !war.canSee(craft.side, craft.foe))) {
+    if (craft.lookIn <= 0 || (craft.foe && !war.canSee(war.sideOf(ship), craft.foe))) {
       craft.lookIn = 0.6 + Math.random() * 0.4;
       craft.foe = choose(war, ship, craft);
     }
@@ -38,7 +38,7 @@ export function runCraft(war: WarController, ship: ShipEntity, dt: number) {
 /** Out of a fight ships repair themselves, and at home they do it faster. */
 function recover(war: WarController, ship: ShipEntity, craft: Craft, dt: number) {
   if (war.time - craft.lastHit < WAR.calmAfter + 2) return;
-  const home = !craft.station && war.command[craft.side] && gap(ship.position, war.command[craft.side]!.position) < WAR.dock + 50;
+  const home = !craft.station && war.command[war.sideOf(ship)] && gap(ship.position, war.command[war.sideOf(ship)]!.position) < WAR.dock + 50;
   const hull = home ? WAR.fleetRepair : craft.station ? WAR.stationRepair : WAR.calmRepair;
   if (ship.hull < ship.maxHull && !(craft.kind === 'command' && war.time > WAR.last * 60)) ship.hull = Math.min(ship.maxHull, ship.hull + ship.maxHull * hull * dt);
   if (craft.kind === 'command' && war.time > WAR.weary * 60) return; // see WAR.weary
@@ -49,14 +49,15 @@ function recover(war: WarController, ship: ShipEntity, craft: Craft, dt: number)
 
 /** The best target around: close, weak against these guns, and dangerous. */
 function choose(war: WarController, ship: ShipEntity, craft: Craft): ShipEntity | null {
-  const { def, side, station } = craft;
+  const { def, station } = craft;
+  const side = war.sideOf(ship);
   const fleet = war.fleetOf.get(ship);
   const reach = Math.max(...def.guns.map((g) => g.reach));
   const see = station ? reach + 4 : Math.max(reach + 12, fleet?.mode === 'fight' ? 105 : 78);
   const long = def.way === 'far';
   let best: ShipEntity | null = null;
   let most = -Infinity;
-  war.foesNear(side, ship.position, see).forEach((foe) => {
+  war.foesNear(side, ship.position, see, fleet?.prize?.mob ? 'all' : 'roused').forEach((foe) => {
     const far = gap(foe.position, ship.position);
     const it = foe.craft;
     let score = -far;
@@ -90,7 +91,7 @@ function shoot(war: WarController, ship: ShipEntity, craft: Craft, dt: number) {
     if (craft.loads[i] > 0) return;
     let foe = craft.foe && !craft.foe.isDestroyed && points(ship, gun, craft.foe) ? craft.foe : null;
     if (!foe && gun.points !== 'ahead') {
-      foe = war.foesNear(craft.side, ship.position, gun.reach + 15).filter((f) => points(ship, gun, f)).sort((a, b) => gap(a.position, ship.position) - gap(b.position, ship.position))[0] ?? null;
+      foe = war.foesNear(war.sideOf(ship), ship.position, gun.reach + 15).filter((f) => points(ship, gun, f)).sort((a, b) => gap(a.position, ship.position) - gap(b.position, ship.position))[0] ?? null;
     }
     if (!foe || war.blocked(ship.position, foe.position)) {
       craft.loads[i] = 0.2;
@@ -106,7 +107,7 @@ function mend(war: WarController, ship: ShipEntity, craft: Craft, dt: number) {
   craft.lookIn -= dt;
   if (craft.lookIn <= 0 || !craft.patient || craft.patient.isDestroyed || craft.patient.hull >= craft.patient.maxHull || gap(craft.patient.position, ship.position) > reach) {
     craft.lookIn = 1;
-    const hurt = [...war.crafts[craft.side], ...war.heroesOf(craft.side).map((h) => h.ship)].filter((s) =>
+    const hurt = [...war.crafts[war.sideOf(ship)], ...war.heroesOf(war.sideOf(ship)).map((h) => h.ship)].filter((s) =>
       s !== ship && !s.isDestroyed && s.hull < s.maxHull * 0.97 && (s.craft?.built ?? 1) >= 1 && gap(s.position, ship.position) < reach);
     const before = craft.patient;
     craft.patient = hurt.sort((a, b) => a.hull / a.maxHull - b.hull / b.maxHull)[0] ?? null;
@@ -132,8 +133,8 @@ function steer(war: WarController, ship: ShipEntity, craft: Craft) {
   const { order, foe, def } = craft;
   if (order.do === 'mine') return;
   if (order.do === 'build') {
-    const job = war.commanders[craft.side].jobOf(ship);
-    if (!job) return void go(war, ship, war.commanders[craft.side].spot([10, 45]));
+    const job = war.commanders[war.sideOf(ship)].jobOf(ship);
+    if (!job) return void go(war, ship, war.commanders[war.sideOf(ship)].spot([10, 45]));
     const near = gap(ship.position, job.at);
     if (near > CRAFT[job.kind].room + 10) go(war, ship, job.at);
     else {
@@ -208,7 +209,7 @@ function mine(war: WarController, ship: ShipEntity, craft: Craft, dt: number) {
   const { works } = craft;
   const steering = craft.steerIn <= 0;
   if (steering) craft.steerIn = 0.12;
-  const home = war.commanders[craft.side].spot([24, 40]);
+  const home = war.commanders[war.sideOf(ship)].spot([24, 40]);
   if (!works || works.isDestroyed) {
     if (steering) go(war, ship, home, 0.8);
     return;
@@ -256,7 +257,7 @@ function mine(war: WarController, ship: ShipEntity, craft: Craft, dt: number) {
       ship.targetSpeed = 0;
       craft.wait -= dt;
       if (craft.wait > 0) return;
-      war.commanders[craft.side].earn(craft.load);
+      war.commanders[war.sideOf(ship)].earn(craft.load);
       craft.load = 0;
       craft.step = 'out';
   }
@@ -264,7 +265,7 @@ function mine(war: WarController, ship: ShipEntity, craft: Craft, dt: number) {
 
 /** Ships do not collide in this war, they make room for each other. */
 export function makeRoom(war: WarController, dt: number) {
-  const ships = war.all.filter((s) => !s.craft!.station);
+  const ships = [...war.all.filter((s) => !s.craft!.station), ...war.camps.mobs.filter((s) => !s.mob!.run && s.mob!.mode === 'fight')];
   const stations = war.all.filter((s) => s.craft!.station);
   const heroes = war.heroes.map((h) => h.ship).filter((s) => !s.isDestroyed);
   const push = (a: ShipEntity, b: ShipEntity, room: number, share: number) => {
@@ -305,7 +306,7 @@ function pushOut(ship: ShipEntity, from: Spot, room: number) {
 }
 
 export const muzzle = (ship: ShipEntity, to: Spot): Spot => {
-  const out = WAR_SIZES[ship.craft!.def.model][1] * 0.75;
+  const out = WAR_SIZES[ship.shipClass.modelType as WarModel][1] * 0.75;
   const way = ship.craft!.def.guns[0]?.points === 'ahead' ? ship.rotation.y : bearing(ship.position, to);
   return { x: ship.position.x + Math.sin(way) * out, z: ship.position.z + Math.cos(way) * out };
 };

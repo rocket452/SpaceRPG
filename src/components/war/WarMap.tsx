@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import type { ShipEntity } from '../../types';
 import type { WarController } from '../../game/war/WarController';
+import { WILD } from '../../game/war/campData';
 import { BELTS, FLEETS, HOME, SIDES_OF_WAR, WAR } from '../../game/war/warData';
 
 interface WarMapProps {
@@ -92,7 +93,7 @@ export const WarMap: React.FC<WarMapProps> = ({ war, size, whole = false, onFly 
       // The ring says whose moon it is
       if (refinery) {
         circle(def.x, def.z, (def.radius + 9) * scale);
-        pen.strokeStyle = TINT[refinery.craft!.side];
+        pen.strokeStyle = TINT[war.sideOf(refinery)];
         pen.lineWidth = 2.5;
         pen.stroke();
       }
@@ -101,7 +102,8 @@ export const WarMap: React.FC<WarMapProps> = ({ war, size, whole = false, onFly 
     });
 
     const mark = (ship: ShipEntity) => {
-      const { side, station, def, kind } = ship.craft!;
+      const { station, def, kind } = ship.craft!;
+      const side = war.sideOf(ship);
       if (side === 'cinder' && !ship.craft!.seen) return;
       const color = ship.id === me.targetId ? '#ffffff' : TINT[side];
       if (!station) return dot(ship.position.x, ship.position.z, def.size === 'large' ? 3.6 : kind === 'miner' || kind === 'builder' ? 1.5 : 2.3, color);
@@ -116,6 +118,27 @@ export const WarMap: React.FC<WarMapProps> = ({ war, size, whole = false, onFly 
       pen.restore();
       pen.globalAlpha = 1;
     };
+    // Camps are triangles, hollow while nobody is there
+    war.camps.sites.forEach(({ def, mobs }) => {
+      const great = def.kind === 'great';
+      if (great && !mobs.length) return;
+      const spot = great ? mobs[0].position : def;
+      const [px, py] = at(spot.x, spot.z);
+      const r = great ? 8 : whole ? 5 : 4.5;
+      pen.beginPath();
+      pen.moveTo(px, py - r);
+      pen.lineTo(px + r, py + r * 0.75);
+      pen.lineTo(px - r, py + r * 0.75);
+      pen.closePath();
+      pen.fillStyle = pen.strokeStyle = WILD.color;
+      pen.lineWidth = 1.2;
+      pen.globalAlpha = mobs.length ? 1 : 0.45;
+      if (mobs.length && (whole || great)) pen.fill();
+      else if (whole || !mobs.length) pen.stroke();
+      pen.globalAlpha = 1;
+      if (!whole && !great) mobs.forEach((m) => dot(m.position.x, m.position.z, 2.3, m.id === me.targetId ? '#ffffff' : WILD.color));
+      if (whole && great) text(def.name, px, py - 12, WILD.color, 700, 12);
+    });
     war.all.forEach(mark);
     const { plan } = war.commanders.tide;
     if (plan.at) {

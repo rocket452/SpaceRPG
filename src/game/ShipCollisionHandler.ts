@@ -79,6 +79,7 @@ export class ShipCollisionHandler {
       case 'mob_ray': return 3.2;
       case 'mob_jelly': return 3.6;
       case 'mob_hauler': return 5.0;
+      case 'mob_colossus': return 9;
       default: return 6.0;
     }
   }

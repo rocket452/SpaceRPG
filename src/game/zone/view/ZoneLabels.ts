@@ -1,9 +1,9 @@
 import type * as THREE from 'three';
-import { RisingLook, ScreenLabels } from '../../../fx/ScreenLabels';
+import type { RisingLook } from '../../../fx/ScreenLabels';
 import type { ShieldArcKey, ShipEntity } from '../../../types';
 import { SpaceCombatEngine } from '../../spaceCombatEngine';
 import { FloatText, HuntingZoneController, threatColor } from '../HuntingZoneController';
-import { PART_NAMES, PART_TUNING, PARTS } from '../parts';
+import { MobLabels } from './MobLabels';
 
 const LOOKS: Record<FloatText['kind'], RisingLook> = {
   hit: { size: 15, color: '#ffffff', weight: 700, life: 0.9, spread: true },
@@ -16,7 +16,7 @@ const LOOKS: Record<FloatText['kind'], RisingLook> = {
 };
 
 /** Names, health bars and rising numbers of the hunting zone. */
-export class ZoneLabels extends ScreenLabels<FloatText['kind']> {
+export class ZoneLabels extends MobLabels<FloatText['kind']> {
   constructor() {
     super(LOOKS);
   }
@@ -62,26 +62,7 @@ export class ZoneLabels extends ScreenLabels<FloatText['kind']> {
     if (!at) return;
     const { pen } = this;
     pen.globalAlpha = Math.max(0, fade);
-    let y = at.y;
-    const cast = ship.mob?.cast;
-    if (cast) {
-      const wide = 78;
-      this.bar(at.x, y, wide, 6, 1 - cast.left / cast.total, '#ffb347');
-      this.text(cast.name, at.x, y - 10, 12, '#ffd9a0', 700);
-      y -= 24;
-    }
-    const open = ship.mob && !ship.mob.def.siege ? ship.mob.vent : 0;
-    if (open > 0) {
-      this.bar(at.x, y, 54, 4, Math.min(1, open / 6.5), '#5ff0a8');
-      this.text('Open', at.x, y - 9, 12, '#8fffc0', 700);
-      y -= 22;
-    }
-    const down = ship.mob ? PARTS.filter((part) => ship.mob!.parts.down[part] > 0) : [];
-    if (down.length) {
-      this.bar(at.x, y, 54, 4, Math.max(...down.map((part) => ship.mob!.parts.down[part])) / PART_TUNING.down, '#ffc861');
-      this.text(`${down.map((part, i) => (i ? part : PART_NAMES[part])).join(', ')} down`, at.x, y - 9, 12, '#ffdf9a', 700);
-      y -= 22;
-    }
+    let y = this.state(ship, at.x, at.y);
     if (bar) {
       const wide = chosen ? 74 : 54;
       const shield = ship.shields[side];

@@ -181,7 +181,8 @@ export const AREAS: Area[] = [
 
 export interface Camp {
   id: string;
-  area: AreaId;
+  /** Only in Haven Reach. */
+  area?: AreaId;
   x: number;
   z: number;
   spread: number;

@@ -3,6 +3,7 @@ import type { ShipEntity } from '../../types';
 import { type Jump, noJump } from '../jumpDrive';
 import { isGun } from '../shipGuns';
 import { SIDES } from '../shieldRecharge';
+import type { Part } from '../zone/parts';
 import type { ZoneShip } from '../zone/zoneData';
 import { buildPilotShip } from '../zone/zoneShips';
 import { type Effects, effectsOf, NOTHING, type Owned, tube } from './items';
@@ -51,6 +52,10 @@ export interface Hero {
   /** Seconds that the guns of a Wisp hit harder after its burst. */
   surge: number;
   kills: number;
+  /** Wild ones that it finished off. */
+  hunted: number;
+  /** Seconds that parts of the ship are still knocked out by one of them. */
+  hurt: Record<Part, number>;
   deaths: number;
   dealt: number;
   /** Hull that came back, collected to show one number for all of it. */
@@ -92,7 +97,7 @@ export function buildHero(id: string, name: string, setup: ZoneShip, side: Side,
   if (side === 'cinder') ship.faction = 'cinder';
   const hero: Hero = {
     ship, setup, side, level: 1, xp: 0, credits: WAR.credits, points: 1, ranks: { guns: 0, skill: 1, special: 1, rally: 0 }, items: [], effects: { ...NOTHING }, damage: 1,
-    jump: noJump(), lastHit: -99, lastShot: -99, calm: true, docked: true, hidden: false, gone: 0, rally: 0, rallyWait: 0, surge: 0, kills: 0, deaths: 0, dealt: 0, back: 0,
+    jump: noJump(), lastHit: -99, lastShot: -99, calm: true, docked: true, hidden: false, gone: 0, rally: 0, rallyWait: 0, surge: 0, kills: 0, hunted: 0, hurt: { engines: 0, weapons: 0, shields: 0 }, deaths: 0, dealt: 0, back: 0,
   };
   tune(hero, true);
   return hero;

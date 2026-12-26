@@ -9,12 +9,13 @@ import { createLane, createSector } from '../fx/zones';
 import { SUN_MODELS } from './hollowSun/view/sunModels';
 import { CREW_MODELS } from './raid/view/crewModels';
 import { STORM_MODELS } from './singingStorm/view/stormModels';
+import { buildColossus } from './war/view/colossusModel';
 import { buildWarModel, inCinder } from './war/view/warModels';
 import { isWarModel, WAR_SIZES } from './war/warData';
 import { buildHauler, buildJelly, buildMender, buildRay, buildSkiff, buildLeader, rockGeometry } from './zone/view/mobModels';
 
 const AURORA = { dreadnought: buildMeridian, interceptor: buildWisp, support: buildSolace };
-const MOB_MODELS = { mob_ray: buildRay, mob_skiff: buildSkiff, mob_leader: buildLeader, mob_hauler: buildHauler, mob_mender: buildMender, mob_jelly: buildJelly };
+const MOB_MODELS = { mob_ray: buildRay, mob_skiff: buildSkiff, mob_leader: buildLeader, mob_hauler: buildHauler, mob_mender: buildMender, mob_jelly: buildJelly, mob_colossus: buildColossus };
 
 export class ShipModelBuilder {
   private static loadedModelCache = new Map<string, THREE.Object3D>();
@@ -272,7 +273,8 @@ export class ShipModelBuilder {
       case 'mob_leader':
       case 'mob_hauler':
       case 'mob_mender':
-      case 'mob_jelly': {
+      case 'mob_jelly':
+      case 'mob_colossus': {
         const model = MOB_MODELS[modelType]();
         group.userData.sway = model.userData.sway;
         group.add(model);
@@ -1275,6 +1277,7 @@ export class ShipModelBuilder {
       case 'mob_hauler': return 5.4;
       case 'mob_mender': return 3.4;
       case 'mob_jelly': return 4.0;
+      case 'mob_colossus': return 12;
       case 'boss_leviathan':
         return 21.0;
       case 'shield_generator':
@@ -1326,6 +1329,7 @@ export class ShipModelBuilder {
       case 'mob_hauler': return 4.0;
       case 'mob_mender': return 2.0;
       case 'mob_jelly': return 3.0;
+      case 'mob_colossus': return 7.5;
       case 'boss_leviathan':
         return 15.0;
       case 'shield_generator':

@@ -1,8 +1,10 @@
 import type * as THREE from 'three';
-import { RisingLook, ScreenLabels } from '../../../fx/ScreenLabels';
+import type { RisingLook } from '../../../fx/ScreenLabels';
 import type { ShieldArcKey, ShipEntity } from '../../../types';
 import { SpaceCombatEngine } from '../../spaceCombatEngine';
 import type { FloatKind } from '../../zone/HuntingZoneController';
+import { MobLabels } from '../../zone/view/MobLabels';
+import { WILD } from '../campData';
 import { gap } from '../craft';
 import type { WarController } from '../WarController';
 import { FLEETS } from '../warData';
@@ -19,7 +21,7 @@ const LOOKS: Record<FloatKind, RisingLook> = {
 const HEIGHT = { small: 4.5, medium: 6, large: 8.5, station: 13 };
 
 /** Names and health bars of the war. In a crowd only what matters gets one: the target, heroes, and ships that are hurt. */
-export class WarLabels extends ScreenLabels<FloatKind> {
+export class WarLabels extends MobLabels<FloatKind> {
   constructor() {
     super(LOOKS);
   }
@@ -45,7 +47,7 @@ export class WarLabels extends ScreenLabels<FloatKind> {
       const pointed = hovered === ship.id;
       const reach = craft.station ? 200 : 150;
       if (away > reach && !chosen) continue;
-      const { color } = FLEETS[craft.side];
+      const { color } = FLEETS[war.sideOf(ship)];
       const foe = craft.side !== war.player.side;
       const hurt = ship.hull < ship.maxHull * 0.995;
       const name = chosen || pointed || (craft.station && away < 130) ? craft.def.name : '';
@@ -53,6 +55,20 @@ export class WarLabels extends ScreenLabels<FloatKind> {
       const fade = chosen || pointed ? 1 : Math.min(1, (reach - away) / 40) * (foe ? 0.95 : 0.75);
       this.plate(camera, ship, name, color, HEIGHT[craft.def.size], chosen, bar, chosen, fade, me);
     }
+    war.camps.sites.forEach(({ mobs }) => {
+      const first = [...mobs].sort((a, b) => gap(a.position, me.position) - gap(b.position, me.position))[0];
+      mobs.forEach((ship) => {
+        const mob = ship.mob!;
+        const away = gap(ship.position, me.position);
+        const chosen = me.targetId === ship.id;
+        const fighting = mob.mode === 'fight' && mob.prey === me.id;
+        const reach = chosen || fighting || ship.craft!.def.size === 'large' ? 160 : 95;
+        if (away > reach) return;
+        // One name for a whole camp
+        const name = chosen || hovered === ship.id || ship === first ? `${mob.level}  ${ship.name}` : '';
+        this.plate(camera, ship, name, mob.mode === 'return' ? '#8b98a8' : WILD.color, ship.craft!.def.size === 'large' ? 10 : 5.5, chosen, chosen || ship.hull < ship.maxHull, chosen || fighting, chosen || fighting ? 1 : Math.min(1, (reach - away) / 25) * 0.9, me);
+      });
+    });
     const rival = war.heroes[1];
     if (!rival.ship.isDestroyed && war.rivalSeen() && gap(rival.ship.position, me.position) < 190) {
       this.plate(camera, rival.ship, `${rival.level}  ${rival.ship.name}`, '#ff9d86', 7, me.targetId === rival.ship.id, true, true, 1, me);
@@ -76,7 +92,7 @@ export class WarLabels extends ScreenLabels<FloatKind> {
     const { pen } = this;
     const { craft } = ship;
     pen.globalAlpha = Math.max(0, fade);
-    let y = at.y;
+    let y = this.state(ship, at.x, at.y);
     if (craft && craft.built < 1) {
       this.bar(at.x, y, 64, 5, craft.built, '#f2b632');
       this.text('Under construction', at.x, y - 11, 11.5, '#ffe2a0', 600);
@@ -93,7 +109,7 @@ export class WarLabels extends ScreenLabels<FloatKind> {
       }
       y -= 12;
     }
-    if (craft && craft.stalled > 0) {
+    if (craft && craft.stalled > 0 && !ship.mob) {
       this.text('Engines down', at.x, y, 12, '#ffdf9a', 700);
       y -= 14;
     }

@@ -2,6 +2,7 @@ import { SpaceCombatEngine as Engine, type SpaceCombatEngine } from '../src/game
 import type { ShipEntity } from '../src/types';
 import type { AimedGun } from '../src/game/gunnery';
 import type { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
+import { inside } from '../src/game/zone/mobAi';
 import { loadout, mountWeapon, take } from '../src/game/zone/arsenal';
 import { makeOf } from '../src/game/zone/makes';
 import { yardWeapon } from '../src/game/zone/shipyard';
@@ -59,7 +60,7 @@ export function useSlots(zone: HuntingZoneController, engine: SpaceCombatEngine)
   const { x, z } = after[0].position;
   const side = SpaceSide(ship, { x, z });
   if (process.env.ARROWS !== '0' && ship.recharge?.to !== side) chooseSide(ship, side);
-  const cast = zone.mobs.map((m) => m.mob!.cast).find((c) => c && c.left < c.total - 0.7 && zone.inDanger(c, ship.position));
+  const cast = zone.mobs.map((m) => m.mob!.cast).find((c) => c && c.left < c.total - 0.7 && inside(c, ship.position, 4));
   if (!cast && !(process.env.BOOST && far(after[0]) < 45)) return;
   if (cast) {
     // To the side of the lane that is closer, as seen from the ship

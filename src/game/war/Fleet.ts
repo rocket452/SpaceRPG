@@ -13,7 +13,7 @@ export class Fleet {
   at: Spot;
   heading: number;
   goal: Spot;
-  /** The station that it is after. */
+  /** The station that it is after, or one of a camp. */
   prize: ShipEntity | null = null;
   mode: 'wait' | 'march' | 'fight' | 'home' = 'wait';
   private slots = new Map<string, Spot>();
@@ -22,7 +22,7 @@ export class Fleet {
   /** Seconds that it has been in the same fight. */
   private age = 0;
 
-  constructor(private readonly war: WarController, readonly side: Side, readonly duty: 'guard' | 'army' | 'raid', at: Spot) {
+  constructor(private readonly war: WarController, readonly side: Side, readonly duty: 'guard' | 'army' | 'raid' | 'clear', at: Spot) {
     this.at = { ...at };
     this.goal = { ...at };
     this.heading = side === 'tide' ? 0 : Math.PI;
@@ -119,8 +119,9 @@ export class Fleet {
     }
     if (this.prize?.isDestroyed) this.prize = null;
     const centre = this.centre();
-    const armed = war.foesNear(side, centre, 100).filter((s) => war.mightOf(s) > 0);
-    const against = war.might(foe, centre, 125);
+    const wild = this.prize?.mob ? 'all' : 'roused';
+    const armed = war.foesNear(side, centre, 100, wild).filter((s) => war.mightOf(s) > 0);
+    const against = war.danger(side, centre, 125, wild);
     const mine = war.might(side, centre, 125);
     if (armed.length) {
       this.mode = 'fight';
@@ -144,9 +145,12 @@ export class Fleet {
       return;
     }
     // What it came for is gone: another one close by, or home
-    const next = this.duty === 'army' ? war.commanders[side].target(this.might, centre) : null;
+    const next = this.duty === 'army' ? war.commanders[side].target(this.might, centre) : this.duty === 'clear' ? war.commanders[side].clearing?.mobs[0] : null;
     const wounded = this.ships.reduce((sum, s) => sum + s.hull / s.maxHull, 0) / this.ships.length;
-    if (next && gap(next.position, centre) < 300 && wounded > 0.55 && this.might > 0.8 * war.fleetMight(foe)) this.attack(next);
+    // The light of the Colossus does not last, so the fleet goes right on with it
+    const reach = war.camps.shining(side) ? 750 : 300;
+    if (next?.mob) this.attack(next);
+    else if (next && gap(next.position, centre) < reach && wounded > 0.55 && this.might > 0.8 * war.fleetMight(foe)) this.attack(next);
     else this.retreat();
   }
 

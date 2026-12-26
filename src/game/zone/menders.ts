@@ -7,7 +7,7 @@ import { soundManager } from '../../audio/soundManager';
 import type { BeamEffect, ShipEntity } from '../../types';
 import { DirectionalShieldSystem } from '../DirectionalShieldSystem';
 import type { SpaceCombatEngine } from '../spaceCombatEngine';
-import type { HuntingZoneController, Pilot } from './HuntingZoneController';
+import { keepApart, type MobWorld, type Prey, steer } from './mobAi';
 import { isDown } from './parts';
 import { burnOut, drifting } from './zoneShips';
 
@@ -35,7 +35,7 @@ export function offLine(at: Spot, from: Spot, to: Spot): number {
   return along < 0 || along > long ? Infinity : Math.abs((at.x - from.x) * z - (at.z - from.z) * x);
 }
 
-export function flyMender(zone: HuntingZoneController, dt: number, engine: SpaceCombatEngine, ship: ShipEntity, prey: Pilot, power: number) {
+export function flyMender(zone: MobWorld, dt: number, engine: SpaceCombatEngine, ship: ShipEntity, prey: Prey, power: number) {
   const mob = ship.mob!;
   const { def } = mob;
   const mend = def.mend!;
@@ -46,7 +46,7 @@ export function flyMender(zone: HuntingZoneController, dt: number, engine: Space
     link.left -= dt;
     const { to } = link;
     if (link.left <= 0 || to.isDestroyed || to.mob!.mode !== 'fight' || gap(to.position, ship.position) > mend.reach * 1.3) return unlink(ship, mend.rest);
-    zone.steer(ship, to.position, 0);
+    steer(zone, ship, to.position, 0);
     repair(to, mend.heal * power * dt);
     // The beam lives as long as somebody keeps it going
     link.beam.sourcePos = { ...ship.position };
@@ -80,8 +80,8 @@ export function flyMender(zone: HuntingZoneController, dt: number, engine: Space
   // Around its prey, never through it
   const next = now + Math.max(-0.7, Math.min(0.7, off));
   const spot = { x: at.x + Math.sin(next) * def.distance, z: at.z + Math.cos(next) * def.distance };
-  zone.steer(ship, spot, Math.min(def.speed, 2 + gap(spot, ship.position) * 0.8));
-  zone.keepApart(dt, ship, mob);
+  steer(zone, ship, spot, Math.min(def.speed, 2 + gap(spot, ship.position) * 0.8));
+  keepApart(zone, dt, ship, mob);
   mob.castIn -= dt;
   const there = Math.abs(off) < 0.45 && gap(at, ship.position) < def.distance * 1.5;
   if (isDown(ship, 'weapons') || mob.castIn > (there ? 0 : -5) || friend.mob!.run || friend.hull > friend.maxHull * 0.97 || gap(friend.position, ship.position) > mend.reach) return;
@@ -105,7 +105,7 @@ function repair(ship: ShipEntity, amount: number) {
 }
 
 /** Somebody flew through the line. */
-function cut(zone: HuntingZoneController, engine: SpaceCombatEngine, ship: ShipEntity, pilot: Pilot) {
+function cut(zone: MobWorld, engine: SpaceCombatEngine, ship: ShipEntity, pilot: Prey) {
   const { feeds, spent, rest } = ship.mob!.def.mend!;
   const { shields, position } = pilot.ship;
   const [weakest] = Object.values(shields).sort((a, b) => a.current / a.max - b.current / b.max);

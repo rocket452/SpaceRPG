@@ -32,6 +32,8 @@ const RULES: [string, string][] = [
   ['You fly one hero ship.', 'Enemies lost near you give experience, and the ones you hit pay credits.'],
   ['Each level gives an upgrade', 'for your guns, your two abilities or Rally. At your base you buy equipment.'],
   ['The enemy has a hero as well.', 'The war ends when a command station falls, usually after 15 to 25 minutes.'],
+  ['Pirates and creatures', 'guard the moons that nobody mines yet, and camp in the belts. Clear them for experience and credits.'],
+  ['After 8 minutes the Glass Colossus', 'comes to the middle. Whoever destroys it has a stronger fleet for a while.'],
 ];
 const KEYS: [string, string][] = [
   ['W A S D', 'fly'], ['Tab', 'pick a target'], ['Space', 'fire'], ['1 to 3', 'one weapon'], ['E Q R', 'abilities'], ['6 to 9', 'upgrade'], ['Arrow keys', 'recharge a shield side'],
@@ -42,17 +44,18 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
   const [choice, setChoice] = useState(loadChoice);
   const pick = (part: Partial<WarChoice>) => setChoice({ ...choice, ...part });
   const start = (classId = choice.classId) => {
-    const chosen = { ...choice, classId };
+    const final = { ...choice, classId };
     try {
-      localStorage.setItem(KEPT, JSON.stringify(chosen));
+      localStorage.setItem(KEPT, JSON.stringify(final));
     } catch { /* it only remembers the choice */ }
-    onStart(chosen);
+    onStart(final);
   };
   const stages = useShipStages(ZONE_SHIPS.map((s) => {
     const { modelType, faction } = PLAYABLE_SHIP_ARCHETYPES[s.classId as keyof typeof PLAYABLE_SHIP_ARCHETYPES];
     return { model: modelType, faction };
   }), ZONE_SHIPS.findIndex((s) => s.classId === choice.classId));
   const level = LEVELS.find((l) => l.id === choice.level)!;
+  const chosen = ZONE_SHIPS.find((z) => z.classId === choice.classId)!;
 
   return (
     <div className="absolute inset-0 z-50 overflow-y-auto bg-[#06131d]/95 text-slate-100">
@@ -68,31 +71,31 @@ export const WarStart: React.FC<{ onStart: (choice: WarChoice) => void; onLeave:
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="Ship">
+        <div className="grid auto-cols-fr grid-flow-col gap-3" role="radiogroup" aria-label="Ship">
           {ZONE_SHIPS.map((ship, i) => {
             const on = ship.classId === choice.classId;
             return (
               <button key={ship.classId} role="radio" aria-checked={on} onClick={() => pick({ classId: ship.classId })} onDoubleClick={() => start(ship.classId)}
-                className={`flex flex-col rounded-2xl border text-left transition-colors ${on ? 'border-cyan-300 bg-[#0e2836]' : 'border-slate-700 bg-[#0a1b27] hover:border-slate-500'}`}>
-                <div ref={(el) => { stages.current[i] = el; }} className="h-36 w-full overflow-hidden rounded-t-2xl bg-[radial-gradient(ellipse_at_center,#15394a_0%,transparent_70%)] [@media(max-height:700px)]:h-24" />
-                <div className="flex flex-1 flex-col gap-1.5 p-3 pt-1">
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-lg font-bold text-white">{ship.title}</span>
-                    <span className="text-sm text-cyan-200">{ship.role}</span>
-                  </div>
-                  <p className="text-sm leading-snug text-slate-300">{PART[ship.classId]}</p>
-                  <div className="mt-auto pt-1 text-xs text-slate-300">
-                    <div><span className="font-semibold text-white">E {ship.skill.name}.</span> {ABILITIES[ship.classId][0]}.</div>
-                    <div><span className="font-semibold text-white">Q {ship.special.name}.</span> {ABILITIES[ship.classId][1]}.</div>
-                  </div>
+                className={`rounded-2xl border text-left transition-colors ${on ? 'border-cyan-300 bg-[#0e2836]' : 'border-slate-700 bg-[#0a1b27] hover:border-slate-500'}`}>
+                <div ref={(el) => { stages.current[i] = el; }} className="h-44 w-full overflow-hidden rounded-t-2xl bg-[radial-gradient(ellipse_at_center,#15394a_0%,transparent_70%)] [@media(max-height:700px)]:h-28" />
+                <div className="flex items-baseline justify-between px-3 pb-2.5 pt-1">
+                  <span className="text-lg font-bold text-white">{ship.title}</span>
+                  <span className="text-sm text-cyan-200">{ship.role}</span>
                 </div>
               </button>
             );
           })}
         </div>
 
-        <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 text-sm text-slate-300">
-          {RULES.map(([what, more]) => <p key={what} className="border-l-2 border-cyan-300/50 pl-2.5 leading-snug"><b className="text-white">{what}</b> {more}</p>)}
+        <div className="grid grid-cols-[2fr_3fr] gap-5 text-sm leading-snug text-slate-300">
+          <div className="space-y-1.5">
+            <p className="text-[15px] leading-snug text-slate-100">{PART[choice.classId]}</p>
+            {ABILITIES[choice.classId].map((text, i) => <p key={text}><b className="text-white">{['E', 'Q'][i]} {i ? chosen.special.name : chosen.skill.name}.</b> {text}.</p>)}
+            <p><b className="text-white">R Rally.</b> From level 3, ships near you hit harder and take less damage for a while.</p>
+          </div>
+          <div className="grid grid-cols-2 content-start gap-x-5 gap-y-2 text-[13px]">
+            {RULES.map(([what, more]) => <p key={what} className="border-l-2 border-cyan-300/50 pl-2.5 leading-snug"><b className="text-white">{what}</b> {more}</p>)}
+          </div>
         </div>
 
         <div className="flex items-end justify-between gap-6">
