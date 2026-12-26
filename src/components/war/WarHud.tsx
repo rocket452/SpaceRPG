@@ -2,6 +2,7 @@ import { AIR, type Hangar } from '../../game/war/osprey';
 import React from 'react';
 import { Crosshair, Map as MapIcon, Navigation, ShoppingBag, Volume2, VolumeX, X } from 'lucide-react';
 import { setCourse } from '../../game/helm';
+import { clearOfRock } from '../../game/war/belts';
 import { SpaceCombatEngine } from '../../game/spaceCombatEngine';
 import { canRaise, type Hero, HERO, MOST, type Track, upgradeOf, xpToNext } from '../../game/war/heroes';
 import { COLOSSUS, COLOSSUS_DEF, WILD } from '../../game/war/campData';
@@ -158,6 +159,11 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
   const facing = target && SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, ship.position);
   const range = target && gapTo(target, ship.position);
   const grounded = !!hero.air && (!hero.air.ready || !enemy || (range ?? Infinity) > AIR.reach);
+  /** Ships fly to a spot beside the rock, not into it. */
+  const fly = (goal: { x: number; z: number }) => {
+    const to = clearOfRock(goal, 12);
+    setCourse(ship, to.x, to.z);
+  };
   const guns = war.guns();
   const charge = ship.plasmaCharge?.isCharging ? ship.plasmaCharge.chargeTime / ship.plasmaCharge.maxChargeTime : 0;
   const { plan, intents } = war.commanders.tide;
@@ -168,7 +174,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
   const crew = (war.twinFangs || ranks.rally) && !hero.works && !ship.isDestroyed ? followers(war, hero).length : 0;
   const { tricks } = hero;
   const messages = war.messages.filter((m) => war.time - m.at < 14).slice(-4);
-  const status = ship.isDestroyed ? 'Lost' : jump.running ? 'Jumping' : hero.docked ? (war.time - hero.lastHit > 1.5 ? 'At your base, repairing' : 'At your base') : !hero.calm ? 'In combat' : hero.hidden ? 'Hidden in the belt' : 'All quiet';
+  const status = ship.isDestroyed ? 'Lost' : jump.running ? 'Jumping' : hero.docked ? (war.time - hero.lastHit > 1.5 ? 'At your base, repairing' : 'At your base') : !hero.calm ? 'In combat' : hero.hidden ? 'Hidden by the rocks' : 'All quiet';
   const icon = 'rounded-lg bg-[#071621]/80 p-2 text-slate-200 hover:bg-[#12384a]';
   const narrow = window.innerWidth <= 1520; // the messages share the room above the controls with the plans
   const map = window.innerHeight < 660 ? (order ? 108 : 130) : narrow && window.innerHeight < 800 ? 150 : 184;
@@ -262,13 +268,13 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
           </div>
         </div>
         <div className="pointer-events-auto rounded-full border border-slate-500/70">
-          <WarMap war={war} size={map} onFly={(x, z) => setCourse(ship, x, z)} />
+          <WarMap war={war} size={map} onFly={(x, z) => fly({ x, z })} />
         </div>
         {!folded && <div className={`${PANEL} w-52 shrink-0 p-2.5 ${plan.alarm ? '!bg-[#3a1210]/90' : ''}`}>
           <div className={`text-xs ${plan.alarm ? 'font-semibold text-red-200' : 'text-slate-300'}`}>{plan.alarm ? 'Under attack' : intents.length ? 'Plans of your fleet' : 'Your fleet'}</div>
           {!room ? null : !intents.length && <div className="text-sm font-semibold leading-snug text-white">{plan.text}</div>}
           {intents.slice(0, room).map((i) => (
-            <button key={i.id} onClick={() => setCourse(ship, i.to.x, i.to.z)} title="Fly there" className="pointer-events-auto -mx-1 flex w-[calc(100%+0.5rem)] items-start gap-2 rounded px-1 py-[3px] text-left text-[13px] font-semibold leading-snug text-white hover:bg-white/10">
+            <button key={i.id} onClick={() => fly(i.to)} title="Fly there" className="pointer-events-auto -mx-1 flex w-[calc(100%+0.5rem)] items-start gap-2 rounded px-1 py-[3px] text-left text-[13px] font-semibold leading-snug text-white hover:bg-white/10">
               <i className={`mt-[4px] h-2.5 w-2.5 shrink-0 border-2 ${i.kind === 'expand' || i.kind === 'build' ? 'rotate-45' : 'rounded-full'}`} style={{ borderColor: INTENT_COLORS[i.kind], background: i.soon ? 'transparent' : INTENT_COLORS[i.kind] }} />
               <span>{i.text}</span>
             </button>
@@ -413,7 +419,7 @@ const BigMap: React.FC<{ war: WarController; onClose: () => void }> = ({ war, on
           <button onClick={onClose} aria-label="Close map" className="rounded p-1 text-slate-200 hover:bg-slate-700"><X size={16} /></button>
         </div>
         <div className="flex gap-4">
-          <WarMap war={war} size={size} whole onFly={(x, z) => { setCourse(war.player.ship, x, z); onClose(); }} />
+          <WarMap war={war} size={size} whole onFly={(x, z) => { const to = clearOfRock({ x, z }, 12); setCourse(war.player.ship, to.x, to.z); onClose(); }} />
           <div className="w-52 text-sm">
             <div className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-3 gap-y-1.5">
               <span />

@@ -1,5 +1,6 @@
 /** A group of ships that flies and fights together. */
 import type { ShipEntity } from '../../types';
+import { clearOfRock } from './belts';
 import { clamp, gap, type Spot, wrap } from './craft';
 import { chiefAt, LEAD } from './rally';
 import type { WarController } from './WarController';
@@ -106,7 +107,7 @@ export class Fleet {
   place(ship: ShipEntity): Spot {
     const slot = this.slots.get(ship.id) ?? { x: 0, z: 0 };
     const [sin, cos] = [Math.sin(this.heading), Math.cos(this.heading)];
-    return { x: this.at.x + slot.x * cos + slot.z * sin, z: this.at.z + slot.z * cos - slot.x * sin };
+    return clearOfRock({ x: this.at.x + slot.x * cos + slot.z * sin, z: this.at.z + slot.z * cos - slot.x * sin }, 7);
   }
 
   update(dt: number) {

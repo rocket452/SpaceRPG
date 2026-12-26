@@ -1,5 +1,5 @@
 /**
- * The third party of the war: small camps in the belts, guards at the moons that are still free, and the Colossus at the
+ * The third party of the war: small camps in the passes of the belts, guards at the moons that are still free, and the Colossus at the
  * Great Glass. They fight by the rules of Haven Reach (zone/mobAi.ts) against ships of both sides that come close or shoot
  * at them, and never go near a base, a station or a miner. The camps are the same for both halves of the map.
  */
@@ -16,6 +16,7 @@ import { isDown, knockOut, nearestGap, type Part, PART_TUNING, runParts, wholePa
 import { type Camp, type MobDef, MOBS, ZONE_TUNING } from '../zone/zoneData';
 import { buildMob } from '../zone/zoneShips';
 import { FANG_CAMPS } from './twinFangs';
+import { walled } from './belts';
 import { type CampDef, CAMPS_OF_WAR, COLOSSUS, COLOSSUS_DEF, RANK, WILD, type WildKind } from './campData';
 import { flyColossus } from './colossus';
 import { bearing, buildCraftState, gap, roll, type Spot } from './craft';
@@ -67,6 +68,7 @@ export class Camps implements MobWorld {
   get player(): Prey {
     return this.preyFor(this.war.player.ship);
   }
+  aside = (from: Spot, heading: number, far: number) => this.war.pastMoons(from, heading, far, 8);
   get rocks(): Asteroid[] {
     return this.war.rocks;
   }
@@ -284,7 +286,7 @@ export class Camps implements MobWorld {
         const hero = this.war.heroOf(p.ship);
         // Nobody catches a ship in the middle of a jump
         if (p.safe || p.ship.isDestroyed || hero?.jump.running) return false;
-        return gap(p.ship.position, ship.position) < def.aggro * (hero || this.wanted(p.ship, ship) ? 1 : WILD.fleetNotice);
+        return gap(p.ship.position, ship.position) < def.aggro * (hero || this.wanted(p.ship, ship) ? 1 : WILD.fleetNotice) && !walled(ship.position, p.ship.position);
       });
       if (seen) this.provoke(ship, seen, 1);
       return;
@@ -340,7 +342,7 @@ export class Camps implements MobWorld {
   }
 
   shoot(engine: SpaceCombatEngine, from: ShipEntity, to: ShipEntity, damage: number, color: string, pulses: number) {
-    if (isDown(from, 'weapons')) return;
+    if (isDown(from, 'weapons') || walled(from.position, to.position)) return;
     for (let i = 0; i < pulses; i++) {
       engine.projectiles.push({
         id: `wild_shot_${++this.serial}`, ownerId: from.id, targetId: to.id, weaponType: 'mob_pulse' as never,

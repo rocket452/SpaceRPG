@@ -3,11 +3,12 @@ import { fxMaterial } from '../../../fx/shared';
 import { createSector, lightZone } from '../../../fx/zones';
 import { crystalGeometry, rockGeometry } from '../../zone/view/mobModels';
 import { copies, Field } from '../../zone/view/ZoneScenery';
+import { rockGap } from '../belts';
 import { type Moon, MOON_DEPTH, type WarController } from '../WarController';
-import { BELTS, FLEETS, HOME, SIDES_OF_WAR, WAR } from '../warData';
+import { BeltRocks } from './BeltRocks';
+import { FLEETS, HOME, SIDES_OF_WAR, WAR } from '../warData';
 
 interface Placed { x: number; y: number; z: number; size: number }
-const BELT = ['#6b7c93', '#57687f', '#7f8ea3', '#5f6676'];
 const FAR = ['#3f4d61', '#4a586c', '#37455a'];
 
 /** A globe with soft hills, craters and patches of the colour of its crystal. */
@@ -82,6 +83,7 @@ interface MoonModel { moon: Moon; crystals: THREE.InstancedMesh; count: number }
 export class WarScenery {
   readonly group = new THREE.Group();
   private readonly fields: Field[] = [];
+  private readonly belts: BeltRocks;
   private readonly moons: MoonModel[] = [];
   private readonly docks: THREE.Mesh[];
 
@@ -121,21 +123,12 @@ export class WarScenery {
       this.group.add(globe, air, crystals);
     });
 
-    // Rocks in the flight plane are solid, the others are only there for depth
-    const rocks: Placed[] = war.rocks.filter((r) => !r.id.startsWith('moon')).map((r) => ({ ...r.position, size: r.radius * 1.12 }));
-    const solid = rocks.length;
-    const apart = (x: number, z: number, room: number) => war.moons.every(({ def }) => Math.hypot(def.x - x, def.z - z) > def.radius + room);
-    BELTS.forEach((belt) => {
-      const count = Math.round((belt.radius * (belt.to - belt.from)) / 240);
-      for (let i = 0; i < count; i++) {
-        const turn = ((belt.from + random() * (belt.to - belt.from)) * Math.PI) / 180;
-        const far = belt.radius + (random() + random() - 1) * belt.wide * 1.25;
-        const size = 0.8 + 6.5 * random() ** 3;
-        const [x, z] = [Math.sin(turn) * far, Math.cos(turn) * far];
-        if (apart(x, z, 14)) rocks.push({ x, z, y: -7 - size - 30 * random() ** 1.5, size });
-      }
-    });
-    const inBelts = rocks.length;
+    this.belts = new BeltRocks(random);
+    this.group.add(this.belts.group);
+
+    // The other rocks are only there for depth
+    const rocks: Placed[] = [];
+    const apart = (x: number, z: number, room: number) => rockGap(x, z) > 3 && war.moons.every(({ def }) => Math.hypot(def.x - x, def.z - z) > def.radius + room);
     for (let i = 0; i < 150; i++) {
       const turn = random() * Math.PI * 2;
       const far = WAR.edge * Math.sqrt(random());
@@ -149,9 +142,8 @@ export class WarScenery {
       rocks.push({ x: Math.sin(turn) * far, y: -26 + random() * 24, z: Math.cos(turn) * far, size: 8 + random() * 16 });
     }
     const stone = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    const paint = new Map(rocks.map((r, i) => [r, i < solid ? BELT[0] : i < inBelts ? pick(BELT) : pick(FAR)]));
     [1, 2, 3].forEach((shape) => {
-      this.fields.push(copies(rockGeometry(shape), stone, rocks.filter((_, i) => i % 3 === shape - 1), (r) => paint.get(r)!, random, 1));
+      this.fields.push(copies(rockGeometry(shape), stone, rocks.filter((_, i) => i % 3 === shape - 1), () => pick(FAR), random, 1));
     });
     this.fields.forEach((field) => this.group.add(field.mesh));
 
@@ -166,9 +158,11 @@ export class WarScenery {
 
   cull(view: THREE.Frustum) {
     for (const field of this.fields) field.cull(view);
+    this.belts.cull(view);
   }
 
   update(war: WarController) {
+    this.belts.update(war.player.ship.position);
     this.moons.forEach(({ moon, crystals, count }) => (crystals.count = Math.max(moon.left > 0 ? 1 : 0, Math.ceil((count * moon.left) / moon.def.crystal))));
     SIDES_OF_WAR.forEach((side, i) => {
       this.docks[i].visible = !!war.command[side];

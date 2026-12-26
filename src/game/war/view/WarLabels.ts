@@ -4,6 +4,7 @@ import type { ShieldArcKey, ShipEntity } from '../../../types';
 import { SpaceCombatEngine } from '../../spaceCombatEngine';
 import type { FloatKind } from '../../zone/HuntingZoneController';
 import { MobLabels } from '../../zone/view/MobLabels';
+import { walled } from '../belts';
 import { WILD } from '../campData';
 import { gap } from '../craft';
 import { HERO } from '../heroes';
@@ -45,13 +46,15 @@ export class WarLabels extends MobLabels<FloatKind> {
       this.pen.globalAlpha = 1;
     });
 
+    // No names for what a belt hides
+    const behind = (ship: ShipEntity) => walled(me.position, ship.position);
     for (const ship of war.all) {
       const craft = ship.craft!;
       const away = gap(ship.position, me.position);
       const chosen = me.targetId === ship.id;
       const pointed = hovered === ship.id;
       const reach = craft.station ? 200 : 150;
-      if (away > reach && !chosen) continue;
+      if (!chosen && (away > reach || behind(ship))) continue;
       const { color } = FLEETS[war.sideOf(ship)];
       const foe = craft.side !== war.player.side;
       const hurt = ship.hull < ship.maxHull * 0.995;
@@ -69,14 +72,14 @@ export class WarLabels extends MobLabels<FloatKind> {
         const chosen = me.targetId === ship.id;
         const fighting = mob.mode === 'fight' && mob.prey === me.id;
         const reach = chosen || fighting || ship.craft!.def.size === 'large' ? 160 : 95;
-        if (away > reach) return;
+        if (away > reach || (!chosen && behind(ship))) return;
         // One name for a whole camp
         const name = chosen || hovered === ship.id || ship === first ? `${mob.level}  ${ship.name}` : '';
         this.plate(camera, ship, name, mob.mode === 'return' ? '#8b98a8' : WILD.color, ship.craft!.def.size === 'large' ? 10 : 5.5, chosen, chosen || ship.hull < ship.maxHull, chosen || fighting, chosen || fighting ? 1 : Math.min(1, (reach - away) / 25) * 0.9, me);
       });
     });
     for (const rival of war.rivals) {
-      if (!war.rivalSeen(rival) || gap(rival.ship.position, me.position) >= 190) continue;
+      if (!war.rivalSeen(rival) || gap(rival.ship.position, me.position) >= 190 || (me.targetId !== rival.ship.id && behind(rival.ship))) continue;
       this.plate(camera, rival.ship, `${rival.level}  ${rival.ship.name}`, '#ff9d86', 7, me.targetId === rival.ship.id, true, true, 1, me);
     }
     const { mate } = war;

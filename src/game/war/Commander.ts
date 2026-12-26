@@ -1,5 +1,6 @@
 /** The computer that runs one of the two fleets: it mines, builds, researches and sends its ships to war. Both sides think alike. */
 import type { ShipEntity } from '../../types';
+import { rockGap } from './belts';
 import { bearing, type Craft, gap, health, plate, roll, type Spot } from './craft';
 import type { Site } from './Camps';
 import { HERO } from './heroes';
@@ -436,7 +437,7 @@ export class Commander {
 
   /** Nothing stands or is planned there. A plan for `moon` does not count. */
   isFree(at: Spot, room: number, moon?: string): boolean {
-    return SIDES_FREE(this.war.crafts.tide, at, room) && SIDES_FREE(this.war.crafts.cinder, at, room)
+    return rockGap(at.x, at.z) > room + 8 && SIDES_FREE(this.war.crafts.tide, at, room) && SIDES_FREE(this.war.crafts.cinder, at, room)
       && !this.jobs.some((j) => !(moon && j.moon === moon && !j.station) && gap(j.at, at) < CRAFT[j.kind].room + room);
   }
 

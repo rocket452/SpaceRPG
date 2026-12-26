@@ -4,6 +4,7 @@ import { around, pointNose, steerTo } from '../helm';
 import { saveSide } from '../shieldRecharge';
 import { isHeal } from '../shipGuns';
 import { SpaceCombatEngine } from '../spaceCombatEngine';
+import { wayLength } from './belts';
 import { bearing, gap, gapTo, health, type Spot, wrap } from './craft';
 import type { Site } from './Camps';
 import { canRaise, type Hero, raise, type Track } from './heroes';
@@ -241,7 +242,7 @@ export class Captain {
     const might = war.mightOf(ship) * (0.8 + 0.5 * skill);
     const helped = (site: Site) => war.might(side, site.def, 90) - (gap(ship.position, site.def) < 90 ? war.mightOf(ship) : 0);
     const priority = hero === war.flanker ? camps.sites.find(s => s.def.moon === 'onyx') : commanders[side].clearing;
-    const far = (site: Site) => gap(site.def, ship.position) - (site.def.kind === 'rare' && !hero.relic ? 130 : 0) - (site === priority ? 260 : 0) - (site === this.site ? 60 : 0);
+    const far = (site: Site) => wayLength(ship.position, site.def) - (site.def.kind === 'rare' && !hero.relic ? 130 : 0) - (site === priority ? 260 : 0) - (site === this.site ? 60 : 0);
     return camps.sites
       .filter((s) => s.mobs.length && (!rare || s.def.kind === 'rare') && gap(s.def, HOME[otherSide(side)]) > 260 && far(s) < 420)
       .filter((s) => camps.might(s) < might + helped(s) && war.might(otherSide(side), s.def, 120) < might)

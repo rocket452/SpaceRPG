@@ -13,7 +13,7 @@ export const WILD = {
   helped: 0.8, near: 0.35,
   /** Everybody comes back a level higher for every so many minutes of the war, up to so many levels. */
   grow: 4, most: 3,
-  /** Seconds until a camp is back: in the belts, and at a moon that nobody took. Never close to somebody. */
+  /** Seconds until a camp is back: in the passes of the belts, and at a moon that nobody took. Never close to somebody. */
   back: { belt: 150, guard: 240, rare: 300 },
   /** When the Relic Keepers come for the first time. */
   rare: 240,
@@ -57,7 +57,7 @@ export const COLOSSUS_DEF: MobDef = {
 
 export interface CampDef {
   id: string;
-  /** In a belt, in front of a moon that is still free, or the one place of the Colossus. */
+  /** In a pass of a belt, in front of a moon that is still free, or the one place of the Colossus. */
   kind: 'belt' | 'guard' | 'great' | 'rare';
   name: string;
   x: number;
@@ -87,12 +87,12 @@ export const CAMPS_OF_WAR: CampDef[] = [
   ...pair('thistle', 'guard', 'Skiff pack', thistle.x, thistle.z, ['leader', 'skiff', 'skiff'], 1, ['thistle', 'coalbright']),
   ...pair('halloway', 'guard', 'Slag Hauler', halloway.x, halloway.z, ['hauler', 'mender', 'skiff'], 2, ['halloway', 'wren']),
   { id: 'great', kind: 'guard', name: 'Ember Bells', x: 74, z: 0, mobs: ['jelly', 'jelly', 'jelly'], level: 2, moon: 'great' },
-  // Side by side with the way of the fleets, for heroes with nothing better to do
+  // In the passes of the belts, for heroes with nothing better to do
   ...pair('inner', 'belt', 'Scrap Skiffs', 161, -126, ['skiff', 'skiff'], 1),
   ...pair('herd', 'belt', 'Drift Rays', -161, -126, ['ray', 'ray', 'ray'], 1),
   ...pair('outer', 'belt', 'Slag Hauler', 357, -357, ['hauler'], 1),
   ...pair('rim', 'belt', 'Ember Bells', 497, 60, ['jelly', 'jelly'], 2),
-  // Far from everything, and worth the way: whoever clears it finds a relic
+  // In a hollow of the outer belt, far from everything and worth the way: whoever clears it finds a relic
   ...pair('keeper', 'rare', 'Relic Keepers', 432, -214, ['leader', 'hauler', 'mender', 'skiff'], 2),
   { id: 'colossus', kind: 'great', name: 'Glass Colossus', x: -96, z: 0, mobs: ['colossus'], level: 1 },
 ];

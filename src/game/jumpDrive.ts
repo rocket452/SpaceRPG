@@ -11,6 +11,8 @@ import { soundManager } from '../audio/soundManager';
 /** A course longer than `least` is jumped after `wind` seconds. The jump ends `short` of the goal, or `wary` metres from an enemy. */
 export const JUMP = { wind: 5, speed: 90, least: 90, short: 42, wary: 58 };
 
+/** Radians in a second that a jumping ship turns. */
+const BEND = 2.4;
 /** Seconds that a broken jump is shown, before the drive can start again. */
 const BROKEN = 1.5;
 /** Sparks and sounds per second while it winds up. */
@@ -50,10 +52,12 @@ export function runJump(dt: number, engine: SpaceCombatEngine, ship: ShipEntity,
   const way = to ? route?.() ?? Math.atan2(to.x - ship.position.x, to.z - ship.position.z) : 0;
   if (jump.running) {
     if (to && far > short && calm && !close()) {
-      ship.rotation.y = way;
-      jump.pace = Math.min(speed, jump.pace + speed * 1.4 * dt);
-      flight.linearVelocity.x = Math.sin(way) * jump.pace;
-      flight.linearVelocity.z = Math.cos(way) * jump.pace;
+      // It flies a curve around corners, and slower there
+      const off = wrap(way - ship.rotation.y);
+      ship.rotation.y += Math.max(-BEND * dt, Math.min(BEND * dt, off));
+      jump.pace = Math.min(speed * Math.max(0.3, Math.cos(off)), jump.pace + speed * 1.4 * dt);
+      flight.linearVelocity.x = Math.sin(ship.rotation.y) * jump.pace;
+      flight.linearVelocity.z = Math.cos(ship.rotation.y) * jump.pace;
       flight.angularVelocity = 0;
       return;
     }

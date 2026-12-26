@@ -309,6 +309,8 @@ export function makeRoom(war: WarController, dt: number) {
     if (order.do !== 'mine') war.rocksNear(a.position).forEach((rock) => pushOut(a, rock.position, rock.radius + def.room * 0.7));
     war.moons.forEach((moon) => pushOut(a, moon.def, moon.rim + def.room * 0.8));
   }
+  [...war.all.filter((s) => !s.craft!.station), ...war.camps.mobs].forEach((s) => war.keepOut(s, s.craft!.def.room * 0.9));
+  heroes.forEach((h) => war.keepOut(h, 6));
   heroes.forEach((h) => stations.forEach((s) => push(s, h, s.craft!.def.room * 0.92 + 5, 0)));
 }
 

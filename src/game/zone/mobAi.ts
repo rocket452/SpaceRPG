@@ -31,6 +31,8 @@ export interface MobWorld {
   /** Whoever looks at the screen and hears the sounds. */
   readonly player: Prey;
   readonly rocks: Asteroid[];
+  /** How far to turn aside where walls or moons are in the way. Open space needs none. */
+  aside?(from: Spot, heading: number, far: number): number;
   pilotById(id: string | null | undefined): Prey | undefined;
   packOf(camp: Camp): Pack;
   mobsIn(at: Spot, radius: number): ShipEntity[];
@@ -211,10 +213,10 @@ export function circle(world: MobWorld, ship: ShipEntity, mob: MobState, prey: S
   steer(world, ship, { x: ship.position.x + Math.sin(heading) * 20, z: ship.position.z + Math.cos(heading) * 20 }, def.speed * 0.62);
 }
 
-export function steer(world: { rocks: Asteroid[] }, ship: ShipEntity, to: Spot, speed: number) {
+export function steer(world: Pick<MobWorld, 'rocks' | 'aside'>, ship: ShipEntity, to: Spot, speed: number) {
   ship.waypoint = null;
   let heading = Math.atan2(to.x - ship.position.x, to.z - ship.position.z);
-  if (speed > 0) heading += around(ship, world.rocks, heading, gap(to, ship.position));
+  if (speed > 0) heading += around(ship, world.rocks, heading, gap(to, ship.position)) || (world.aside?.(ship.position, heading, gap(to, ship.position)) ?? 0);
   const off = wrap(heading - ship.rotation.y);
   const limit = (ship.shipClass.turnRate * Math.PI) / 180;
   ship.targetAngularVelocity = clamp(off * 3, -limit, limit);

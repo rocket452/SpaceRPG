@@ -11,7 +11,9 @@ import { MAKES, PLAIN } from '../src/game/zone/makes';
 import { HuntingZoneController } from '../src/game/zone/HuntingZoneController';
 import { HERO, canRaise, learn, raise, xpToNext } from '../src/game/war/heroes';
 import { ITEMS, ROOM } from '../src/game/war/items';
-import { COLOSSUS, WILD } from '../src/game/war/campData';
+import { nextTurn, rockGap, wayLength } from '../src/game/war/belts';
+import { CAMPS_OF_WAR, COLOSSUS, WILD } from '../src/game/war/campData';
+import { FANG_CAMPS, FANG_MOONS } from '../src/game/war/twinFangs';
 import { MUSTER } from '../src/game/war/Commander';
 import { MASON } from '../src/game/war/mason';
 import { HARROW, type Harrow, LANCE } from '../src/game/war/harrow';
@@ -1396,6 +1398,92 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
   check('the second enemy can be spotted independently', war.rivalSeen(flank) && !war.rivalSeen(lead));
   const glass = new WarController('works_mason');
   check('Glass Moons keeps its original crew and moons', glass.rivals.length === 1 && !!glass.mate && glass.moons.length === 7);
+}
+
+// The belts of the war are solid
+{
+  const bare = [...CAMPS_OF_WAR, ...FANG_CAMPS].filter((c) => rockGap(c.x, c.z) < 20 || MOONS.concat(FANG_MOONS).some((m) => rockGap(m.x, m.z) < m.radius + 25)).map((c) => c.id);
+  check('no camp and no moon is in the rock', !bare.length && SIDES_OF_WAR.every((s) => rockGap(HOME[s].x, HOME[s].z) > 60), bare);
+  check('both halves of the map are the same', [[100, 180], [433, -200], [300, 400], [50, 500]].every(([x, z]) => Math.abs(rockGap(x, z) - rockGap(-x, -z)) < 1e-6));
+  let [lost, inside, detour] = [0, 0, 0];
+  const place = (): { x: number; z: number } => {
+    for (;;) {
+      const [turn, out] = [Math.random() * Math.PI * 2, 620 * Math.sqrt(Math.random())];
+      const at = { x: Math.sin(turn) * out, z: Math.cos(turn) * out };
+      if (rockGap(at.x, at.z) > 3) return at;
+    }
+  };
+  for (let i = 0; i < 300; i++) {
+    const [at, to] = [place(), place()];
+    const far = wayLength(at, to);
+    let flown = 0;
+    for (; Math.hypot(at.x - to.x, at.z - to.z) > 3 && flown < 3000; flown += 2) {
+      const next = nextTurn(at, to);
+      const long = Math.hypot(next.x - at.x, next.z - at.z) || 1;
+      at.x += ((next.x - at.x) / long) * Math.min(2, long);
+      at.z += ((next.z - at.z) / long) * Math.min(2, long);
+      if (rockGap(at.x, at.z) < -0.5) inside++;
+    }
+    if (flown >= 3000) lost++;
+    else if (flown > far * 1.1 + 15) detour++;
+  }
+  check('a way leads around the belts from everywhere to everywhere', !lost && !inside && !detour, [lost, inside, detour]);
+
+  // Straight through both belts, if they were not there
+  const fly = (from: [number, number], to: [number, number], jump: boolean) => {
+    const war = new WarController('vector_dragoon', 'calm');
+    const engine = war.createEngine();
+    const { ship } = war.player;
+    war.camps.sites.forEach((s) => (s.mobs.forEach((m) => (m.isDestroyed = true)), (s.mobs = [])));
+    engine.update(0.05);
+    Object.assign(ship.position, { x: from[0], z: from[1] });
+    ship.waypoint = { x: to[0], z: to[1] };
+    let [closest, time, jumped] = [1e9, 0, false];
+    for (; time < 90 && Math.hypot(ship.position.x - to[0], ship.position.z - to[1]) > 20; time += 1 / 30) {
+      if (!jump) war.player.lastHit = war.time;
+      engine.update(1 / 30);
+      jumped ||= war.player.jump.running;
+      closest = Math.min(closest, rockGap(ship.position.x, ship.position.z));
+    }
+    return { time, closest, jumped };
+  };
+  const [slow, fast] = [fly([110, 20], [330, 20], false), fly([110, 20], [600, 110], true)];
+  check('a course leads through a pass', slow.time < 60 && slow.closest > 5.5 && !slow.jumped, slow);
+  check('and a jump as well', fast.time < 60 && fast.closest > 5.5 && fast.jumped, fast);
+
+  // On both sides of the inner belt
+  const war = new WarController('vanguard_brawler', 'even');
+  const engine = war.createEngine();
+  war.camps.sites.forEach((s) => (s.mobs = []));
+  engine.update(0.05);
+  const me = war.player.ship;
+  const foe = war.crafts.cinder.find((s) => s.craft!.kind === 'frigate')!;
+  const stand = (hole: boolean) => {
+    const turn = ((hole ? 128 : 90) * Math.PI) / 180;
+    [[me, 172], [foe, 238]].forEach(([s, out]) => {
+      Object.assign((s as ShipEntity).position, { x: Math.sin(turn) * (out as number), z: Math.cos(turn) * (out as number) });
+      ShipFlightController.getFlightState(s as ShipEntity).linearVelocity = { x: 0, y: 0, z: 0 };
+    });
+    me.rotation.y = turn;
+    me.targetId = foe.id;
+  };
+  stand(true);
+  const seen = war.foesNear('tide', me.position, 90).includes(foe);
+  const open = war.blocked(me.position, foe.position);
+  stand(false);
+  check('nobody notices or shoots through a belt', seen && !open && !war.foesNear('tide', me.position, 90).includes(foe) && war.blocked(me.position, foe.position) && !war.guns().some((g) => g.mark));
+  const before = foe.hull + Object.values(foe.shields).reduce((sum, a) => sum + a.current, 0);
+  for (let t = 0; t < 4; t += 1 / 20) {
+    stand(false);
+    me.weapons.forEach((w) => (w.currentCooldown = 0));
+    war.fire(engine);
+    engine.update(1 / 20);
+  }
+  check('shots end in the rock', foe.hull + Object.values(foe.shields).reduce((sum, a) => sum + a.current, 0) >= before - 0.01, before);
+  me.targetSpeed = me.shipClass.maxSpeed;
+  me.waypoint = null;
+  for (let t = 0; t < 10; t += 1 / 20) engine.update(1 / 20);
+  check('and so do ships', rockGap(me.position.x, me.position.z) > 5.5 && Math.hypot(me.position.x, me.position.z) < 185, me.position);
 }
 
 console.log(failed ? `${failed} failed` : 'all fine');

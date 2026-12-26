@@ -1,9 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import type { ShipEntity } from '../../types';
 import type { WarController } from '../../game/war/WarController';
+import { HOLLOWS, outlineOf, WALLS } from '../../game/war/belts';
 import { COLOSSUS, WILD } from '../../game/war/campData';
 import { INTENT_COLORS } from '../../game/war/intents';
-import { BELTS, FLEETS, HOME, SIDES_OF_WAR, WAR } from '../../game/war/warData';
+import { FLEETS, HOME, SIDES_OF_WAR, WAR } from '../../game/war/warData';
 
 interface WarMapProps {
   war: WarController;
@@ -14,6 +15,7 @@ interface WarMapProps {
 }
 const NEAR = 215;
 const clock = (seconds: number) => `${Math.floor(Math.ceil(seconds) / 60)}:${String(Math.ceil(seconds) % 60).padStart(2, '0')}`;
+const BELTS = WALLS.map(outlineOf);
 const TINT = { tide: '#5fe0d0', cinder: '#ff7a5c' };
 
 /** Draws itself every time the display does. Forward is up, and left on the map is left in the view. */
@@ -65,20 +67,25 @@ export const WarMap: React.FC<WarMapProps> = ({ war, size, whole = false, onFly 
     pen.fillStyle = '#071420';
     pen.fillRect(0, 0, size, size);
 
-    // Belts, with the turn of the map in them
-    const [ox, oy] = at(0, 0);
-    const turned = whole ? 0 : me.rotation.y;
-    BELTS.forEach((belt) => {
-      const way = (degrees: number) => -Math.PI / 2 - (degrees * Math.PI) / 180 + turned;
+    // The belts are walls. A hollow in one is open to the inside
+    const shape = (points: { x: number; z: number }[]) => {
       pen.beginPath();
-      pen.arc(ox, oy, belt.radius * scale, way(belt.from), way(belt.to), true);
-      pen.lineWidth = belt.wide * 2 * scale;
-      pen.strokeStyle = 'rgba(126, 142, 166, 0.2)';
+      points.forEach((p) => pen.lineTo(...at(p.x, p.z)));
+      pen.closePath();
+    };
+    pen.fillStyle = '#4a5a70';
+    pen.strokeStyle = '#7e8fa6';
+    pen.lineWidth = whole ? 1.5 : 1;
+    BELTS.forEach((points) => {
+      shape(points);
+      pen.fill();
       pen.stroke();
     });
-    if (!whole) {
-      war.rocks.forEach((r) => !r.cover && Math.hypot(r.position.x - me.position.x, r.position.z - me.position.z) < NEAR + 10 && dot(r.position.x, r.position.z, Math.max(1.2, r.radius * scale), '#66758a'));
-    }
+    pen.fillStyle = '#071420';
+    HOLLOWS.forEach((h) => {
+      circle(h.x, h.z, h.radius * scale);
+      pen.fill();
+    });
     pen.lineWidth = 1.5;
     SIDES_OF_WAR.forEach((side) => {
       if (!war.command[side]) return;

@@ -37,7 +37,8 @@ export const WAR = {
   fleetRepair: 0.03,         // and for the hulls of the other ships
   calmShield: 0.015,         // shields out of combat, everywhere
   sight: 145,                // a side sees enemies this far from its own ships and stations
-  hidden: 34,                // a hero in an asteroid belt is only seen from this close
+  hidden: 34,                // a hero right beside a belt is only seen from this close
+  shadow: 13,                // metres from the rock that count as beside it
   xpReach: 135,              // everybody of the other side this close to a loss learns from it
   assist: 9,                 // seconds after a hit by a hero in which a loss still pays bounty
   crystal: 420,              // at the start
@@ -211,26 +212,6 @@ export const MOONS: MoonDef[] = [
   { id: 'coalbright', name: 'Coalbright', ...mirrored(-205, -318), radius: 23, crystal: 5400, color: '#ff9bd0' },
   { id: 'garnet', name: 'Garnet', ...mirrored(118, -412), radius: 21, crystal: 4200, color: '#ff8f7a' },
 ];
-
-/** A curved band of asteroids: part of a ring around the middle. Angles from the enemy's direction (+Z) towards +X, in degrees. */
-export interface Belt {
-  name: string;
-  radius: number;
-  wide: number;
-  from: number;
-  to: number;
-}
-export const BELTS: Belt[] = [
-  { name: 'Inner Belt', radius: 205, wide: 34, from: 38, to: 142 },
-  { name: 'Inner Belt', radius: 205, wide: 34, from: 218, to: 322 },
-  { name: 'Outer Belt', radius: 505, wide: 42, from: 68, to: 142 },
-  { name: 'Outer Belt', radius: 505, wide: 42, from: 248, to: 322 },
-];
-export function beltAt(x: number, z: number): Belt | undefined {
-  const far = Math.hypot(x, z);
-  const turn = ((Math.atan2(x, z) * 180) / Math.PI + 360) % 360;
-  return BELTS.find((b) => Math.abs(far - b.radius) < b.wide && turn > b.from && turn < b.to);
-}
 
 /** Where stations go at home, seen from the command station with the enemy ahead. +X is on the left. */
 export const SITES: Record<'shipyard' | 'drydock' | 'lab' | 'turret', [number, number][]> = {

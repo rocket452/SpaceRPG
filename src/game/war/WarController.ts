@@ -22,6 +22,7 @@ import { AGAINST } from '../zone/shipyard';
 import { AIR, Hangar } from './osprey';
 import { COLOSSUS } from './campData';
 import { FANG_MOONS } from './twinFangs';
+import { awayFromRock, beltAt, nextTurn, rockGap, walled } from './belts';
 import { Camps } from './Camps';
 import { Captain } from './captain';
 import { Commander } from './Commander';
@@ -42,7 +43,7 @@ import { domeOver, drawBack, drawShelter, callUltimate, endUltimate, stepUltimat
 import { makeRoom, muzzle, runCraft } from './unitAi';
 import { FIGHTERS, tricksFor, warShipFor } from './warShips';
 import {
-  beltAt, BELTS, type CraftKind, FLEETS, type Gun, HOME, LEVELS, type LevelId, type MoonDef, MOONS, MATES, otherSide, RIVALS, type Side, SIDES_OF_WAR, TEAM, WAR,
+  type CraftKind, FLEETS, type Gun, HOME, LEVELS, type LevelId, type MoonDef, MOONS, MATES, otherSide, RIVALS, type Side, SIDES_OF_WAR, TEAM, WAR,
 } from './warData';
 
 export interface Moon {
@@ -242,7 +243,7 @@ export class WarController implements OpenMap {
     return ship.team === TEAM.tide ? 'tide' : 'cinder';
   }
 
-  /** A hero inside a belt is only seen from close by. */
+  /** A hero right beside a belt is only seen from close by. */
   canSee(side: Side, foe: ShipEntity): boolean {
     if (foe.isDestroyed) return false;
     const hero = this.heroOf(foe);
@@ -256,7 +257,8 @@ export class WarController implements OpenMap {
     const list = this.crafts[foe].filter(close);
     this.heroesOf(foe).forEach(({ ship }) => close(ship) && this.canSee(side, ship) && list.push(ship));
     list.push(...this.camps.near(side, at, reach, wild));
-    return list;
+    // Nobody notices what is behind a belt
+    return rockGap(at.x, at.z) > reach ? list : list.filter((s) => !walled(at, s.position));
   }
 
   /** What a ship is worth in a fight. */
@@ -289,7 +291,7 @@ export class WarController implements OpenMap {
     const home = SIDES_OF_WAR.find((s) => gap(HOME[s], at) < 190);
     if (home) return `${FLEETS[home].name} base`;
     if (gap(near.def, at) < 85) return near.def.name;
-    return beltAt(at.x, at.z)?.name ?? 'Open space';
+    return beltAt(at.x, at.z) ?? 'Open space';
   }
   /** What a commander calls it. */
   describe(ship: ShipEntity): string {
@@ -312,15 +314,21 @@ export class WarController implements OpenMap {
   rocksNear({ x, z }: Spot): Asteroid[] {
     return this.grid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? NONE;
   }
-  /** A moon is in the way of a shot. */
+  /** A moon or a belt is in the way of a shot. */
   blocked(from: Spot, to: Spot): boolean {
-    return this.moons.some(({ def, rim }) => crosses(from, to, def, rim - 2));
+    return walled(from, to) || this.moons.some(({ def, rim }) => crosses(from, to, def, rim - 2));
   }
-  /** How far to turn aside so as not to run into a moon or a station. */
+  /** How far to turn aside so as not to run into a belt, a moon or a station. */
   pastMoons(from: Spot, heading: number, far: number, room: number): number {
+    let goal: Spot = { x: from.x + Math.sin(heading) * far, z: from.z + Math.cos(heading) * far };
+    let around = 0;
+    const turn = nextTurn(from, goal);
+    if (turn !== goal) {
+      around = wrap(bearing(from, turn) - heading);
+      [goal, heading, far] = [turn, heading + around, gap(from, turn)];
+    }
     let aside = 0;
     let nearest = Math.min(140, far);
-    const goal = { x: from.x + Math.sin(heading) * far, z: from.z + Math.cos(heading) * far };
     this.bulky.forEach(({ x, z, radius }) => {
       const dx = x - from.x;
       const dz = z - from.z;
@@ -335,7 +343,21 @@ export class WarController implements OpenMap {
       const edge = Math.asin(Math.min(1, wide / Math.max(away, wide)));
       aside = -Math.sign(side || 1) * Math.max(0.05, edge - Math.abs(Math.atan2(side, ahead)) + 0.05);
     });
-    return aside;
+    return around + aside;
+  }
+  /** Nobody gets into the rock: it takes the speed towards it and leaves the rest. */
+  keepOut(ship: ShipEntity, room: number) {
+    const { x, z } = ship.position;
+    const inside = room - rockGap(x, z);
+    if (inside <= 0) return;
+    const way = awayFromRock(x, z);
+    ship.position.x += way.x * inside;
+    ship.position.z += way.z * inside;
+    const { linearVelocity: v } = ShipFlightController.getFlightState(ship);
+    const into = v.x * way.x + v.z * way.z;
+    if (into >= 0) return;
+    v.x -= way.x * into;
+    v.z -= way.z * into;
   }
   /** Which way leads to a goal, around the moons. */
   wayPast(from: Spot, to: Spot, room: number): number {
@@ -528,6 +550,10 @@ export class WarController implements OpenMap {
       if (shot.isTorpedo && this.near(shot.position)) this.engine.emitEffect({ kind: 'bloom', position: { ...shot.position, y: 1 }, color: shot.color, size: 4.5 });
       return true;
     }
+    if (rockGap(shot.position.x, shot.position.z) < -1) {
+      this.fizzle(shot.position, null);
+      return true;
+    }
     return shot.isTorpedo && this.moons.some(({ def, rim }) => gap(def, shot.position) < rim - 2);
   }
 
@@ -541,8 +567,14 @@ export class WarController implements OpenMap {
     }
     return null;
   }
-  /** Everything that flies into a wall ends there. */
+  /** Everything that flies into a belt or the wall of a Rampart ends there. */
   private stopShots() {
+    this.engine.projectiles = this.engine.projectiles.filter((shot) => {
+      if (shot.own || !shot.hasLaunched || rockGap(shot.position.x, shot.position.z) > -1) return true;
+      this.fizzle(shot.position, null);
+      if (shot.isTorpedo && this.near(shot.position)) this.engine.emitEffect({ kind: 'bloom', position: { ...shot.position, y: 1 }, color: shot.color, size: 6 });
+      return false;
+    });
     if (!this.heroes.some((h) => h.tricks instanceof Rampart && h.tricks.wall)) return;
     this.engine.projectiles = this.engine.projectiles.filter((shot) => {
       const before = this.flown.get(shot);
@@ -1081,7 +1113,7 @@ export class WarController implements OpenMap {
     const { docked } = hero;
     hero.docked = !!base && gap(ship.position, base.position) < WAR.dock;
     if (docked !== hero.docked) this.revision++;
-    hero.hidden = !!beltAt(ship.position.x, ship.position.z) && this.time - hero.lastShot > 3;
+    hero.hidden = rockGap(ship.position.x, ship.position.z) < WAR.shadow && this.time - hero.lastShot > 3;
     hero.calm = this.time - Math.max(hero.lastHit, hero.lastShot) > WAR.calmAfter;
     const share = hero.docked && this.time - hero.lastHit > 1.5 ? WAR.dockRepair : 0;
     ship.hull = Math.min(ship.maxHull, ship.hull + ship.maxHull * (share + hero.effects.repair) * dt);
@@ -1156,7 +1188,7 @@ export class WarController implements OpenMap {
   /** Whom a gun would hit from here: the target, or somebody else who is in the fight. */
   private markFor(hero: Hero, weapon: Weapon, foes: ShipEntity[]): ShipEntity | undefined {
     const { ship } = hero;
-    const reach = (m: ShipEntity) => !!SpaceCombatEngine.aimAt(ship, weapon, m, weapon.range - 1);
+    const reach = (m: ShipEntity) => !!SpaceCombatEngine.aimAt(ship, weapon, m, weapon.range - 1) && !walled(ship.position, m.position);
     const target = this.find(ship.targetId);
     if (target && target.team !== ship.team && foes.includes(target) && reach(target)) return target;
     const rank = (m: ShipEntity) => (m.craft && !m.craft.def.power ? 60 : 0) + (m.craft?.station ? 25 : 0) + gap(m.position, ship.position);
@@ -1512,7 +1544,7 @@ export class WarController implements OpenMap {
       return;
     }
     const close = target && gapTo(target, ship.position) < 95;
-    const wrong = close && !this.guns().some((g) => g.mark) ? whyNoGun(ship, target) : null;
+    const wrong = !close || this.guns().some((g) => g.mark) ? null : walled(ship.position, target.position) ? 'The belt is in the way' : whyNoGun(ship, target);
     this.aimless = wrong ? this.aimless + dt : 0;
     this.aim = wrong && this.aimless > 0.4 ? wrong : engine.trigger.unsure ? FIRE_HINT : null;
   }
@@ -1620,25 +1652,6 @@ export function crosses(from: Spot, to: Spot, by: Spot, reach: number): boolean 
   return Math.hypot(from.x + dx * t - by.x, from.z + dz * t - by.z) < reach;
 }
 
-/** Solid rocks in the belts, and the moons themselves. Both halves of the map are the same. */
-function layoutRocks(moons: Moon[]): Asteroid[] {
-  let seed = 4711;
-  const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-  const rock = (id: string, x: number, z: number, radius: number, more: Partial<Asteroid>) =>
-    Object.assign(new AsteroidObject(id, { x, y: 0, z }, radius, 1e9), { smooth: true, ...more }) as Asteroid;
-  const list: Asteroid[] = moons.map((m) => rock(`moon_${m.def.id}`, m.def.x, m.def.z, m.rim, { cover: m.rim - 1 }));
-  BELTS.filter((b) => b.from < 180).forEach((belt) => {
-    const count = Math.round((belt.radius * (belt.to - belt.from)) / 850);
-    for (let tries = 0, made = 0; tries < 600 && made < count; tries++) {
-      const turn = ((belt.from + random() * (belt.to - belt.from)) * Math.PI) / 180;
-      const out = belt.radius + (random() + random() - 1) * belt.wide * 0.85;
-      const [x, z] = [Math.sin(turn) * out, Math.cos(turn) * out];
-      const radius = 3.2 + 6.5 * random() ** 2;
-      const free = list.every((o) => Math.hypot(o.position.x - x, o.position.z - z) > o.radius + radius + 24) && moons.every(({ def: m }) => Math.hypot(m.x - x, m.z - z) > m.radius + 46);
-      if (!free) continue;
-      made++;
-      list.push(rock(`rock_${list.length}`, x, z, radius, {}), rock(`rock_${list.length + 1}`, -x, -z, radius, {}));
-    }
-  });
-  return list;
-}
+/** What the shots of heroes stop at. The belts are no rocks but walls, see belts.ts. */
+const layoutRocks = (moons: Moon[]): Asteroid[] =>
+  moons.map(({ def, rim }) => Object.assign(new AsteroidObject(`moon_${def.id}`, { x: def.x, y: 0, z: def.z }, rim, 1e9), { smooth: true, cover: rim - 1 }) as Asteroid);

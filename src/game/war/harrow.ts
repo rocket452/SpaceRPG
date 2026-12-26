@@ -3,6 +3,7 @@ import { soundManager } from '../../audio/soundManager';
 import type { ShipEntity } from '../../types';
 import { ShipFlightController } from '../ShipFlightController';
 import { ShipModelBuilder } from '../shipModelBuilder';
+import { reachOf } from './belts';
 import { bearing, clamp, coreOf, gap, gapTo, type Spot } from './craft';
 import { type TrickButton, Tricks, type WarShip } from './tricks';
 
@@ -50,7 +51,7 @@ export class Harrow extends Tricks {
       const along = dx * sin + dz * cos;
       const across = Math.abs(dx * cos - dz * sin);
       return along > 0 && across < rim ? Math.min(far, Math.max(8, along - Math.sqrt(rim * rim - across * across))) : far;
-    }, LANCE.reach);
+    }, reachOf(at, { x: at.x + sin * LANCE.reach, z: at.z + cos * LANCE.reach }));
   }
 
   skill(): boolean {
