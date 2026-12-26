@@ -1,3 +1,4 @@
+import { AIR, type Hangar } from '../../game/war/osprey';
 import React from 'react';
 import { Crosshair, Map as MapIcon, Navigation, ShoppingBag, Volume2, VolumeX, X } from 'lucide-react';
 import { setCourse } from '../../game/helm';
@@ -123,6 +124,10 @@ function hintOf(war: WarController): string | null {
   if (!hero.items.length && war.canBuy()) return `You have ${nf(hero.credits)} credits: press B to buy an item.`;
   const { muster, army } = war.commanders.tide;
   if (hero.ranks.rally && !hero.rallied && (muster || army)) return hero.joining ? 'You are on the way to your fleet. Rally with R once the ships are around you.' : followers(war, hero).length >= LEAD.worth ? 'Press R as soon as the fight begins: every warship around you goes for your target.' : 'You lead this attack: press J to fly to the fleet.';
+  if (hero.air && hero.level === 1) {
+    if (!hero.calm || hero.air.sorties) return null;
+    return 'Pick an enemy with Tab. Within 145 m, send fighters with E or bomb its path with Q.';
+  }
   if (hero.setup.classId === 'sanctuary_support' && !hero.mended && war.time < 420) return 'Stay close behind your fleet. E repairs the ship with the green ring, Q everybody around you. You earn experience and credits for it.';
   if (hero.points > 0) return 'You have an upgrade to spend: press 6 to 9.';
   const tip = hero.tricks?.hint();
@@ -151,6 +156,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
   const enemy = !!target && target.team !== ship.team;
   const facing = target && SpaceCombatEngine.calculateShieldArcHit(target.position, target.rotation.y, ship.position);
   const range = target && Math.hypot(target.position.x - ship.position.x, target.position.z - ship.position.z);
+  const grounded = !!hero.air && (!hero.air.ready || !enemy || (range ?? Infinity) > AIR.reach);
   const guns = war.guns();
   const charge = ship.plasmaCharge?.isCharging ? ship.plasmaCharge.chargeTime / ship.plasmaCharge.maxChargeTime : 0;
   const { plan, intents } = war.commanders.tide;
@@ -158,7 +164,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
   const order = war.commanders.tide.opening?.card();
   const pirates = !!order && !order.steps[0].done && !war.commanders.tide.muster && !war.commanders.tide.army;
   const hint = order ? null : hintOf(war);
-  const crew = ranks.rally && !hero.works && !ship.isDestroyed ? followers(war, hero).length : 0;
+  const crew = (war.twinFangs || ranks.rally) && !hero.works && !ship.isDestroyed ? followers(war, hero).length : 0;
   const { tricks } = hero;
   // The newest ones, as many as there is room for between the panels on the left
   let lines = Math.floor((window.innerHeight - (window.innerWidth > 1500 ? 234 : 454)) / 19);
@@ -201,6 +207,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
       <div className={`${PANEL} absolute left-3 top-3 w-60 px-3 py-2.5`}>
         <div className="flex items-baseline justify-between">
           <span className="font-bold text-white">{setup.title}</span>
+          {war.twinFangs && <span className="text-xs text-teal-200" title="Warships within 90 m deal 25% more damage and take 15% less">Boosting {crew}</span>}
           <span className="text-sm text-amber-200">Level {level}</span>
         </div>
         <div className="flex items-center justify-between text-xs text-slate-300">
@@ -313,6 +320,7 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
             : war.aim && !ship.isDestroyed && <div className="rounded-md bg-[#071621]/80 px-2.5 py-1 text-sm font-semibold text-amber-300">{war.aim}</div>}
           <div className="flex items-center gap-2">
             <GunKeys guns={guns} keys onFire={props.onFire} />
+            {hero.air && <FlightDeck air={hero.air} />}
           </div>
           <div className="pointer-events-auto flex gap-2">
             {ability('passive', '6', <FireSlot guns={guns} onFire={props.onFire} />)}
@@ -321,9 +329,9 @@ export const WarHud: React.FC<WarHudProps> = (props) => {
                 const { key, active, dim, charge: part, fill } = tricks.button();
                 return <Slot hotkey={key} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={active ? 0 : war.skillWait()} total={war.skillTotal()} charge={part} fill={fill} active={active} dim={dim} onDown={props.onSkillDown} />;
               })()
-              : <Slot hotkey={isWisp ? 'Hold E' : isSolace ? patientName : 'E'} dim={isSolace && !patient} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={war.skillWait()} total={war.skillTotal()} charge={charge} active={charge > 0} onDown={props.onSkillDown} onUp={props.onSkillUp} />)}
+              : <Slot hotkey={isWisp ? 'Hold E' : isSolace ? patientName : 'E'} dim={grounded || (isSolace && !patient)} name={setup.skill.name} hint={upgradeOf(setup, 'skill').text(ranks.skill)} wait={war.skillWait()} total={war.skillTotal()} charge={charge} active={charge > 0} onDown={props.onSkillDown} onUp={props.onSkillUp} />)}
             {ability('special', '8', works ? <Slot hotkey={`Q, ${works.priceOf('turret')} crystal`} name={`Turret ${works.turrets}/${works.mostTurrets}`} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} note={costNote(war, 'turret')} active={works.order?.kind === 'turret'} dim={typeof works.siteFor('turret') === 'string'} onDown={props.onSpecial} />
-              : <Slot hotkey="Q" name={setup.special.name} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} onDown={props.onSpecial} />)}
+              : <Slot hotkey="Q" dim={grounded} name={setup.special.name} hint={upgradeOf(setup, 'special').text(ranks.special)} wait={war.specialWait()} total={war.specialTotal()} onDown={props.onSpecial} />)}
             {ability('ultimate', '9', <Slot hotkey={ranks.ultimate ? 'F' : level < HERO.ultimate[0] ? `From level ${HERO.ultimate[0]}` : 'Learn it with 9'} name={ultimate.name} hint={ultimate.text(Math.max(1, ranks.ultimate))} wait={hero.ult.left > 0 ? 0 : hero.ult.wait} total={hero.ult.full}
               dim={!ranks.ultimate} active={hero.ult.left > 0} now={!!ranks.ultimate && !hero.ult.wait && !hero.calm} onDown={props.onUltimate} />)}
             {ability('rally', '', works ? <Slot hotkey={`R, ${works.priceOf('refinery')} crystal`} name="Refinery" hint={upgradeOf(setup, 'rally').text(ranks.rally)} wait={war.specialWait()} total={war.specialTotal()} note={costNote(war, 'refinery')} active={works.order?.kind === 'refinery'} dim={typeof works.siteFor('refinery') === 'string'} onDown={props.onRally} />
@@ -382,15 +390,15 @@ const BigMap: React.FC<{ war: WarController; onClose: () => void }> = ({ war, on
     ['Crystal mined', (s) => nf(war.commanders[s].mined)],
     ['Gun level', (s) => war.commanders[s].guns + 1],
     ['Armour level', (s) => war.commanders[s].armour + 1],
-    ['Hero level', (s) => war.heroes.find((h) => h.side === s)!.level],
+    ['Hero level', (s) => s === 'tide' ? war.player.level : war.rivals.map(h => h.level).join(' / ')],
     ['Camps cleared', (s) => war.camps.taken[s]],
-    ['Hero victories', (s) => war.heroes.find((h) => h.side === s)!.kills],
+    ['Hero victories', (s) => s === 'tide' ? war.player.kills : war.rivals.map(h => h.kills).join(' / ')],
   ];
   return (
     <div className="pointer-events-auto absolute inset-0 flex items-center justify-center bg-black/50" onClick={onClose}>
       <div className={`${PANEL} !bg-[#071621]/95 p-3`} onClick={(e) => e.stopPropagation()}>
         <div className="mb-2 flex items-center justify-between">
-          <span className="font-bold text-white">Glass Moons</span>
+          <span className="font-bold text-white">{war.twinFangs ? 'Twin Fangs · 1 vs 2' : 'Glass Moons'}</span>
           <span className="text-sm text-slate-300">Click to fly there</span>
           <button onClick={onClose} aria-label="Close map" className="rounded p-1 text-slate-200 hover:bg-slate-700"><X size={16} /></button>
         </div>
@@ -422,7 +430,7 @@ const BigMap: React.FC<{ war: WarController; onClose: () => void }> = ({ war, on
             <div className="mt-3 space-y-1 text-xs text-slate-300">
               <div className="flex items-center gap-2"><i className="h-2.5 w-2.5 rotate-45 bg-slate-200" />Station</div>
               <div className="flex items-center gap-2"><i className="h-2 w-2 rounded-full bg-slate-200" />Ship</div>
-              <div className="flex items-center gap-2"><i className="h-3 w-3 rounded-full border-2 border-white bg-[#ff4a3a]" />Enemy hero</div>
+              <div className="flex items-center gap-2"><i className="h-3 w-3 rounded-full border-2 border-white bg-[#ff4a3a]" />{war.twinFangs ? war.rivals.map(h => h.setup.title).join(' / ') : 'Enemy hero'}</div>
               <div className="flex items-center gap-2"><i className="h-2.5 w-3 [clip-path:polygon(50%_0,100%_100%,0_100%)]" style={{ background: WILD.color }} />Camp, hollow once it is cleared</div>
               <div className="flex items-center gap-2"><i className="h-3 w-3 [clip-path:polygon(50%_0,62%_38%,100%_50%,62%_62%,50%_100%,38%_62%,0_50%,38%_38%)]" style={{ background: COLOSSUS.color }} />Glass Colossus, last hit wins</div>
               <div className="flex items-center gap-2"><i className="h-0 w-4 border-t-2 border-dashed border-[#ffd05c]" />Plans of your fleet</div>
@@ -434,3 +442,18 @@ const BigMap: React.FC<{ war: WarController; onClose: () => void }> = ({ war, on
     </div>
   );
 };
+
+function FlightDeck({ air }: { air: Hangar }) {
+  const flying = air.flights.reduce((n, f) => n + f.planes.filter((p) => !p.home && p.hp > 0).length, 0);
+  const seconds = (v: number) => Math.ceil(v) + ' s';
+  const danger = [...air.airborne()].some((p) => p.hp < 12);
+  const disabled = air.hero.ship.isDestroyed;
+  return (
+    <div className="pointer-events-auto flex items-center gap-2 whitespace-nowrap rounded-lg border border-cyan-200/20 bg-[#071621]/90 px-2 py-1 text-xs font-semibold text-cyan-100">
+      <span className="tabular-nums" title="Each flight uses one deck. Enemy guns destroy aircraft at close range. Recall to avoid long refits.">{air.ready}/2 ready · {flying} out
+        {air.repairs.length > 0 && <span className="text-amber-200"> · Refit {seconds(Math.min(...air.repairs))}</span>}
+      </span>
+      <button disabled={!flying || disabled} className={`rounded px-2 py-1 disabled:opacity-50 ${danger ? 'bg-red-700 text-white hover:bg-red-600' : 'bg-slate-700 hover:bg-slate-600'}`} onClick={() => air.recall()}>T Recall</button>
+    </div>
+  );
+}

@@ -8,6 +8,7 @@ import { SIDES } from '../shieldRecharge';
 import { isGun } from '../shipGuns';
 import { bearing, gap, health, roll, type Spot } from './craft';
 import type { Hero } from './heroes';
+import { AIR } from './osprey';
 import { repairShip, reward } from './support';
 import type { WarController } from './WarController';
 import { otherSide } from './warData';
@@ -28,10 +29,12 @@ export const ULTIMATE = {
   blackout: { reach: 55, time: [0, 3.5, 4.5, 5.5], hero: 0.55 },
   /** Harrow: shells that come down around a target. */
   barrage: { reach: 135, spread: 22, wide: 12, first: 1.6, every: 0.42, shells: [0, 9, 12, 15], damage: [0, 95, 110, 130], station: 1.5 },
+  /** Osprey: two more flights, and all fighters fire twice as fast. */
+  deploy: { time: [0, 12, 16, 20] },
   /** Rampart: every enemy around has to shoot at it, while it takes much less. */
   draw: { reach: 72, time: [0, 6, 7, 8], shelter: [0, 0.55, 0.63, 0.7], refill: 0.45, back: [0, 0.2, 0.25, 0.3] },
 };
-const { fortress, overdrive, field, yard, blackout, barrage, draw } = ULTIMATE;
+const { fortress, overdrive, field, yard, blackout, barrage, deploy, draw } = ULTIMATE;
 
 export interface UltimateDef {
   name: string;
@@ -69,6 +72,10 @@ export const ULTIMATES: Record<string, UltimateDef> = {
   guard_rampart: {
     name: 'Draw Fire', cooldown: 100, hint: 'All enemies around must shoot at you',
     text: (r) => `For ${draw.time[r]} s every enemy ship within ${draw.reach} m must shoot at you. You take ${pc(draw.shelter[r])} less damage, throw ${pc(draw.back[r])} of it back, and your shields fill up`,
+  },
+  carrier_osprey: {
+    name: 'Full Deployment', cooldown: 110, hint: 'Two more flights, and fighters fire twice as fast',
+    text: (r) => `For ${deploy.time[r]} s two more flights of fighters chase your target, and all fighters fire twice as fast`,
   },
 };
 
@@ -144,6 +151,10 @@ export function callUltimate(war: WarController, hero: Hero): boolean {
       ult.left = barrage.first + barrage.shells[rank] * barrage.every;
       break;
     }
+    case 'carrier_osprey':
+      if (!hero.air!.deploy(deploy.time[rank])) return false;
+      ult.left = deploy.time[rank];
+      break;
     default:
       ult.left = draw.time[rank];
       SIDES.forEach((s) => (ship.shields[s].current = Math.min(ship.shields[s].max, ship.shields[s].current + ship.shields[s].max * draw.refill)));
@@ -161,14 +172,14 @@ export function callUltimate(war: WarController, hero: Hero): boolean {
   war.flash({ kind: 'bloom', position: { ...ship.position, y: 1 }, color: '#ffd98a', size: 9 });
   war.heard(ship.position, () => soundManager.playHorn());
   if (mine) war.say({ ...ship.position, y: 5 }, def.name, 'crit', '#ffd98a');
-  else if (side === 'cinder' && war.rivalSeen()) war.tell('tide', `${ship.name} uses ${def.name}. ${ADVICE[kindOf(hero)]}`, true);
+  else if (side === 'cinder' && war.rivalSeen(hero)) war.tell('tide', `${ship.name} uses ${def.name}. ${ADVICE[kindOf(hero)]}`, true);
   war.revision++;
   return true;
 }
 /** What the commander says when the enemy captain does it. */
 const ADVICE: Record<string, string> = {
   vanguard_brawler: 'Wait until the dome is gone, or pull their ships out of it.', vector_dragoon: 'Keep your strong side towards them.', sanctuary_support: 'Fight them outside of that field.',
-  raider_magpie: 'Stay away from them for a moment.', siege_harrow: 'Get out of the marked ground.', guard_rampart: 'Our ships cannot look away from them.',
+  raider_magpie: 'Stay away from them for a moment.', siege_harrow: 'Get out of the marked ground.', guard_rampart: 'Our ships cannot look away from them.', carrier_osprey: 'Stay close to our warships, they shoot fighters down.',
 };
 
 export const ultimateTotal = (hero: Hero) => ULTIMATES[kindOf(hero)].cooldown * (1 - hero.effects.cool) * (1 - hero.effects.echo);
@@ -303,6 +314,7 @@ export function ultimateStatus(hero: Hero): string | null {
     case 'works_mason': return `Your drones fight for ${left} s`;
     case 'raider_magpie': return `They cannot see, move or shoot: ${left} s`;
     case 'siege_harrow': return 'Barrage on its way';
+    case 'carrier_osprey': return `Full Deployment: ${left} s`;
     default: return `They all shoot at you: ${left} s`;
   }
 }
@@ -322,6 +334,10 @@ export function wantsUltimate(war: WarController, hero: Hero, foe: ShipEntity | 
     case 'siege_harrow': {
       const mark = markOf(war, hero);
       return !!mark && (mark.craft?.station ? mark.craft.built >= 1 : war.foesNear(side, mark.position, barrage.spread).length >= 3);
+    }
+    case 'carrier_osprey': {
+      const mark = war.find(ship.targetId);
+      return !!foe && !!mark && gap(mark.position, ship.position) < AIR.reach && (danger > 250 || !!mark.craft?.station);
     }
     default: return danger > 260 && left > 0.4 && near.length >= 2;
   }

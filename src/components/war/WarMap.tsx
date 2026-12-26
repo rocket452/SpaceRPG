@@ -174,6 +174,11 @@ export const WarMap: React.FC<WarMapProps> = ({ war, size, whole = false, onFly 
       }
     });
     war.all.forEach(mark);
+    war.player.air?.flights.forEach((f) => {
+      for (const p of f.planes) {
+        if (!p.home && p.hp > 0 && p.delay <= 0) dot(p.x, p.z, whole ? 1 : 1.6, f.bombing ? '#ffc15b' : '#8afffd');
+      }
+    });
     // What the fleet is up to: a line from the ships to their goal, and a mark there
     const { plan, intents } = war.commanders.tide;
     const beat = 0.5 + 0.5 * Math.sin(war.time * 4);
@@ -185,7 +190,20 @@ export const WarMap: React.FC<WarMapProps> = ({ war, size, whole = false, onFly 
       pen.lineWidth = 2;
       pen.stroke();
     }
-    [...intents].reverse().forEach(({ kind, from, to, soon, label }) => {
+    // Keep the first order readable when the refinery and its guards share a marker.
+    const labels = new Map<string, number>();
+    if (whole) {
+      const placed: number[][] = [];
+      for (const { id, kind, to } of intents) {
+        if (kind === 'build' || kind === 'retreat') continue;
+        const [x, y] = at(to.x, to.z);
+        let line = y + 26;
+        while (placed.some(([a, b]) => Math.abs(x - a) < 100 && Math.abs(line - b) < 15)) line += 16;
+        placed.push([x, line]);
+        labels.set(id, line);
+      }
+    }
+    [...intents].reverse().forEach(({ id, kind, from, to, soon, label }) => {
       const color = INTENT_COLORS[kind];
       const [px, py] = at(to.x, to.z);
       const small = kind === 'build' || kind === 'retreat';
@@ -235,11 +253,12 @@ export const WarMap: React.FC<WarMapProps> = ({ war, size, whole = false, onFly 
         });
       }
       pen.stroke();
-      if (whole && !small) text(label, px, py + r + 17, color, 700, 12);
+      if (whole && !small) text(label, px, labels.get(id)!, color, 700, 12);
       pen.globalAlpha = 1;
     });
-    const rival = war.heroes[1].ship;
-    if (war.rivalSeen()) {
+    for (const hero of war.rivals) {
+      if (!war.rivalSeen(hero)) continue;
+      const rival = hero.ship;
       dot(rival.position.x, rival.position.z, 5, '#ffffff');
       dot(rival.position.x, rival.position.z, 3.6, '#ff4a3a');
     }

@@ -1,4 +1,5 @@
 /** Every ship that a hero can fly in the war. The other maps only know the first three. */
+import { OSPREY } from './osprey';
 import { ZONE_SHIPS } from '../zone/zoneData';
 import { HARROW, Harrow } from './harrow';
 import type { Hero } from './heroes';
@@ -8,7 +9,7 @@ import { RAMPART, Rampart } from './rampart';
 import type { Tricks, WarShip } from './tricks';
 import type { WarController } from './WarController';
 
-export const WAR_SHIPS: WarShip[] = [...ZONE_SHIPS, MAGPIE, HARROW, RAMPART, MASON];
+export const WAR_SHIPS: WarShip[] = [...ZONE_SHIPS, MAGPIE, HARROW, RAMPART, MASON, OSPREY];
 /** Those that can face another hero. */
 export const FIGHTERS = WAR_SHIPS.filter((s) => s !== MASON);
 export const warShipFor = (classId: string) => WAR_SHIPS.find((s) => s.classId === classId) ?? WAR_SHIPS[0];

@@ -23,6 +23,8 @@ export const PASSIVE = {
   shared: { reach: 60, shelter: [0, 0.07, 0.11, 0.15, 0.2] },
   /** Mason: miners and builders around it work faster. */
   foreman: { reach: 90, work: [0, 0.25, 0.4, 0.55, 0.7] },
+  /** Osprey: lost aircraft are replaced sooner, and all of them hit harder. */
+  deck: { replace: [0, 0.15, 0.25, 0.35, 0.45], damage: [0, 0.1, 0.17, 0.24, 0.32] },
 };
 
 export interface Passive {
@@ -38,6 +40,7 @@ export const PASSIVES: Record<string, Passive> = {
   raider_magpie: { name: 'Quick Hands', hint: 'Every ship destroyed pays more, and E and Q come back sooner', text: (r) => `Every ship you destroy pays ${pc(PASSIVE.quick.pay[r])} more, and makes E and Q ready ${PASSIVE.quick.sooner[r]} s sooner` },
   siege_harrow: { name: 'Long Aim', hint: 'The farther the target, the harder you hit', text: (r) => `The farther the target, the harder you hit: up to ${pc(PASSIVE.aim.damage[r])} more damage at ${PASSIVE.aim.to} m` },
   guard_rampart: { name: 'Bulwark', hint: 'Warships near you take less damage', text: (r) => `You and the warships within ${PASSIVE.shared.reach} m take ${pc(PASSIVE.shared.shelter[r])} less damage` },
+  carrier_osprey: { name: 'Hangars', hint: 'Aircraft hit harder, and lost ones come back sooner', text: (r) => `Your aircraft do ${pc(PASSIVE.deck.damage[r])} more damage, and lost ones are replaced ${pc(PASSIVE.deck.replace[r])} sooner` },
   works_mason: { name: 'Foreman', hint: 'Miners and builders near you work faster', text: (r) => `Miners and builders within ${PASSIVE.foreman.reach} m work ${pc(PASSIVE.foreman.work[r])} faster` },
 };
 

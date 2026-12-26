@@ -112,6 +112,7 @@ export type WarModel =
 export type ModelType =
   | 'dreadnought'
   | 'interceptor'
+  | 'osprey'
   | 'mason'
   | 'magpie'
   | 'harrow'

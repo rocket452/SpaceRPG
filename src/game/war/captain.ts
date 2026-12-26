@@ -17,6 +17,7 @@ import { HOME, otherSide } from './warData';
 
 /** What each ship buys, in this order. */
 const LISTS: Record<string, string[]> = {
+  carrier_osprey: ['optics', 'core', 'bank', 'plating'],
   vanguard_brawler: ['bank', 'optics', 'mirror', 'plating'],
   vector_dragoon: ['optics', 'core', 'loader', 'rescue'],
   sanctuary_support: ['banner', 'optics', 'plating', 'core'],
@@ -26,6 +27,7 @@ const LISTS: Record<string, string[]> = {
 };
 /** Where its points go. An ultimate always comes first. */
 const ORDER: Record<string, Track[]> = {
+  carrier_osprey: ['skill', 'passive', 'special'],
   vanguard_brawler: ['passive', 'skill', 'special'], vector_dragoon: ['skill', 'passive', 'special'], sanctuary_support: ['passive', 'special', 'skill'],
   raider_magpie: ['passive', 'special', 'skill'], siege_harrow: ['skill', 'passive', 'special'], guard_rampart: ['skill', 'passive', 'special'],
 };
@@ -168,8 +170,15 @@ export class Captain {
     const raider = hero.setup.classId === 'raider_magpie';
     const grown = hero.level >= (raider ? RAIDS : GROWN.level) || war.time > GROWN.minutes * 60;
     if (!grown && this.toCamp()) return;
-    // A raider looks for a relic of its own, then for crystal
-    if (raider && grown && ((!hero.relic && this.toCamp(true)) || this.hunt())) return;
+    if (hero === war.flanker && hero.level >= 2) {
+      if (this.hunt()) return;
+      if (raid && raid.mode !== 'home') {
+        this.aim = 'raid';
+        this.goal = raid.centre();
+        return;
+      }
+      // A raider looks for a relic of its own, then for crystal
+    } else if (raider && grown && ((!hero.relic && this.toCamp(true)) || this.hunt())) return;
     if (grown && army && army.mode !== 'home') {
       this.aim = 'army';
       this.goal = army.centre();
@@ -231,7 +240,8 @@ export class Captain {
     if (health(ship) < 0.55) return null;
     const might = war.mightOf(ship) * (0.8 + 0.5 * skill);
     const helped = (site: Site) => war.might(side, site.def, 90) - (gap(ship.position, site.def) < 90 ? war.mightOf(ship) : 0);
-    const far = (site: Site) => gap(site.def, ship.position) - (site.def.kind === 'rare' && !hero.relic ? 130 : 0) - (site === commanders[side].clearing ? 260 : 0) - (site === this.site ? 60 : 0);
+    const priority = hero === war.flanker ? camps.sites.find(s => s.def.moon === 'onyx') : commanders[side].clearing;
+    const far = (site: Site) => gap(site.def, ship.position) - (site.def.kind === 'rare' && !hero.relic ? 130 : 0) - (site === priority ? 260 : 0) - (site === this.site ? 60 : 0);
     return camps.sites
       .filter((s) => s.mobs.length && (!rare || s.def.kind === 'rare') && gap(s.def, HOME[otherSide(side)]) > 260 && far(s) < 420)
       .filter((s) => camps.might(s) < might + helped(s) && war.might(otherSide(side), s.def, 120) < might)
@@ -311,6 +321,9 @@ export class Captain {
       if (war.skillWait(hero) === 0) war.useSkill(engine, hero);
       const hurt = war.crafts[hero.side].filter((s) => !s.craft!.station && gap(s.position, ship.position) < 65 && health(s) < 0.7).length;
       if (war.specialWait(hero) === 0 && (left < 0.6 || hurt >= 2)) war.useSpecial(engine, hero);
+    } else if (hero.air) {
+      if (hero.air.ready && !hero.air.fighterWait) war.useSkill(engine, hero);
+      if (hero.air.ready && !hero.air.bombWait) war.useSpecial(engine, hero);
     } else {
       const charge = ship.plasmaCharge!;
       const aimed = Math.abs(wrap(way - ship.rotation.y)) < 0.35;
@@ -337,7 +350,7 @@ export class Captain {
       ship.targetSpeed = top * course.pace;
       return;
     }
-    const reach = setup.ranges * 0.72;
+    const reach = hero.air ? 48 : setup.ranges * 0.72;
     if (far > reach) {
       steerTo(ship, foe.position, { stop: false, bend: this.bend });
       return;

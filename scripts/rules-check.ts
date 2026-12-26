@@ -939,7 +939,7 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
     };
     return { war, engine, hero, put, foe, run };
   };
-  check('the other maps know nothing of them', WAR_SHIPS.length === 7 && [MAGPIE, HARROW, RAMPART].every((s) => WAR_SHIPS.includes(s) && !ZONE_SHIPS.some((z) => z.classId === s.classId)));
+  check('the other maps know nothing of them', WAR_SHIPS.length === 8 && [MAGPIE, HARROW, RAMPART].every((s) => WAR_SHIPS.includes(s) && !ZONE_SHIPS.some((z) => z.classId === s.classId)));
   {
     const { war, hero, put, foe, run } = arena(MAGPIE.classId);
     const magpie = hero.tricks as Magpie;
@@ -1019,6 +1019,52 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
     run(3.2, () => !rampart.prey);
     check('Tow drags an enemy in front of it, where it takes more damage', Math.hypot(prey.position.x - hero.ship.position.x, prey.position.z - hero.ship.position.z) < 22 && prey.craft!.stalled > 1 && war.exposedBy(prey) > 0.1, [prey.position, prey.craft!.stalled]);
   }
+}
+
+// Glass Moons carrier commands and deck capacity
+{
+  const war = new WarController('carrier_osprey', 'even');
+  const engine = war.createEngine();
+  const hero = war.player, air = hero.air!;
+  const ship = hero.ship;
+  const target = war.heroes[1].ship;
+  const step = (seconds: number) => {
+    for (let i = 0; i < seconds * 20; i++) air.update(0.05);
+  };
+  check('the Osprey is a war-only carrier with two guns', !ZONE_SHIPS.some((s) => s.classId === hero.setup.classId) && ship.weapons.length === 2);
+  ship.targetId = war.command.tide!.id;
+  check('a friendly target costs no deck or cooldown', !war.useSkill(engine) && air.ready === 2 && !war.skillWait());
+  ship.targetId = target.id;
+  check('a target beyond launch range costs nothing', !war.useSpecial(engine) && !war.specialWait());
+  Object.assign(ship.position, { x: 410, z: 110 });
+  Object.assign(target.position, { x: 410, z: 180 });
+  check('fighter strike and bombing run occupy the two decks', war.useSkill(engine) && war.useSpecial(engine) && !air.ready);
+  check('a fresh carrier cannot launch reserves', !war.useUltimate() && air.flights[0].planes.length === 3);
+  step(2.5);
+  check('fighters and bombers credit the carrier for damage', hero.dealt > 100 && air.flights[1].dropped.size === 1, hero.dealt);
+  air.recall();
+  step(3);
+  check('surviving flights can be recalled and reused', air.ready === 2 && air.losses === 0);
+  const before = air.rebuild;
+  check('Advanced Hangars reduce replacement time', raise(hero, 'passive') && air.rebuild < before);
+  learn(hero, 1000);
+  raise(hero, 'ultimate');
+  check('Full Deployment unlocks reserve flights with a separate cooldown', war.useUltimate() && air.ready === 2 && air.active === 12 && hero.ult.wait === 110 && !war.useUltimate());
+  (war as unknown as { fall: (hero: unknown, by: unknown) => void }).fall(hero, target);
+  check('loss of the carrier clears deployed aircraft', !air.flights.length && !air.active && hero.ult.wait > 0);
+}
+{
+  const war = new WarController('carrier_osprey', 'even');
+  war.createEngine();
+  const hero = war.player, air = hero.air!;
+  const target = war.command.cinder!;
+  Object.assign(hero.ship.position, { x: target.position.x, z: target.position.z - 70 });
+  hero.ship.targetId = target.id;
+  air.launch('fighters');
+  for (let i = 0; i < 300; i++) air.update(0.05);
+  check('station defence destroys fighters and locks a deck', air.losses === 3 && air.ready === 1, air.losses);
+  for (let i = 0; i < 400; i++) air.update(0.05);
+  check('destroyed aircraft are replaced over time', air.ready === 2);
 }
 
 // The Mason mines and builds with the crystal of its whole fleet
@@ -1213,6 +1259,34 @@ for (const shipId of ['vanguard_brawler', 'works_mason']) {
   run(0.6);
   check('whoever destroys it has a stronger fleet for a while', camps.shining('tide') && !camps.shining('cinder') && war.crafts.tide.every((s) => s.craft!.lead >= 1 + COLOSSUS.light.damage));
   check('one of them pays less than in Haven Reach', WILD.worth < 1);
+}
+
+{
+  const war = new WarController('works_mason', 'even', { twinFangs: true });
+  const engine = war.createEngine();
+  const [lead, flank] = war.rivals;
+  war.teach(war.player, 20, war.player.ship.position);
+  war.teach(lead, 20, lead.ship.position);
+  check('solo XP and Normal captain rewards', war.player.xp === 25 && lead.xp === 16);
+  const [near, far] = war.crafts.tide.filter(s => s.craft!.kind === 'frigate');
+  Object.assign(near.position, war.player.ship.position);
+  near.position.z += 35;
+  Object.assign(far.position, war.player.ship.position);
+  far.position.z += 140;
+  engine.update(0.05);
+  check('only nearby escorts benefit from the solo pilot',
+    near.craft!.lead === 1.25 && near.craft!.shelter === 0.85 &&
+    far.craft!.lead === 1 && war.command.tide!.craft!.lead === 1);
+  check('Twin Fangs keeps a solo hero even with a saved Mason', war.heroes.length === 3 && !war.mate && !war.player.works && war.heroesOf('tide').length === 1);
+  check('two different CPU ships fight together', lead.setup !== flank.setup && war.heroesOf('cinder').length === 2 && lead.ship.team === flank.ship.team);
+  check('each expansion has its own defenders', war.moons.length === 9 && war.moons.every(m => m.refinery || war.camps.sites.some(s => s.def.moon === m.def.id)));
+  check('the captains start on separate approaches', lead.ship.position.x > 0 && flank.ship.position.x < 0);
+  for (let i = 0; i < 100; i++) engine.update(0.05);
+  check('both CPU captains fly', war.rivals.every(h => Math.abs(h.ship.position.x) > 65));
+  Object.assign(flank.ship.position, war.player.ship.position);
+  check('the second enemy can be spotted independently', war.rivalSeen(flank) && !war.rivalSeen(lead));
+  const glass = new WarController('works_mason');
+  check('Glass Moons keeps its original crew and moons', glass.rivals.length === 1 && !!glass.mate && glass.moons.length === 7);
 }
 
 console.log(failed ? `${failed} failed` : 'all fine');

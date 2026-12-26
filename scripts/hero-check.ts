@@ -82,7 +82,7 @@ const own = (hero: Hero, id: string, grade = 1) => {
   while (TRACKS.some((t) => raise(top, t)));
   check('twelve levels are not enough for everything', top.points === 0 && TRACKS.reduce((sum, t) => sum + top.ranks[t], 0) < TRACKS.reduce((sum, t) => sum + MOST[t], 0) && top.ranks.rally === 3, top.ranks);
   check('no more after the last level', !learn(top, 99999) && top.level === HERO.maxLevel && !canRaise(top, 'skill'));
-  check('every ship has a passive and an ultimate of its own', new Set(WAR_SHIPS.map((s) => ULTIMATES[s.classId].name)).size === 7 && new Set(WAR_SHIPS.map((s) => PASSIVES[s.classId].name)).size === 7);
+  check('every ship has a passive and an ultimate of its own', new Set(WAR_SHIPS.map((s) => ULTIMATES[s.classId].name)).size === 8 && new Set(WAR_SHIPS.map((s) => PASSIVES[s.classId].name)).size === 8);
   const texts = WAR_SHIPS.flatMap((s) => TRACKS.flatMap((t) => Array.from({ length: MOST[t] }, (_, i) => upgradeOf(s, t).text(i + 1))));
   check('every rank says what it does', texts.every((t) => t.length > 20 && !/undefined|NaN/.test(t)), texts.filter((t) => /undefined|NaN/.test(t)));
 }
@@ -190,6 +190,23 @@ const own = (hero: Hero, id: string, grade = 1) => {
   check('and throws a part of it back', strength(one) < had - 10, had - strength(one));
   run(7);
   check('until it is over', foes.every((f) => f.craft!.drawn!.until < war.time));
+}
+
+{
+  const { war, me, rival, put, add, run } = arena('carrier_osprey', 6);
+  const foe = add('cinder', 'cruiser', 0, 60);
+  put(rival.ship, 0, 400);
+  me.ship.targetId = null;
+  raise(me, 'ultimate');
+  check('a Full Deployment needs a target, and costs nothing without one', !war.useUltimate() && !me.ult.wait);
+  me.ship.targetId = foe.id;
+  check('it sends two more flights', war.useUltimate() && me.air!.flights.length === 2 && me.air!.ready === 2 && me.air!.active === ULTIMATE.deploy.time[1]);
+  const had = strength(foe);
+  run(6);
+  check('they hurt the target', strength(foe) < had - 20, had - strength(foe));
+  const { rebuild, power } = me.air!;
+  me.ranks.passive = 2;
+  check('Hangars make aircraft stronger and replace them sooner', me.air!.rebuild < rebuild && me.air!.power > power);
 }
 
 // ---------------------------------------------------------------- Passives
@@ -486,6 +503,22 @@ const own = (hero: Hero, id: string, grade = 1) => {
   army.attack(war.command.tide!);
   run(0.6);
   check('a fleet that comes for the base is announced', war.banner!.title.startsWith('Their fleet comes') && /about \d+ seconds/.test(war.banner!.detail), war.banner);
+}
+
+// ---------------------------------------------------------------- One against two
+{
+  const war = new WarController('vanguard_brawler', 'even', { twinFangs: true });
+  const engine = war.createEngine();
+  check('both captains of Twin Fangs are heroes like the others', war.rivals.length === 2 && war.rivals.every((h) => PASSIVES[h.setup.classId] && ULTIMATES[h.setup.classId] && h.points === 1));
+  war.rivals.forEach((h) => war['fall'](h, war.player.ship));
+  const heart = war.command.cinder!;
+  heart.hull = heart.maxHull * 0.46;
+  for (let i = 0; i < 400 && !war.siege.stands('cinder'); i++) {
+    war['strike'](war.player.ship, heart, 400, heart.position);
+    engine.update(0.05);
+  }
+  engine.update(0.05);
+  check('a last stand brings both of them back', war.siege.stands('cinder') > 0 && war.rivals.every((h) => !h.ship.isDestroyed));
 }
 
 // ---------------------------------------------------------------- What a victory is worth

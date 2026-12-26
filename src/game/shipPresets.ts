@@ -375,6 +375,19 @@ export const MISSIONS: Mission[] = [
     isWar: true,
   },
   {
+    id: 'mission_twin_fangs',
+    title: 'Twin Fangs',
+    description: 'One hero against two CPU captains. Cinder sends a raider down one flank while its other captain leads the fleet. Nine moons supply the war. Both enemies share one command station.',
+    difficulty: 'Commander',
+    objectives: [
+      'Clear Thistle for your second refinery',
+      'Watch the crossings between the outer moons for raids',
+      'Destroy the Cinder command station before yours falls'
+    ],
+    enemies: [],
+    isWar: true,
+  },
+  {
     id: 'mission_shipyard',
     title: 'Shipyard',
     description: 'Build your own ships. Choose a hull, put guns and torpedoes on its hardpoints, and take the ship on a test flight. Each hardpoint has its own arc, so where a weapon sits matters as much as what it is.',

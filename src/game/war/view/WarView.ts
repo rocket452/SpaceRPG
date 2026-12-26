@@ -1,3 +1,4 @@
+import { AirView } from './AirView';
 import * as THREE from 'three';
 import { createSector, lightZone } from '../../../fx/zones';
 import type { ShipEntity } from '../../../types';
@@ -48,6 +49,7 @@ export class WarView implements MapView {
   private readonly omen: Omen;
   /** Only for a Mason. */
   private readonly seam: SeamMark | null;
+  private readonly aircraft: AirView[] = [];
   private readonly before: { fog: THREE.Scene['fog'] };
 
   constructor(private readonly scene: THREE.Scene, container: HTMLElement, private readonly war: WarController) {
@@ -63,6 +65,11 @@ export class WarView implements MapView {
     this.group.add(this.tricks.group, this.ultimates.group, this.omen.group);
     this.seam = war.player.works ? new SeamMark() : null;
     if (this.seam) this.group.add(this.seam.group);
+    for (const hero of war.heroes) if (hero.air) {
+      const view = new AirView(hero.air);
+      this.aircraft.push(view);
+      this.group.add(view.group);
+    }
     [this.ring, this.care, ...this.rallies].forEach((mesh) => (mesh.rotation.x = -Math.PI / 2));
     this.group.add(this.sky.group, this.scenery.group, this.lamp, this.ring, this.care, ...this.rallies, this.marks.group);
     scene.add(this.group);
@@ -165,6 +172,7 @@ export class WarView implements MapView {
     this.tricks.update(dt);
     this.ultimates.update(dt);
     this.omen.update(dt);
+    this.aircraft.forEach((view) => view.update());
 
     const target = war.find(me.targetId);
     this.ring.visible = !!target;
@@ -191,7 +199,7 @@ export class WarView implements MapView {
       const hero = war.heroes[i];
       // Faint while the player could lead the ships in it, bright while somebody does
       const ready = hero === war.player && !!hero.ranks.rally && !hero.works && !hero.rallyWait && !hero.docked && followers(war, hero).length >= LEAD.worth;
-      mesh.visible = !!hero && (hero.rally > 0 || ready) && !hero.ship.isDestroyed;
+      mesh.visible = !!hero && (hero.rally > 0 || ready || (war.twinFangs && hero === war.player)) && !hero.ship.isDestroyed;
       if (!mesh.visible) return;
       mesh.position.set(hero.ship.position.x, -0.5, hero.ship.position.z);
       lightZone(mesh, new THREE.Color(FLEETS[hero.side].color).getHex(), hero.rally > 0 ? 0.05 : 0, hero.rally > 0 ? 0.6 * Math.min(1, hero.rally) : 0.13, false);

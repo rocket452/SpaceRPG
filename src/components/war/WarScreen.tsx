@@ -22,6 +22,7 @@ interface WarScreenProps {
 
 /** Glass Moons: a war between two computer commanders, with the player as the hero of one side. */
 export const WarScreen: React.FC<WarScreenProps> = ({ mission, onSelectMission }) => {
+  const twinFangs = mission.id === 'mission_twin_fangs';
   const [game, setGame] = useState<{ zone: WarController; engine: SpaceCombatEngine; choice: WarChoice } | null>(null);
   const [showMissions, setShowMissions] = useState(false);
   const [showMap, setShowMap] = useState(false);
@@ -35,7 +36,7 @@ export const WarScreen: React.FC<WarScreenProps> = ({ mission, onSelectMission }
   if (war) war.paused = busy;
 
   const start = (choice: WarChoice) => {
-    const zone = new WarController(choice.classId, choice.level);
+    const zone = new WarController(choice.classId, choice.level, { twinFangs });
     setGame({ zone, engine: zone.createEngine(), choice });
     setShowMap(false);
     setShowShop(false);
@@ -66,7 +67,7 @@ export const WarScreen: React.FC<WarScreenProps> = ({ mission, onSelectMission }
 
   const { fire, skillDown, skillUp, special } = useZoneControls(game, busy, {
     keys: {
-      KeyM: map, KeyB: shop, KeyR: rally, KeyF: ultimate, KeyJ: join, KeyK: home, Escape: () => setShowMap(false),
+      KeyM: map, KeyB: shop, KeyR: rally, KeyF: ultimate, KeyT: () => war?.player.air?.recall(), KeyJ: join, KeyK: home, Escape: () => setShowMap(false),
       ...Object.fromEntries(TRACKS.map((track, i) => [`Digit${6 + i}`, () => improve(track)])),
     },
     buttons: { [PAD.up]: map, [PAD.down]: shop, [PAD.b]: rally, [PAD.lt]: join, [PAD.rightStick]: ultimate, [PAD.start]: () => setLeaving(true) },
@@ -106,7 +107,7 @@ export const WarScreen: React.FC<WarScreenProps> = ({ mission, onSelectMission }
           )}
         </>
       )}
-      {!game && !showMissions && <WarStart onStart={start} onLeave={() => setShowMissions(true)} />}
+      {!game && !showMissions && <WarStart twinFangs={twinFangs} onStart={start} onLeave={() => setShowMissions(true)} />}
       {showMissions && <MissionSelectModal currentMission={mission} onStart={onSelectMission} onClose={() => setShowMissions(false)} />}
     </div>
   );
