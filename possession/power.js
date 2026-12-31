@@ -9,11 +9,11 @@ export function plant() {
 export const total=levels=>levels.reduce((sum,n)=>sum+n,0)+c.reserved;
 export function capacity(s) {
   const r=s.parts.Reactor;
-  return c.reserved+Math.floor((c.output-c.reserved)*(r.offline?0:(r.fault==='Conduit'?0.5:1)*r.hp/r.max));
+  return Math.max(c.reserved,c.reserved-(s.stolen||0)+Math.floor((c.output-c.reserved)*(r.offline?0:(r.fault==='Conduit'?0.5:1)*r.hp/r.max)));
 }
 export function effective(s) {
   const levels=[...s.power.supply];
-  let loss=total(levels)-capacity(s);
+  let loss=total(levels)-Math.min(capacity(s),Math.max(c.reserved,total(levels)-(s.stolen||0)));
   // Protect the priority circuit. Shed high draws before dropping a circuit to zero.
   while(loss>0) {
     let index=-1,score=-1;
@@ -30,9 +30,9 @@ export function effective(s) {
 
 export function powered(s,key) {
   const i=circuits.indexOf(key);
-  if (s.parts[key].fault==='Conduit' || s.parts[key].offline || (i===0 && s.power.vent>0)) return 0;
+  if (s.parts[key].fault==='Conduit' || s.parts[key].offline || (i===0 && (s.power.vent>0 || s.outage>0))) return 0;
   const p=s.power;
-  const draw=effective(s)[i];
+  const draw=effective(s)[i]+(i===1?s.received||0:0);
   return draw && draw+(p.boostTime && p.boost===i?c.extra:0);
 }
 export function adjust(s,index,by) {

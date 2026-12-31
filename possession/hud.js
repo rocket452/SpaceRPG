@@ -43,7 +43,7 @@ function commands(g) {
   if (!atConsole(deck)) return 'Return to the bridge console';
   const role=deck.active===0 ?
     key('Q','Stance',s.stance)+key('E','Emergency turn',s.turnWait?Math.ceil(s.turnWait)+'s':'Ready'):
-    key('Q','Scan',s.scanned?g.weak:'Ready')+key('E','Modulate',s.modWait?Math.ceil(s.modWait)+'s':'Ready');
+    key('C','Terminal')+key('Q','Scan',s.scanned?g.weak:'Ready')+key('E','Modulate',s.modWait?Math.ceil(s.modWait)+'s':'Ready');
   return role+(deck.active===0?key('P','Power grid'):'')+key('T','Target',s.target)+key('F','Mode',s.mode)+key('G','Torpedo',s.tube?Math.ceil(s.tube)+'s':s.torpedoes+' left');
 }
 export function combatHud(g) {
@@ -101,6 +101,8 @@ function damageHud(g) {
     const arrow='↑↗→↘↓↙←↖'[(Math.round(angle*4/Math.PI)%8+8)%8];
     return '<div><b>'+j.id+' · '+j.type+'</b><br>'+j.room+'　'+arrow+' '+Math.ceil(Math.hypot(dx,dz))+' m</div>';
   });
+  const counter=g.terminal.counter;
+  if(counter) list.unshift('Purge '+counter.id+' · '+Math.ceil(counter.left)+'s<br>Engineer · hold C at system');
   if(air<1) list.unshift('Oxygen '+percent(air));
   show('#alerts',list.join(''));
   const job=closestJob(g,body);

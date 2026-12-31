@@ -44,6 +44,13 @@
       <div class="hint"><kbd>Tab</kbd> Cycle crew <span></span> <kbd>WASD</kbd> Move <span></span> <kbd>Shift</kbd> Sprint</div>
     </footer>
   </main>
+  <section id="terminal" hidden>
+    <div class="line"><strong>Tactical uplink</strong><button id="disconnect">Esc · Leave</button></div>
+    <div id="channel"></div>
+    <pre id="log"></pre>
+    <form id="shell"><b>›</b><input id="input" aria-label="Terminal command" autocomplete="off" spellcheck="false" maxlength="80" placeholder="Type help or ls"></form>
+    <small>Tab completes · Enter submits · Battle continues</small>
+  </section>
   <div id="pause" hidden><div><h1>Paused</h1><button id="resume">Resume</button></div></div>
   <div id="end" hidden></div>
   <script type="module" src="./main.js"></script>

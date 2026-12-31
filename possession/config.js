@@ -39,6 +39,12 @@ export const config = {
     oxygenGain:0.08, thinAir:0.32, suffocate:6, enemyRepair:23, hazardThreshold:0.08,
     ventRoom:8, arrival:0.28
   },
+  terminal: {
+    trace:1.7, penalty:12, mask:24, maskCooldown:15, cap:100, firewallStep:0.2,
+    upload:5, aiUpload:15, aiCommand:8, minLock:0.32, enemyPurge:22, maxDelay:30,
+    siphonTime:20, stolen:2, outage:16, cooldown:24, counterTime:22, resetTime:3,
+    logSize:40, shake:0.35
+  },
   crew: [
     { name: 'Captain', color: '#ffbf50', x: -1.55, z: -10.1, yaw: 0.04 },
     { name: 'Tactical', color: '#44dacf', x: 2.1, z: -13.7, yaw: 0 },

@@ -84,3 +84,35 @@ test('fire spreads, a local jury-rig restores service, and a breach drains oxyge
   for(let i=0;i<48;i++) damageControl(g,0.05,new Set(['KeyJ']));
   assert.ok(p.jury && !p.offline && p.hp<p.max);
 });
+
+import {command,completion,terminalTick} from './terminal.js';
+test('terminal rejects unapproved uploads, supports abbreviations and transfers to AI',()=>{
+  const g=createGame();
+  g.deck.active=1;
+  g.home.lock=1;
+  assert.equal(completion('scan w'),'scan weapons');
+  assert.ok(command(g,'sc w'));
+  assert.equal(command(g,'inj over w'),false);
+  assert.ok(command(g,'spo auth') && command(g,'inj over w'));
+  terminalTick(g,1,new Set());
+  assert.equal(g.terminal.upload.progress,0);
+  g.deck.active=0;
+  tick(g,18);
+  assert.ok(g.enemy.primed || g.enemy.outage);
+});
+test('siphon diverts power, full trace triggers an infection that can be purged',()=>{
+  const g=createGame();
+  g.deck.active=1;
+  g.terminal.open=true;
+  g.home.lock=1;
+  for(const text of ['scan reactor','spoof auth','inject siphon reactor']) assert.ok(command(g,text));
+  tick(g,5.2);
+  assert.ok(command(g,'exec --delay 2'));
+  tick(g,3);
+  assert.equal(powered(g.home,'Shields'),5);
+  assert.equal(capacity(g.enemy),config.power.output-2);
+  for(let i=0;i<8;i++) command(g,'typo');
+  assert.ok(g.terminal.counter);
+  assert.ok(command(g,'purge '+g.terminal.counter.id));
+  assert.equal(g.terminal.counter,null);
+});

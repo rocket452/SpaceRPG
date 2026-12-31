@@ -3,7 +3,8 @@ import { config } from './config.js';
 import { possess, look, roomAt } from './deck.js';
 import { createView } from './view.js';
 
-import {createGame,order,tick,powerOrder} from './battle.js';
+import {bindTerminal,renderTerminal} from './terminal-ui.js';
+import {createGame,order,tick,powerOrder,atConsole} from './battle.js';
 import {combatHud,endScreen} from './hud.js';
 let game=createGame(), deck=game.deck;
 let started=false;
@@ -28,7 +29,7 @@ const icons = [
 // A key press can fall anywhere between two rendered frames. Start timing the
 // transfer at the press, even when the previous frame was expensive.
 function selectCrew(index) {
-  if (deck.transfer || deck.paused || index === deck.active) return;
+  if (!started || game.result || game.terminal.open || deck.transfer || deck.paused || index === deck.active) return;
   game.panel=false;
   possess(deck,index);
   previous = performance.now();
@@ -110,7 +111,7 @@ async function enter() {
 }
 
 document.addEventListener('pointerlockchange', () => {
-  if (!locked()) pause();
+  if (!locked() && !game.terminal.open) pause();
   else {
     dragMode = false;
     find('#fallback').hidden = true;
@@ -121,7 +122,20 @@ document.addEventListener('mousemove',e => {
   if (locked() || (dragMode && e.buttons===1)) look(deck,e.movementX,e.movementY);
 });
 window.addEventListener('blur',() => keys.clear());
-canvas.onclick = enter;
+function openTerminal() {
+  keys.clear();
+  game.terminal.open=true;
+  if(locked()) document.exitPointerLock();
+  renderTerminal(game);
+  find('#input').focus();
+}
+bindTerminal(()=>game,()=>{
+  game.terminal.open=false;
+  find('#input').blur();
+  renderTerminal(game);
+  enter();
+});
+canvas.onclick = ()=>{ if(!game.terminal.open) enter(); };
 find('#enter').onclick = enter;
 find('#resume').onclick = enter;
 function switchView() {
@@ -134,7 +148,7 @@ function controls() {
 find('#view').onclick = switchView;
 find('#help').onclick = controls;
 window.addEventListener('keydown',e => {
-  if (!started || game.result || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (game.terminal.open || !started || game.result || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.code === 'Tab') e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'Escape') {
@@ -143,6 +157,7 @@ window.addEventListener('keydown',e => {
     return;
   }
   if (deck.paused) return;
+  if(e.code==='KeyC' && !deck.transfer && atConsole(deck,1)) {e.preventDefault();return openTerminal();}
   if (/^Digit[1-4]$/.test(e.code)) selectCrew(Number(e.code.at(-1))-1);
   else if (e.code==='Tab') selectCrew((deck.active+1)%deck.bodies.length);
   else if (e.code==='KeyV') switchView();
@@ -161,10 +176,12 @@ function frame() {
     if (game.alarm) { tone(620,390,0.45); game.alarm=false; }
     if (game.result) {
       if (locked()) document.exitPointerLock();
+      game.terminal.open=false;
       endScreen(game,restart);
     }
   }
   combatHud(game);
+  renderTerminal(game);
   updateHud();
   draw(game);
   requestAnimationFrame(frame);

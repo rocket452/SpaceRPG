@@ -1,3 +1,4 @@
+import {terminalState,terminalTick} from './terminal.js';
 import {damageState,damageControl,fault,rooms} from './damage.js';
 import {plant, powered, circuits, adjust, prioritize, updatePlant, overclock} from './power.js';
 import { config } from './config.js';
@@ -16,7 +17,7 @@ function newShip(scale, damage) {
   const parts = {};
   for (const key of systems) {
     const max = (key==='Reactor' ? c.reactor : c.subsystem)*scale;
-    parts[key] = {max,hp:max,offline:false};
+    parts[key] = {port:key==="Weapons" || key==="Reactor",max,hp:max,offline:false};
   }
   return {
     parts, power:plant(), damage, hull:c.hull*scale, maxHull:c.hull*scale,
@@ -30,7 +31,7 @@ function newShip(scale, damage) {
 export function createGame({hp=c.enemyHP,damage=c.enemyDamage,random=Math.random}={}) {
   const home = newShip(1,1), enemy = newShip(hp,damage);
   return {deck:createDeck(),home,enemy,random,settings:{hp,damage},
-    rooms:damageState(),ventRoom:3,time:0,decision:c.firstDecision,shots:[],result:'',notice:'',noticeUntil:0,
+    terminal:terminalState(),rooms:damageState(),ventRoom:3,time:0,decision:c.firstDecision,shots:[],result:'',notice:'',noticeUntil:0,
     weak:systems[Math.floor(random()*systems.length)]};
 }
 
@@ -100,6 +101,7 @@ function decide(g,s,foe) {
 
 export function hit(g,defender,key,damage,disable=false) {
   defender.quiet=0;
+  if (defender===g.home) g.lastHit=g.time;
   const efficiency = defender.modulation>0 ? c.modAbsorb : 1;
   const absorbed = Math.min(defender.shield,damage*efficiency);
   defender.shield-=absorbed;
@@ -156,6 +158,8 @@ function tickShip(g,s,foe,dt) {
   }
   if (s.parts.Shields.offline) s.shield=0;
   for (const key of ['tube','turn','turnWait','modulation','modWait','scanned']) s[key]=Math.max(0,s[key]-dt);
+  s.stolen=s===g.enemy && s.siphon>0?config.terminal.stolen:0;
+  s.received=s===g.home && s.siphon>0?config.terminal.stolen:0;
   const manual = s===g.home && atConsole(g.deck,1);
   s.lock=clamp(s.lock+dt*(manual?c.lockBoost:c.lockRate));
   s.quiet+=dt;
@@ -166,13 +170,20 @@ function tickShip(g,s,foe,dt) {
   if (s.charge>=1) {
     s.charge-=1;
     fire(g,s,foe);
+    if(s.primed>0) {
+      s.primed=0;
+      s.outage=config.terminal.outage;
+      fault(g,s,'Weapons','Fire');
+      tell(g,'Enemy weapons overheated');
+    }
   }
 }
 
 function step(g,dt,keys) {
   const {home,enemy,deck}=g;
   g.time+=dt;
-  advance(deck,dt,keys);
+  if(!g.terminal.open) advance(deck,dt,keys);
+  terminalTick(g,dt,keys);
   if ((g.decision-=dt)<=0) {
     decide(g,enemy,home);
     g.decision=c.decision;

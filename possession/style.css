@@ -119,3 +119,11 @@ nav small { margin-top:3px }
 #notice { bottom:36% }
 nav small { font-size:11px }
 @media(max-width:1150px) { #alerts { right:10px; zoom:.9; top:250px } }
+#terminal { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(660px,90vw); padding:20px; border:1px solid #49dbbf; border-radius:10px; background:#03131bfa; color:#91f4d4; font:15px/1.5 monospace; pointer-events:auto; box-shadow:0 14px 55px #000a }
+#terminal .line { font:600 18px system-ui; color:white }
+#terminal button { font:14px system-ui; padding:7px 12px }
+#channel { margin:10px 0; color:#ffca72 }
+#log { height:min(28vh,250px); overflow-y:auto; white-space:pre-wrap; overflow-wrap:anywhere }
+#shell { display:flex; background:#132e36; padding:10px; margin:8px 0; gap:8px }
+#shell input { font:inherit; flex:1; background:transparent; border:none; color:white; outline:none; min-width:0 }
+#terminal small { color:#9fbfc9 }
