@@ -22,8 +22,8 @@ function hold(g,letter='',time=config.step) {
 }
 
 test('every exposed hit creates one local failure, a shield hit creates none',()=>{
-  for(const [i,type] of ['Conduit','Component','Fire'].entries()) {
-    const g=createGame({random:()=>i/3+0.05});
+  for(const [i,type] of ['Conduit','Component','Fire','Coolant leak'].entries()) {
+    const g=createGame({random:()=>i/4+0.05});
     hit(g,g.home,'Weapons',1);
     assert.equal(problems(g).length,0);
     hit(g,g.home,'Weapons',g.home.shield+1);
@@ -196,4 +196,75 @@ test('non-engineers cannot collect or use Engineering tools',()=>{
     assert.ok(!g.deck.bodies[i].carried);
     assert.equal(g.engineering.stock,c.spares);
   }
+});
+
+test('leaks fill rooms, stop cooking when unpowered and require isolation before repair',()=>{
+  const g=setup('Weapons','Coolant leak'),p=g.home.parts.Weapons;
+  move(g,points.Weapons);
+  hold(g,'R',12);
+  assert.equal(g.rooms.Armory.steam,1);
+  assert.ok(p.hp<p.max && !p.closed);
+  const hp=p.hp;
+  g.home.power.supply[0]=0;
+  hold(g,'',3);
+  assert.equal(p.hp,hp);
+  move(g,c.valves.Weapons);
+  hold(g,'F',2);
+  assert.ok(p.closed && p.offline);
+  move(g,points.Weapons);
+  hold(g,'R',5);
+  assert.equal(g.rooms.Armory.steam,0);
+  assert.equal(p.fault,null);
+  assert.equal(p.hp,p.max);
+});
+
+test('AI can reach and isolate every valve before doing a proper repair',()=>{
+  for(const [id,valve] of Object.entries(c.valves)) {
+    assert.equal(roomAt(valve),roomAt(points[id]));
+    assert.ok(route(c.storage,valve).length,id);
+    const g=setup(id,'Coolant leak');
+    g.deck.active=0;
+    hold(g,'',45);
+    assert.equal(g.home.parts[id].fault,null,id);
+  }
+});
+
+import {powerOrder} from './battle.js';
+import {updatePlant} from './power.js';
+test('panel toggles are Engineer-only and a bypass can blow the selected feed',()=>{
+  const g=setup(),s=g.home;
+  g.deck.active=0;
+  powerOrder(g,'KeyU');
+  powerOrder(g,'KeyO');
+  assert.equal(powered(s,'Weapons'),3);
+  assert.equal(capacity(s),config.power.output);
+  g.deck.active=2;
+  powerOrder(g,'KeyU');
+  assert.equal(powered(s,'Weapons'),3*c.bypass);
+  hold(g);
+  assert.equal(s.parts.Weapons.fault,'Conduit');
+  assert.equal(s.power.bypass,null);
+});
+test('excess load starts a local fire that burns through a nearby feed',()=>{
+  const g=setup(),s=g.home;
+  s.power.supply[0]=5;
+  hold(g,'',14);
+  assert.equal(s.parts.Weapons.fault,'Fire');
+  assert.ok(cables.Weapons.joints.includes(s.parts.Weapons.breakPoint));
+  assert.equal(problems(g).length,1);
+  hold(g,'',c.burnThrough);
+  assert.equal(s.parts.Shields.fault,'Conduit');
+  assert.equal(powered(s,'Shields'),0);
+});
+test('reactor boost increases available pips, overheating permanently costs HP until repaired',()=>{
+  const g=setup(),s=g.home;
+  powerOrder(g,'KeyO');
+  assert.equal(capacity(s),Math.round(config.power.output*c.coreBoost));
+  updatePlant(s,1,g.random);
+  assert.ok(s.power.heat>0);
+  s.power.heat=config.power.critical;
+  hold(g,'',5);
+  assert.ok(s.parts.Reactor.hp<s.parts.Reactor.max);
+  powerOrder(g,'KeyO');
+  assert.ok(capacity(s)<config.power.output);
 });

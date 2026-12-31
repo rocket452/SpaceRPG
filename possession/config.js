@@ -40,11 +40,20 @@ export const config = {
     ventRoom:8, arrival:0.28
   },
   engineering: {
+    valveTime:1.8, steamFill:3, steamClear:1.1, fogDensity:0.94,
+    leakWarmup:10, leakDamage:8, leakCool:5, thermalLimit:100,
+    lineHeat:4, lineCool:6, bypass:1.3, blowoutRate:0.018,
+    coreBoost:1.3, coreHeat:2.8, coreDamage:13, burnThrough:10, fireRadius:1.55,
+    valves:{
+      Weapons:{x:-2.55,z:-2.6},Shields:{x:4.9,z:-11.8},Engines:{x:-4.4,z:10.6},
+      Reactor:{x:2.35,z:10.1},'Life Support':{x:1.95,z:3.4}
+    },
     spares:3, carrySpeed:0.84, pullTime:1.2, salvageTime:2.4,
     spliceTime:3.6, rerouteTime:11, rerouteEfficiency:0.8, inspectRange:5,
     storage:{x:4.55,z:14.6}, hall:{x:0,z:-6.4},
     audioRange:6, humFade:0.09, pitchVariation:0.28, humHz:88, humVolume:0.019, alarmVolume:0.065, ambientVolume:0.055,
     sounds:{
+      'Coolant leak':{alarm:[890,870,0.65],local:[2400,1450,0.24],period:0.23},
       Conduit:{alarm:[1180,510,0.24],local:[1560,220,0.07],period:0.29},
       Component:{alarm:[420,135,0.75],local:[270,63,0.32],period:1.8},
       Fire:{alarm:[570,1060,0.55],local:[125,42,0.16],period:0.14}

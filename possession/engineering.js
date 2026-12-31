@@ -36,6 +36,8 @@ const isDonor=part=>!part.fault && !part.jury && !part.offline && part.hp===part
 export function classify(g,id,type) {
   const p=g.home.parts[id], cable=cables[id];
   p.fault=type;
+  p.closed=false;
+  if(g.home.power.bypass===id) g.home.power.bypass=null;
   p.breakPoint=null;
   p.jury=p.rerouted=p.inspected=false;
   p.ai=0;
@@ -102,6 +104,7 @@ export function interaction(g,jobs) {
     return;
   }
   const id=job.id;
+  if(job.type==='Coolant leak' && !g.home.parts[id].closed) return {id,action:'Close valve',seconds:c.valveTime};
   if(job.type==='Component') {
     if(!g.home.parts[id].empty) return b.carried?{id,need:'Empty hands'}:{id,action:'Pull',seconds:c.pullTime};
     if(b.carried!=='Spare') return {id,need:e.stock?'Spare':b.carried?'Empty hands':'Donor'};
@@ -120,6 +123,12 @@ function work(g,task,quick,dt) {
   if(g.work.progress<1) return false;
   g.work=null;
   return true;
+}
+
+function closeValve(part) {
+  part.closed=true;
+  part.offline=true;
+  part.ai=0;
 }
 
 function pull(g,id) {
@@ -150,7 +159,8 @@ export function playerRepairs(g,dt,keys,jobs,complete) {
     return;
   }
   if(!work(g,task,quick,dt)) return;
-  if(task.action==='Pull') pull(g,task.id);
+  if(task.action==='Close valve') closeValve(g.home.parts[task.id]);
+  else if(task.action==='Pull') pull(g,task.id);
   else if(task.action==='Salvage') {
     classify(g,task.id,'Component');
     g.home.parts[task.id].empty=true;
@@ -170,6 +180,7 @@ export function autoEngineer(g,jobs,dt,complete) {
   const task=available.find(j=>j.type==='Fire') || available.find(j=>j.id===b.job) || available[0];
   b.job=task?.id;
   const part=g.home.parts[task?.id];
+  const valve=task?.type==='Coolant leak' && !part.closed;
   const needsPull=task?.type==='Component' && !part.empty;
   const tool=task?.type==='Fire'?'Extinguisher':task?.type==='Component' && !needsPull?'Spare':null;
   const stow=b.carried && (!task || needsPull || b.carried==='Burnt');
@@ -185,10 +196,11 @@ export function autoEngineer(g,jobs,dt,complete) {
   }
   b.task='Fix '+task.id;
   const item=part || g.rooms.Corridor;
-  item.ai=(item.ai||0)+dt*d.aiSpeed/(needsPull?c.pullTime:task.type==='Conduit'?c.spliceTime:d.repairTime);
+  item.ai=(item.ai||0)+dt*d.aiSpeed/(valve?c.valveTime:needsPull?c.pullTime:task.type==='Conduit'?c.spliceTime:d.repairTime);
   if(item.ai>=1) {
     item.ai=0;
-    if(needsPull) pull(g,task.id);
+    if(valve) closeValve(part);
+    else if(needsPull) pull(g,task.id);
     else {
       if(tool==='Spare') b.carried=null;
       complete(g,task,false);

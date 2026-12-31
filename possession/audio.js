@@ -57,7 +57,7 @@ export function damageAudio(g) {
     for(const job of problems(g)) {
       const cue=c.sounds[job.type];
       const source=g.home.parts[job.id] || g.rooms.Corridor;
-      if(!cue || !volume(job.point) || source.nextSound>g.time || source.empty) continue;
+      if(!cue || !volume(job.point) || source.nextSound>g.time || source.empty || source.closed) continue;
       const [start,end,length]=cue.local;
       tone(start*(1+Math.random()*c.pitchVariation),end,length,c.ambientVolume*volume(job.point));
       source.nextSound=g.time+cue.period;

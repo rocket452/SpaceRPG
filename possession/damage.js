@@ -3,7 +3,7 @@ import {roomAt} from './deck.js';
 import {walk, distance} from './navigation.js';
 import {powered,circuits} from './power.js';
 
-import {classify,points,sockets,closeTo,playerRepairs,autoEngineer} from './engineering.js';
+import {cables,classify,points,sockets,closeTo,playerRepairs,autoEngineer} from './engineering.js';
 export {points,closeTo};
 const c=config.damage;
 
@@ -12,10 +12,11 @@ const neighbors={
   Bridge:['Corridor'],Corridor:['Bridge','Engineering','Armory','Airlock'],
   Armory:['Corridor','Airlock'],Airlock:['Armory','Corridor'],Engineering:['Corridor']
 };
-const failures=['Conduit','Component','Fire'];
+const failures=['Conduit','Component','Fire','Coolant leak'];
+const e=config.engineering;
 const types=['Fire','Coolant leak','Conduit','Breach'];
 export function damageState() {
-  return Object.fromEntries(rooms.map(name=>[name,{oxygen:1,vent:0,fire:0}]));
+  return Object.fromEntries(rooms.map(name=>[name,{steam:0,oxygen:1,vent:0,fire:0}]));
 }
 
 export function fault(g,s,id,type) {
@@ -33,6 +34,8 @@ export function fault(g,s,id,type) {
 function restore(part,quick,remote=false) {
   part.hp=quick?part.max*c.partial:part.max;
   part.rerouted=remote;
+  part.closed=false;
+  part.lineHeat=part.temperature=part.exposure=0;
   part.empty=part.inspected=false;
   part.breakPoint=null;
   part.jury=quick;
@@ -47,10 +50,10 @@ export function problems(g) {
   for (const [id,station] of Object.entries(sockets)) {
     const part=g.home.parts[id];
     if(!part.fault && part.hp===part.max && !part.rerouted) continue;
-    const point=part.breakPoint || station;
+    const point=part.fault==='Coolant leak' && !part.closed?e.valves[id]:part.breakPoint || station;
     jobs.push({id,point,joint:!!part.breakPoint,room:roomAt(point),type:part.fault || 'Damage'});
   }
-  if(g.rooms.Corridor.fire) jobs.push({id:'Corridor',point:hall,room:'Corridor',type:'Fire'});
+  if(g.rooms.Corridor.hallFire) jobs.push({id:'Corridor',point:hall,room:'Corridor',type:'Fire'});
   return jobs.sort((a,b)=>priority(g,b)-priority(g,a));
 }
 function priority(g,job) {
@@ -68,7 +71,8 @@ function complete(g,job,quick) {
     restore(p,quick,!!job.remote);
     if(job.remote) p.breakPoint=joint;
   }
-  if(job.type==='Fire' && !Object.entries(points).some(([id,pt])=>roomAt(pt)===job.room && g.home.parts[id].fault==='Fire')) {
+  if(job.id==='Corridor') g.rooms.Corridor.hallFire=false;
+  if(job.type==='Fire' && !g.rooms[job.room].hallFire && !Object.entries(points).some(([id,pt])=>roomAt(g.home.parts[id].breakPoint || pt)===job.room && g.home.parts[id].fault==='Fire')) {
     g.rooms[job.room].fire=0;
   }
 }
@@ -78,13 +82,14 @@ function environment(g,dt) {
   const life=ship.parts['Life Support'];
   const flow=powered(ship,'Life Support')/config.power.baseline[3]*life.hp/life.max;
   for (const [name,room] of Object.entries(g.rooms)) {
-    const breach=Object.entries(points).some(([id,p])=>roomAt(p)===name && ship.parts[id].fault==='Breach');
+    const breach=Object.entries(points).some(([id,p])=>roomAt(ship.parts[id].breakPoint || p)===name && ship.parts[id].fault==='Breach');
     room.vent=Math.max(0,room.vent-dt);
     room.oxygen=room.vent?0:Math.max(0,Math.min(1,room.oxygen+dt*(breach?-c.oxygenLoss:c.oxygenGain*flow)));
     if (room.fire && room.oxygen<c.thinAir) {
       room.fire=0;
+      room.hallFire=false;
       for(const [id,p] of Object.entries(points)) {
-        if (roomAt(p)===name && ship.parts[id].fault==='Fire') ship.parts[id].fault=null;
+        if (roomAt(ship.parts[id].breakPoint || p)===name && ship.parts[id].fault==='Fire') ship.parts[id].fault=null;
       }
     }
     if (room.fire && (room.fire-=dt)<=0) {
@@ -92,6 +97,7 @@ function environment(g,dt) {
       const choices=neighbors[name].filter(n=>!g.rooms[n].fire && g.rooms[n].oxygen>c.thinAir);
       const next=choices[Math.floor(g.random()*choices.length)];
       if(next==='Corridor') {
+        g.rooms[next].hallFire=true;
         g.rooms[next].fire=c.spread;
         g.engineering.alarms.push('Fire');
       } else if(next) {
@@ -148,13 +154,13 @@ function crewRepairs(g,dt,keys) {
 }
 
 export function canAssist(job) {
-  return job.type!=='Component' && job.type!=='Fire';
+  return job.type!=='Coolant leak' && job.type!=='Component' && job.type!=='Fire';
 }
 
 export function damageControl(g,dt,keys) {
   for(const ship of [g.home,g.enemy]) {
     for(const [id,part] of Object.entries(ship.parts)) {
-      if(part.fault==='Coolant leak') ship.power.heat=Math.min(config.power.cap,ship.power.heat+dt*c.leakHeat);
+      if(ship===g.enemy && part.fault==='Coolant leak') ship.power.heat=Math.min(config.power.cap,ship.power.heat+dt*c.leakHeat);
       if(part.fault==='Fire') {
         part.hp=Math.max(0,part.hp-c.burnRate*dt);
         if(!part.hp) part.offline=true;
@@ -169,6 +175,7 @@ export function damageControl(g,dt,keys) {
       }
     }
   }
+  thermalTick(g,dt);
   environment(g,dt);
   crewRepairs(g,dt,keys);
   if (!g.deck.bodies[2].hp) {
@@ -177,6 +184,65 @@ export function damageControl(g,dt,keys) {
       const part=g.home.parts[item.id] || g.rooms.Corridor;
       part.ai=(part.ai||0)+dt*config.boarding.fallback/c.repairTime;
       if(part.ai>=1) {complete(g,item,false);part.ai=0;}
+    }
+  }
+}
+
+// Thermal damage is local to the player's deck. Preserve any repair already
+// in progress, including open sockets, when another hazard reaches a circuit.
+function scorch(g,id,amount) {
+  const p=g.home.parts[id];
+  if(!p.hp) return;
+  if(!p.fault && p.hp===p.max) g.alarm=true;
+  p.hp=Math.max(0,p.hp-amount);
+  if(!p.hp) p.offline=true;
+}
+
+function thermalTick(g,dt) {
+  const ship=g.home, power=ship.power;
+  const steam=new Set();
+  const fires=[];
+  if(g.rooms.Corridor.hallFire) fires.push(hall);
+  if(power.heat>=config.power.critical) scorch(g,'Reactor',e.coreDamage*dt);
+  if(ship.parts.Reactor.offline) power.coreBoost=false;
+  for(const [id,p] of Object.entries(ship.parts)) {
+    if(p.fault==='Fire') fires.push(p.breakPoint || sockets[id]);
+    if(p.fault!=='Coolant leak' || p.closed) continue;
+    steam.add(roomAt(sockets[id]));
+    const running=id==='Reactor'?!p.offline && !power.vent:powered(ship,id)>0;
+    const rate=running?e.thermalLimit/e.leakWarmup:-e.thermalLimit/e.leakCool;
+    p.temperature=Math.max(0,Math.min(e.thermalLimit,(p.temperature||0)+dt*rate));
+    if(p.temperature>=e.thermalLimit) scorch(g,id,e.leakDamage*dt);
+  }
+  for(const [name,room] of Object.entries(g.rooms)) {
+    room.steam=Math.max(0,Math.min(1,room.steam+dt*(steam.has(name)?1/e.steamFill:-1/e.steamClear)));
+  }
+  for(const [id,p] of Object.entries(ship.parts)) {
+    const joints=cables[id].joints;
+    const hotJoint=joints.find(j=>fires.some(f=>distance(f,j)<e.fireRadius));
+    p.exposure=hotJoint?(p.exposure||0)+dt:0;
+    if(!p.fault && p.exposure>=e.burnThrough) {
+      fault(g,ship,id,'Conduit');
+      p.breakPoint=hotJoint;
+    }
+    const i=circuits.indexOf(id);
+    if(i<0) continue;
+    const draw=powered(ship,id);
+    const excess=draw-config.power.baseline[i];
+    p.lineHeat=Math.max(0,Math.min(e.thermalLimit,(p.lineHeat||0)+dt*(excess>0?excess*e.lineHeat:-e.lineCool)));
+    if(!draw || p.fault) continue;
+    if(power.bypass===id && g.random()<dt*e.blowoutRate) {
+      fault(g,ship,id,'Conduit');
+    } else if(p.lineHeat>=e.thermalLimit) {
+      const joint=joints[Math.floor(g.random()*joints.length)];
+      p.lineHeat=0;
+      p.breakPoint=joint;
+      p.fault='Fire';
+      p.ai=0;
+      p.jury=p.rerouted=false;
+      g.engineering.alarms.push('Fire');
+      power.bypass=power.bypass===id?null:power.bypass;
+      g.rooms.Corridor.fire=c.spread;
     }
   }
 }

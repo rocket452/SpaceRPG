@@ -177,6 +177,7 @@ function marker(scene,hull,id,p) {
 
 export function hazards(inside,hull,camera) {
   layCables(inside);
+  const vapor=coolantEffects(inside);
   const board=statusBoard(inside),stock=stores(inside),tool=carriedTool(camera);
   const light=new T.PointLight('#ff5827',0,8);
   inside.add(light);
@@ -191,8 +192,45 @@ export function hazards(inside,hull,camera) {
       light.intensity=12+9*Math.sin(g.time*8)+3*Math.sin(g.time*19);
     }
     for(const [id,update] of sites) update(g,jobs.find(j=>j.id===id),body);
+    vapor(g,body);
     board(g,jobs);
     stock(g.engineering.stock);
     tool(g);
+  };
+}
+
+function coolantEffects(scene) {
+  const cfg=config.engineering;
+  const fog=new T.FogExp2('#b0c9d1',0);
+  const valves=Object.entries(cfg.valves).map(([id,p])=>{
+    const group=new T.Group();
+    scene.add(group);
+    group.position.set(p.x,0,p.z);
+    box(group,'#334659',0,0.65,0,0.13,1.3,0.13);
+    const wheel=new T.Mesh(new T.TorusGeometry(0.23,0.044,6,16),new T.MeshBasicMaterial({color:'#ffb42c',fog:false}));
+    group.add(wheel);
+    wheel.position.y=1.32;
+    for(const angle of [0,Math.PI/2]) box(wheel,'#ffb42c',0,0,0,0.44,0.044,0.04,true).rotation.z=angle;
+    const jet=new T.Group();
+    group.add(jet);
+    for(let i=0;i<8;i++) box(jet,'#c6dee6',0,0,0,1,1,1,true);
+    return (g,body)=>{
+      const part=g.home.parts[id];
+      group.visible=part.fault==='Coolant leak';
+      if(!group.visible) return;
+      group.rotation.y=-body.yaw;
+      jet.visible=!part.closed;
+      wheel.material.color.set(part.closed?'#65e8c8':'#ffb42c');
+      jet.children.forEach((m,i)=>{
+        const t=(g.time+i/jet.children.length)%1;
+        m.position.set(Math.sin(i)*t*0.45,1.65+t*1.7,0);
+        m.scale.setScalar(t*0.54);
+      });
+    };
+  });
+  return (g,body)=>{
+    fog.density=g.rooms[roomAt(body)].steam*cfg.fogDensity;
+    scene.fog=fog.density?fog:null;
+    valves.forEach(update=>update(g,body));
   };
 }

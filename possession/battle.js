@@ -2,7 +2,7 @@ import {boardTick,casualties} from './boarding.js';
 import {terminalState,terminalTick} from './terminal.js';
 import {engineeringState} from './engineering.js';
 import {damageState,damageControl,fault,rooms,points} from './damage.js';
-import {plant, powered, circuits, adjust, prioritize, updatePlant, overclock} from './power.js';
+import {plant, multiplier, powered, circuits, adjust, prioritize, updatePlant, overclock} from './power.js';
 import { config } from './config.js';
 import { advance, createDeck, fixtures } from './deck.js';
 
@@ -144,8 +144,9 @@ function fire(g,s,foe) {
 }
 
 function output(s,i) {
-  const ratio=powered(s,circuits[i])/config.power.baseline[i];
-  return ratio>1 ? 1+(ratio-1)*c.highDraw : ratio;
+  const boost=multiplier(s,circuits[i]);
+  const ratio=powered(s,circuits[i])/config.power.baseline[i]/boost;
+  return boost*(ratio>1 ? 1+(ratio-1)*c.highDraw : ratio);
 }
 export function nearCore(deck) {
   return !deck.exterior && range(deck.bodies[deck.active],fixtures.find(f=>f.type==='core'))<config.reach+1;
@@ -161,6 +162,11 @@ export function powerOrder(g,code) {
   if (code==='ArrowRight') adjust(s,p.selected,1);
   if (code==='ArrowLeft') adjust(s,p.selected,-1);
   if (code==='KeyB') prioritize(s,p.selected);
+  if(atConsole(deck,2)) {
+    const key=circuits[p.selected];
+    if(code==='KeyU') p.bypass=p.bypass===key?null:key;
+    if(code==='KeyO' && !p.vent && !s.parts.Reactor.offline) p.coreBoost=!p.coreBoost;
+  }
   if (code==='KeyX' && deck.active===2) overclock(s);
 }
 

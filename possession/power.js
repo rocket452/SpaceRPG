@@ -3,14 +3,15 @@ import {config} from './config.js';
 const c=config.power;
 export const circuits=['Weapons','Shields','Engines','Life Support'];
 export function plant() {
-  return {demand:[...c.initial],supply:[...c.initial],priority:0,selected:0,spool:0,heat:0,
+  return {coreBoost:false,bypass:null,demand:[...c.initial],supply:[...c.initial],priority:0,selected:0,spool:0,heat:0,
     vent:0,boost:-1,boostTime:0,boostWait:0,faultWait:0};
 }
 export const total=levels=>levels.reduce((sum,n)=>sum+n,0)+c.reserved;
 export function capacity(s) {
   const r=s.parts.Reactor;
   const rate=r.offline?0:r.fault==='Conduit'?(r.breakPoint?0:0.5):r.rerouted?config.engineering.rerouteEfficiency:1;
-  return Math.max(c.reserved,c.reserved-(s.stolen||0)+Math.floor((c.output-c.reserved)*rate*r.hp/r.max));
+  const output=s.power.coreBoost?Math.round(c.output*config.engineering.coreBoost):c.output;
+  return Math.max(c.reserved,c.reserved-(s.stolen||0)+Math.floor((output-c.reserved)*rate*r.hp/r.max));
 }
 export function effective(s) {
   const levels=[...s.power.supply];
@@ -38,8 +39,9 @@ export function powered(s,key) {
   // Life support already scales with component health in the room simulation.
   const efficiency=(part.rerouted?config.engineering.rerouteEfficiency:1)*
     (part.jury && key!=='Life Support'?config.damage.partial:1);
-  return draw && (draw+(p.boostTime && p.boost===i?c.extra:0))*efficiency;
+  return draw && multiplier(s,key)*(draw+(p.boostTime && p.boost===i?c.extra:0))*efficiency;
 }
+export const multiplier=(s,key)=>s.power.bypass===key?config.engineering.bypass:1;
 export function adjust(s,index,by) {
   const p=s.power;
   if (p.demand[index]+by<0 || p.demand[index]+by>c.maximum || (by>0 && total(p.demand)>=capacity(s))) return;
@@ -69,8 +71,10 @@ export function updatePlant(s,dt,random) {
   if (!p.spool) p.supply=[...p.demand];
   const excess=total(effective(s))-c.safe;
   let rate=excess>0?excess*c.build:-c.cool;
+  if (p.coreBoost) rate+=config.engineering.coreHeat;
   if (p.boostTime) rate+=c.boostHeat;
   if (p.vent) {
+    p.coreBoost=false;
     p.vent=Math.max(0,p.vent-dt);
     rate=-c.ventRate;
   }

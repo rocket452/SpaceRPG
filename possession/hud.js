@@ -48,6 +48,8 @@ function commands(g) {
     const panel=panelOptions(g);
     return '<div class="line"><strong>Engineering</strong>O₂ '+percent(air)+'</div>'+
       '<div class="kit">'+(tool==='Burnt'?'Burnt unit':tool||'Hands free')+'<span>'+g.engineering.stock+' spares</span></div>'+
+      (atPanel(g)?key('U','Limiter',s.power.bypass?percent(config.engineering.bypass):'Safe')+
+      key('O','Reactor',s.power.coreBoost?percent(config.engineering.coreBoost):'Normal'):'')+
       key('P','Power grid')+(nearCore(deck)?key('Z','Vent reactor',s.power.vent?Math.ceil(s.power.vent)+'s':''):'')+
       (panel.length && atPanel(g)?key('Y','Cycle feed',panel.length):'')+
       '<small>Stores · Engineering<br>Beside the reactor</small>';
@@ -100,9 +102,12 @@ function grid(g) {
     meter('Heat',p.heat,c.cap,p.heat>=c.warn?'#ff795c':'#ffbf50');
   if (!g.panel && !(atConsole(deck,2) && !deck.transfer)) return summary+'<div class="pips">'+levels.map((v,i)=>['W','S','E','L'][i]+' '+Number(powered(s,circuits[i]).toFixed(1))).join('　')+'</div>';
   const lines=circuits.map((name,i)=>{
-    const row=name+(i===p.priority?' ★':'')+(!powered(s,name)?' ×':p.boostTime && i===p.boost?' +'+c.extra:'');
+    const part=s.parts[name];
+    const heat=Math.max(part.temperature||0,part.lineHeat||0);
+    const thermal=deck.active===2 && heat?' <span style="color:#ffad76">Heat '+percent(heat/config.engineering.thermalLimit)+'</span>':'';
+    const row=name+(p.bypass===name?' ↑':'')+(i===p.priority?' ★':'')+(!powered(s,name)?' ×':p.boostTime && i===p.boost?' +'+c.extra:'');
     return '<div class="line gridrow '+(i===p.selected?'selected':'')+'">'+row+'<b>'+
-      '▮'.repeat(levels[i])+'·'.repeat(c.maximum-levels[i])+' '+p.demand[i]+'</b></div>';
+      '▮'.repeat(levels[i])+'·'.repeat(c.maximum-levels[i])+' '+p.demand[i]+'</b></div>'+thermal;
   });
   return summary+lines.join('')+'<div>Safe '+c.safe+' · Reserved '+c.reserved+(p.spool?' · Spooling':'')+'</div>'+
     key('↑ ↓','Select')+key('← →','Allocate')+key('B','Prioritize')+
@@ -161,6 +166,7 @@ function damageHud(g) {
 function workPrompt(g,jobs) {
   const task=interaction(g,jobs);
   if(!task) {
+    if(g.rooms[roomAt(engineer(g))].steam) return 'Find the amber valve · Hold F';
     if(panelOptions(g).length) return 'Alternate feed available at the Engineering panel';
     if(atPanel(g)) return 'Inspect equipment and follow the colored floor cables';
     return '';
@@ -172,6 +178,7 @@ function workPrompt(g,jobs) {
   if(task.need==='Donor') return title+'No spares · Hold F at a working system to strip it';
   if(task.need==='Empty hands') return title+'Stow your item at Engineering stores · G';
   if(task.need) return title+'Fetch from Engineering stores · '+task.need;
+  if(task.action==='Close valve') return title+'Hold F　Close valve · '+task.seconds+'s';
   if(task.seconds) return title+'Hold F　'+(task.action==='Salvage'?'Strip component · disables system':'Pull burnt unit')+'　'+task.seconds+'s';
   const factor=task.job.remote?config.engineering.rerouteEfficiency:1;
   const patch=task.job.type==='Damage' && g.home.parts[task.id]?.jury;
