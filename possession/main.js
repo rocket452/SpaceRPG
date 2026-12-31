@@ -1,5 +1,5 @@
 import {nextLiving,rifleOrder} from './boarding.js';
-import {enableAudio,tone} from './audio.js';
+import {enableAudio,tone,damageAudio} from './audio.js';
 import { config } from './config.js';
 import { possess, look, roomAt } from './deck.js';
 import { createView } from './view.js';
@@ -192,6 +192,7 @@ function frame() {
       find('#enter').textContent='Return to crew';
       find('#enter').hidden=false;
     }
+    damageAudio(game);
     if (game.alarm) { tone(620,390,0.45); game.alarm=false; }
     if (game.result) {
       find('#keys').hidden=true;

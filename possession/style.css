@@ -146,3 +146,17 @@ nav small { white-space:nowrap }
   #notice { bottom:37% }
   #near { bottom:30% }
 }
+.kit,.alarm { display:flex; justify-content:space-between; gap:6px }
+.kit { color:#ffce91; padding:4px 0 6px; border-bottom:1px solid #ffffff22 }
+#orders small { color:#b8c8d9 }
+#near { text-align:center; font-size:14px; line-height:1.55; background:#081420f5; border:1px solid #65939e70 }
+#near small { font-size:13px; color:white }
+.workbar { height:4px; background:#233544; min-width:222px; margin-top:5px }
+.workbar i { display:block; background:#7ef5df; height:100% }
+#keys div { margin:2px 0 }
+#keys kbd { padding:3px 5px }
+@media(max-height:700px) {
+  #keys { top:7vh; zoom:.78 }
+  #near { bottom:26%; font-size:13px }
+  #plant:has(.gridrow) ~ #alerts { max-height:24vh }
+}

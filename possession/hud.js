@@ -1,6 +1,7 @@
 import {distance,route} from './navigation.js';
 import {rack,patient} from './boarding.js';
-import {problems,rooms,closestJob,closeTo} from './damage.js';
+import {interaction,panelOptions,atPanel,engineer} from './engineering.js';
+import {canAssist,problems,rooms,closestJob,closeTo} from './damage.js';
 import {roomAt} from './deck.js';
 import {capacity,total,circuits,effective,powered} from './power.js';
 import {config} from './config.js';
@@ -41,7 +42,16 @@ export function meter(label,n,max,color) {
 function commands(g) {
   const {deck,home:s}=g;
   if (deck.exterior) return key('V','Return to crew');
-  if (deck.active===2) return key('P','Power grid')+(nearCore(deck)?key('Z','Vent reactor',s.power.vent?Math.ceil(s.power.vent)+'s':''):'Vent at reactor');
+  if (deck.active===2) {
+    const tool=engineer(g).carried;
+    const air=g.rooms[roomAt(engineer(g))].oxygen;
+    const panel=panelOptions(g);
+    return '<div class="line"><strong>Engineering</strong>O₂ '+percent(air)+'</div>'+
+      '<div class="kit">'+(tool==='Burnt'?'Burnt unit':tool||'Hands free')+'<span>'+g.engineering.stock+' spares</span></div>'+
+      key('P','Power grid')+(nearCore(deck)?key('Z','Vent reactor',s.power.vent?Math.ceil(s.power.vent)+'s':''):'')+
+      (panel.length && atPanel(g)?key('Y','Cycle feed',panel.length):'')+
+      '<small>Stores · Engineering<br>Beside the reactor</small>';
+  }
   if (deck.active===3 && atConsole(deck,3)) return key('T','Room',rooms[g.ventRoom])+key('E','Vent room','Hazard');
   if (deck.active>1) return 'Security · Vent at console';
   if (!atConsole(deck)) return 'Return to the bridge console';
@@ -88,7 +98,7 @@ function grid(g) {
   const levels=effective(s);
   const summary='<div class="line"><b>Power '+total(levels)+' / '+capacity(s)+'</b><span>Heat '+Math.round(p.heat)+'%</span></div>'+
     meter('Heat',p.heat,c.cap,p.heat>=c.warn?'#ff795c':'#ffbf50');
-  if (!g.panel && !(atConsole(deck,2) && !deck.transfer)) return summary+'<div class="pips">'+levels.map((v,i)=>['W','S','E','L'][i]+' '+powered(s,circuits[i])).join('　')+'</div>';
+  if (!g.panel && !(atConsole(deck,2) && !deck.transfer)) return summary+'<div class="pips">'+levels.map((v,i)=>['W','S','E','L'][i]+' '+Number(powered(s,circuits[i]).toFixed(1))).join('　')+'</div>';
   const lines=circuits.map((name,i)=>{
     const row=name+(i===p.priority?' ★':'')+(!powered(s,name)?' ×':p.boostTime && i===p.boost?' +'+c.extra:'');
     return '<div class="line gridrow '+(i===p.selected?'selected':'')+'">'+row+'<b>'+
@@ -119,7 +129,11 @@ function damageHud(g) {
     const metres=path.reduce((sum,p,i)=>sum+distance(p,path[i-1]||body),0);
     return '　'+arrow+' '+Math.ceil(metres||distance(body,point))+' m';
   }
-  const list=jobs.map(j=>'<div><b>'+j.id+' · '+j.type+'</b><br>'+j.room+direction(j.point)+'</div>');
+  const list=jobs.map(j=>{
+    const part=g.home.parts[j.id];
+    const label=part?.jury?' · Patched':part?.rerouted?' · Rerouted':'';
+    return '<div class="alarm"><b>'+j.id+'</b> '+j.room+label+'</div>';
+  });
   if(!body.rifle && (active===3 || g.boarders.length)) list.unshift('<div>Rifle rack · Armory'+direction(rack)+'</div>');
   const counter=g.terminal.counter;
   if(counter) list.unshift('Purge '+counter.id+' · '+Math.ceil(counter.left)+'s<br>Engineer · hold C at system');
@@ -133,11 +147,36 @@ function damageHud(g) {
   show('#alerts',list.join(''));
   const job=closestJob(g,body);
   let prompt='';
-  if(g.work) prompt=(g.work.quick?'Jury-rig':'Repair')+' · '+g.work.id+' '+percent(g.work.progress);
-  else if(job) prompt=job.id+' · Hold J to jury-rig · Hold R to repair';
+  if(g.work) prompt='<strong>'+g.work.action+' · '+g.work.id+'　'+percent(g.work.progress)+'</strong>'+
+    '<div class="workbar"><i style="width:'+percent(g.work.progress)+'"></i></div>';
+  else if(active===2) prompt=workPrompt(g,jobs);
+  else if(job && canAssist(job)) prompt=job.id+' · Hold R for proper repair';
   if(!body.rifle && closeTo(body,rack)) prompt='E · Take rifle';
   if(active===3 && (g.patient || patient(g.deck))) prompt=g.patient?'Escorting · Release F to stop':'Hold F · Heal and escort';
   if(counter?.reset) prompt='Resetting '+counter.id+' · '+percent(counter.reset/config.terminal.resetTime);
   show('#near',exterior?'':prompt);
   show('#ammo',body.rifle && !exterior?(body.reload?'Reloading…':body.ammo+' / '+config.boarding.magazine+'　L · Reload'):'');
+}
+
+function workPrompt(g,jobs) {
+  const task=interaction(g,jobs);
+  if(!task) {
+    if(panelOptions(g).length) return 'Alternate feed available at the Engineering panel';
+    if(atPanel(g)) return 'Inspect equipment and follow the colored floor cables';
+    return '';
+  }
+  if(g.home.power.vent) return 'Venting · '+Math.ceil(g.home.power.vent)+'s';
+  if(task.storage) return '<strong>Engineering stores</strong><br>'+
+    (g.engineering.stock?'F　Take spare':'No spares')+'　 T　Extinguisher　 G　Stow / discard';
+  const title='<strong>'+task.id+'</strong>　';
+  if(task.need==='Donor') return title+'No spares · Hold F at a working system to strip it';
+  if(task.need==='Empty hands') return title+'Stow your item at Engineering stores · G';
+  if(task.need) return title+'Fetch from Engineering stores · '+task.need;
+  if(task.seconds) return title+'Hold F　'+(task.action==='Salvage'?'Strip component · disables system':'Pull burnt unit')+'　'+task.seconds+'s';
+  const factor=task.job.remote?config.engineering.rerouteEfficiency:1;
+  const patch=task.job.type==='Damage' && g.home.parts[task.id]?.jury;
+  const choices=(patch?'':'J　Jury-rig '+percent(config.damage.partial*factor)+' · '+task.quick.toFixed(1)+'s　　 ')+
+    'R　Proper '+percent(factor)+' · '+task.proper.toFixed(1)+'s';
+  return title+task.action+(task.job.type==='Conduit' && !task.job.remote?' or reroute at panel':'')+
+    '<br><small>Hold　'+choices+'</small>';
 }

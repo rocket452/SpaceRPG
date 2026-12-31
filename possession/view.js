@@ -39,7 +39,7 @@ export function createView(canvas) {
   const bridgeShips=addSpace(inside,false);
   const fleet=addSpace(outside,true);
   buildInterior(inside);
-  const displayHazards=hazards(inside,fleet[0]);
+  const displayHazards=hazards(inside,fleet[0],camera);
   const bridgeFire=weapons(inside,false,bridgeShips), spaceFire=weapons(outside,true,fleet);
   const rifle=new T.Group();
   camera.add(rifle);
