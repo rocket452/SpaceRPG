@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Ship Possession · Deck 01</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <canvas id="world" aria-label="Ship interior"></canvas>
+  <main>
+    <header>
+      <div id="identity"><div id="emblem"></div><div><strong id="role"></strong><div id="room"></div></div></div>
+      <div id="actions">
+        <button id="view"><kbd>V</kbd><span>Exterior view</span></button>
+        <button id="help"><kbd>H</kbd>Controls</button>
+      </div>
+    </header>
+    <div id="keys" hidden>
+      <div>Walk <kbd>W A S D</kbd></div>
+      <div>Sprint <kbd>Shift</kbd></div>
+      <div>Look <kbd>Mouse</kbd></div>
+      <div>Possess crew <kbd>1 – 4</kbd></div>
+      <div>Next crew <kbd>Tab</kbd></div>
+      <div>Switch view <kbd>V</kbd></div>
+      <div>Pause <kbd>Esc</kbd></div>
+    </div>
+    <div id="dot"></div>
+    <div id="transfer" hidden>
+      <div id="transferText"></div><div id="progress"><i></i></div>
+    </div>
+    <footer>
+      <button id="enter"><svg viewBox="0 0 20 26"><rect x="2" y="1" width="16" height="24" rx="8"/><path d="M10 6v5"/></svg>Click to take control</button>
+      <div id="fallback" hidden>Drag to look · WASD to move</div>
+      <nav aria-label="Possess crew"></nav>
+      <div class="hint"><kbd>Tab</kbd> Cycle crew <span></span> <kbd>WASD</kbd> Move <span></span> <kbd>Shift</kbd> Sprint</div>
+    </footer>
+  </main>
+  <div id="pause" hidden><div><h1>Paused</h1><button id="resume">Resume</button></div></div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -1,0 +1,150 @@
+import { config } from './config.js';
+import { createDeck, possess, look, advance, roomAt } from './deck.js';
+import { createView } from './view.js';
+
+const deck = createDeck();
+const keys = new Set();
+const find = selector => document.querySelector(selector);
+const canvas = find('#world');
+const draw = createView(canvas);
+const icons = [
+  '<path d="M3 12 12 5l9 7M3 19l9-7 9 7"/>',
+  '<circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1"/>',
+  '<path d="M14 3a6 6 0 0 0-5 8L3 17a3 3 0 0 0 4 4l6-6a6 6 0 0 0 8-7l-4 4-4-1-1-4 4-4Z"/>',
+  '<path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z"/><path d="M12 8v8m-4-4h8"/>'
+].map(shape => '<svg aria-hidden="true" viewBox="0 0 24 24">'+shape+'</svg>');
+
+// A key press can fall anywhere between two rendered frames. Start timing the
+// transfer at the press, even when the previous frame was expensive.
+function selectCrew(index) {
+  if (deck.transfer || deck.paused || index === deck.active) return;
+  possess(deck,index);
+  previous = performance.now();
+  keys.clear();
+}
+
+const slots = config.crew.map(({name,color},i) => {
+  const button = document.createElement('button');
+  button.style.setProperty('--role',color);
+  button.innerHTML = '<kbd>'+(i+1)+'</kbd><span class="symbol">'+icons[i]+
+    '</span><div><strong>'+name+'</strong><small></small></div>';
+  button.onclick = () => selectCrew(i);
+  find('nav').append(button);
+  return button;
+});
+
+let lastRole, lastView, lastRoom;
+function updateHud() {
+  const {active,exterior,transfer,bodies} = deck;
+  if (lastRole !== active) {
+    document.body.style.setProperty('--role',config.crew[active].color);
+    find('#role').textContent = config.crew[active].name;
+    find('#emblem').innerHTML = icons[active];
+    slots.forEach((button,i) => button.setAttribute('aria-pressed',String(i===active)));
+    lastRole = active;
+    lastRoom = null;
+  }
+  const room = roomAt(bodies[active]);
+  if (room !== lastRoom || lastView !== exterior) {
+    find('#room').textContent = exterior ? 'Exterior view' : room;
+    slots.forEach((button,i) => button.querySelector('small').textContent = roomAt(bodies[i]));
+    find('#view span').textContent = exterior ? 'Return to crew' : 'Exterior view';
+    find('#dot').hidden = exterior;
+    canvas.setAttribute('aria-label',exterior ? 'Both ships' : room);
+    lastRoom = room;
+    lastView = exterior;
+  }
+  const message = find('#transfer');
+  if (transfer) {
+    if (message.hidden) {
+      const role = config.crew[transfer.to];
+      find('#transferText').textContent = 'Transferring to '+role.name;
+      message.style.setProperty('--dest',role.color);
+    }
+    find('#progress i').style.transform = 'scaleX('+(1-transfer.left/config.transfer)+')';
+  }
+  message.hidden = !transfer;
+}
+
+let dragMode = false;
+const locked = () => document.pointerLockElement === canvas;
+
+function pause() {
+  keys.clear();
+  deck.paused = true;
+  find('#pause').hidden = false;
+  if (locked()) document.exitPointerLock();
+}
+
+function dragFallback() {
+  dragMode = true;
+  find('#fallback').hidden = false;
+}
+
+async function enter() {
+  previous = performance.now();
+  deck.paused = false;
+  find('#pause').hidden = true;
+  find('#enter').hidden = true;
+  if (locked() || dragMode) return;
+  try {
+    await canvas.requestPointerLock();
+  } catch {
+    dragFallback();
+  }
+}
+
+document.addEventListener('pointerlockchange', () => {
+  if (!locked()) pause();
+  else {
+    dragMode = false;
+    find('#fallback').hidden = true;
+  }
+});
+document.addEventListener('pointerlockerror',dragFallback);
+document.addEventListener('mousemove',e => {
+  if (locked() || (dragMode && e.buttons===1)) look(deck,e.movementX,e.movementY);
+});
+window.addEventListener('blur',() => keys.clear());
+canvas.onclick = enter;
+find('#enter').onclick = enter;
+find('#resume').onclick = enter;
+function switchView() {
+  deck.exterior = !deck.exterior;
+  keys.clear();
+}
+function controls() {
+  find('#keys').hidden = !find('#keys').hidden;
+}
+find('#view').onclick = switchView;
+find('#help').onclick = controls;
+window.addEventListener('keydown',e => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.code === 'Tab') e.preventDefault();
+  if (e.repeat) return;
+  if (e.code === 'Escape') {
+    if (deck.paused) enter();
+    else pause();
+    return;
+  }
+  if (deck.paused) return;
+  if (/^Digit[1-4]$/.test(e.code)) selectCrew(Number(e.code.at(-1))-1);
+  else if (e.code==='Tab') selectCrew((deck.active+1)%deck.bodies.length);
+  else if (e.code==='KeyV') switchView();
+  else if (e.code==='KeyH') controls();
+  else keys.add(e.code);
+});
+window.addEventListener('keyup',e => keys.delete(e.code));
+
+let previous = performance.now();
+function frame() {
+  const now = performance.now();
+  const elapsed = Math.max(0,(now-previous)/1000);
+  previous = now;
+  // Transfers use real time. Cap movement after a long frame to avoid jumping ahead.
+  advance(deck,deck.transfer ? elapsed : Math.min(config.maxFrame,elapsed),keys);
+  updateHud();
+  draw(deck);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
