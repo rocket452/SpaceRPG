@@ -2,7 +2,7 @@ import * as T from 'three';
 import { config } from './config.js';
 import { box, batch, label } from './shapes.js';
 import { buildInterior } from './interior.js';
-import { addSpace } from './space.js';
+import { addSpace, weapons } from './space.js';
 
 function crewModel({color, name}, index) {
   const group = new T.Group();
@@ -38,6 +38,7 @@ export function createView(canvas) {
   addSpace(inside,false);
   addSpace(outside,true);
   buildInterior(inside);
+  const bridgeFire=weapons(inside,false), spaceFire=weapons(outside,true);
   const crew = config.crew.map(crewModel);
   crew.forEach(({group}) => inside.add(group));
 
@@ -50,7 +51,10 @@ export function createView(canvas) {
   resize();
   window.addEventListener('resize',resize);
 
-  return function draw(deck) {
+  return function draw(g) {
+    const {deck}=g;
+    if (deck.exterior) spaceFire(g);
+    else bridgeFire(g);
     if (deck.exterior) {
       // Keep both hulls inside the frame, including on narrow screens.
       const distance = Math.max(52,50/camera.aspect);

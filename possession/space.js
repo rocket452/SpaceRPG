@@ -1,3 +1,4 @@
+import {config} from './config.js';
 import * as T from 'three';
 import { box, batch, light } from './shapes.js';
 
@@ -60,4 +61,44 @@ export function addSpace(scene, outside) {
     home.scale.setScalar(1.3);
     scene.add(home);
   }
+}
+
+export function weapons(scene, outside) {
+  const endpoints=[new T.Vector3(-4,-2,0),new T.Vector3(-3,3,-59)];
+  if (!outside) endpoints[0].set(-4,1,-19);
+  const pool=[];
+  const bubbles=endpoints.map((p,i)=>{
+    const mesh=new T.Mesh(new T.SphereGeometry(1,24,12),new T.MeshBasicMaterial({
+      color:i?'#ff7354':'#5fdfff',transparent:true,depthWrite:false
+    }));
+    mesh.position.copy(p);
+    mesh.scale.set(16,6,9);
+    mesh.rotation.y=i?-0.54:1.15;
+    scene.add(mesh);
+    return mesh;
+  });
+  return g=>{
+    bubbles.forEach((mesh,i)=>{
+      const s=i?g.enemy:g.home;
+      mesh.visible=s.shield>0 && (outside || i===1);
+      mesh.material.opacity=0.055+Math.max(0,0.32-s.quiet);
+    });
+    for(const m of pool) m.visible=false;
+    g.shots.forEach((shot,i)=>{
+      const mesh=pool[i] ??= box(scene,'#fff',0,0,0,1,1,1,true);
+      if(!mesh.userData.own) {
+        mesh.material=mesh.material.clone();
+        mesh.userData.own=true;
+      }
+      const from=shot.from===g.home?0:1;
+      const start=endpoints[from],end=endpoints[1-from].clone();
+      if(shot.miss) end.y+=10;
+      mesh.visible=true;
+      mesh.material.color.set(shot.torpedo?'#fff49c':from?'#ff7247':'#81eeff');
+      mesh.position.lerpVectors(start,end,shot.torpedo?1-shot.left/config.battle.travel:0.5);
+      mesh.lookAt(end);
+      const width=shot.torpedo?0.65:0.17;
+      mesh.scale.set(width,width,shot.torpedo?2:start.distanceTo(end));
+    });
+  };
 }

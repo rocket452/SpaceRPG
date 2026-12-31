@@ -59,3 +59,47 @@ nav small { margin-top:3px }
   #enter { margin-bottom:9px }
   #keys { top:65px; font-size:13px }
 }
+#ships,#orders,#notice,#telemetry,#alerts { position:absolute; font-size:13px; font-variant-numeric:tabular-nums }
+#ships { top:15px; left:50%; transform:translateX(-50%); display:flex; align-items:flex-start; gap:5px }
+#ships section,#ships time,#orders,#notice,#telemetry,#alerts { padding:10px 13px; border-radius:8px; background:#081420ed; border:1px solid #adccff30 }
+#ships section { width:288px; font-size:12px }
+.line,.command,.parts { display:flex; justify-content:space-between; align-items:center; gap:6px }
+.line { color:#bdd1e7; margin-bottom:4px }
+.line strong { color:#74e5da; font-size:14px }
+.enemy strong,.down { color:#ff896d }
+.parts { font:600 10px system-ui; margin-top:6px; color:#b8c8d9; gap:1px }
+.parts span { padding:3px }
+.aimed { outline:1px solid #f1bd64; border-radius:3px }
+.hurt { color:#ffce58 }
+.meter { display:grid; grid-template-columns:43px 1fr 31px; align-items:center; text-align:right; gap:6px }
+.meter div { height:6px; border-radius:2px; background:#2b4053; overflow:hidden }
+.meter i { display:block; height:100% }
+#orders { left:24px; top:118px; width:226px }
+.command { justify-content:flex-start; margin:6px 0; color:#cad7e8 }
+.command b { margin-left:auto; color:#fff; font-weight:600 }
+#telemetry,#notice { left:50%; transform:translateX(-50%); white-space:nowrap }
+#telemetry { top:131px; padding:6px 12px }
+#telemetry b,#notice { color:#ffcc76 }
+#notice { bottom:25% }
+#orders:empty,#notice:empty,#alerts:empty { display:none }
+#keys { z-index:4 }
+#end { position:absolute; inset:0; display:grid; place-items:center; background:#030c1dcb }
+#end form { background:#112138; padding:28px; width:325px; border-radius:12px }
+#end label { display:block; margin:15px 0 }
+#end input { width:60px; padding:5px; border-radius:4px; margin-left:12px }
+#end button { background:#9df5e5; color:#0b1b2a; width:100%; font-weight:bold; padding:12px }
+@media(max-width:1150px) {
+ #ships { top:9px; zoom:.83 }
+ #actions { flex-direction:column; align-items:end; gap:3px }
+ #actions button { padding:4px 8px }
+ #telemetry { top:104px }
+ #orders { left:10px; top:140px; zoom:.9 }
+ header { margin:12px }
+}
+@media(max-width:900px) {
+ #ships { zoom:.7 }
+ #identity { padding:6px }
+ #emblem { display:none }
+ #telemetry { top:88px; font-size:11px }
+ #actions span { display:none }
+}

@@ -9,6 +9,23 @@ export const config = {
   pitchLimit: 1.45,
   fieldOfView: 72,
   maxFrame: 0.1,
+  step: 0.05,
+  noticeTime: 3,
+  reach: 2.35,
+  battle: {
+    hull: 900, shield: 220, subsystem: 125, reactor: 360, reboot: 0.3,
+    shieldRate: 2.2, shieldDelay: 4, interval: 6.4, damage: 45, systemShare: 0.59,
+    accuracy: 0.86, dodge: 0.09, evade: 0.19, evadePenalty: 0.12,
+    closeBonus: 1.24, closeAccuracy: 0.1, protect: 0.38, escapeTime: 65,
+    turn: 5, turnCooldown: 44, turnDodge: 0.78,
+    lockRate: 0.04, lockBoost: 0.16, lockAccuracy: 0.12, weakBonus: 1.28,
+    scanTime: 28, modTime: 8, modCooldown: 34, modAbsorb: 0.52,
+    torpedoes: 4, travel: 4.5, torpedoDamage: 128, intercept: 0.45, torpedoReload: 22,
+    beamTime: 1.5, decision: 17, firstDecision: 9, volleyAt: 0.45,
+    alphaTime: 1.85, alphaDamage: 2.05, disableDamage: 0.72, disableShare: 1.9,
+    enemyDamage: 1.08, enemyHP: 1, autoRecovery: 1.4, initialCharge: 0.35,
+    minDifficulty: 0.5, maxDifficulty: 2, difficultyStep: 0.1
+  },
   crew: [
     { name: 'Captain', color: '#ffbf50', x: -1.55, z: -10.1, yaw: 0.04 },
     { name: 'Tactical', color: '#44dacf', x: 2.1, z: -13.7, yaw: 0 },

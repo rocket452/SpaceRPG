@@ -26,18 +26,23 @@
       <div>Switch view <kbd>V</kbd></div>
       <div>Pause <kbd>Esc</kbd></div>
     </div>
+    <div id="ships"></div>
+    <div id="orders"></div>
+    <div id="telemetry"></div>
+    <div id="notice"></div>
     <div id="dot"></div>
     <div id="transfer" hidden>
       <div id="transferText"></div><div id="progress"><i></i></div>
     </div>
     <footer>
-      <button id="enter"><svg viewBox="0 0 20 26"><rect x="2" y="1" width="16" height="24" rx="8"/><path d="M10 6v5"/></svg>Click to take control</button>
+      <button id="enter"><svg viewBox="0 0 20 26"><rect x="2" y="1" width="16" height="24" rx="8"/><path d="M10 6v5"/></svg>Start duel</button>
       <div id="fallback" hidden>Drag to look · WASD to move</div>
       <nav aria-label="Possess crew"></nav>
       <div class="hint"><kbd>Tab</kbd> Cycle crew <span></span> <kbd>WASD</kbd> Move <span></span> <kbd>Shift</kbd> Sprint</div>
     </footer>
   </main>
   <div id="pause" hidden><div><h1>Paused</h1><button id="resume">Resume</button></div></div>
+  <div id="end" hidden></div>
   <script type="module" src="./main.js"></script>
 </body>
 </html>

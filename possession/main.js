@@ -1,8 +1,18 @@
 import { config } from './config.js';
-import { createDeck, possess, look, advance, roomAt } from './deck.js';
+import { possess, look, roomAt } from './deck.js';
 import { createView } from './view.js';
 
-const deck = createDeck();
+import {createGame,order,tick} from './battle.js';
+import {combatHud,endScreen} from './hud.js';
+let game=createGame(), deck=game.deck;
+let started=false;
+function restart(settings) {
+  game=createGame(settings);
+  deck=game.deck;
+  keys.clear();
+  find('#end').hidden=true;
+  enter();
+}
 const keys = new Set();
 const find = selector => document.querySelector(selector);
 const canvas = find('#world');
@@ -70,6 +80,7 @@ let dragMode = false;
 const locked = () => document.pointerLockElement === canvas;
 
 function pause() {
+  if (game.result || !started) return;
   keys.clear();
   deck.paused = true;
   find('#pause').hidden = false;
@@ -82,6 +93,7 @@ function dragFallback() {
 }
 
 async function enter() {
+  started=true;
   previous = performance.now();
   deck.paused = false;
   find('#pause').hidden = true;
@@ -119,7 +131,7 @@ function controls() {
 find('#view').onclick = switchView;
 find('#help').onclick = controls;
 window.addEventListener('keydown',e => {
-  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (!started || game.result || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.code === 'Tab') e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'Escape') {
@@ -132,7 +144,7 @@ window.addEventListener('keydown',e => {
   else if (e.code==='Tab') selectCrew((deck.active+1)%deck.bodies.length);
   else if (e.code==='KeyV') switchView();
   else if (e.code==='KeyH') controls();
-  else keys.add(e.code);
+  else { order(game,e.code); keys.add(e.code); }
 });
 window.addEventListener('keyup',e => keys.delete(e.code));
 
@@ -141,10 +153,16 @@ function frame() {
   const now = performance.now();
   const elapsed = Math.max(0,(now-previous)/1000);
   previous = now;
-  // Transfers use real time. Cap movement after a long frame to avoid jumping ahead.
-  advance(deck,deck.transfer ? elapsed : Math.min(config.maxFrame,elapsed),keys);
+  if (started && !game.result) {
+    tick(game,elapsed,keys);
+    if (game.result) {
+      if (locked()) document.exitPointerLock();
+      endScreen(game,restart);
+    }
+  }
+  combatHud(game);
   updateHud();
-  draw(deck);
+  draw(game);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
