@@ -103,3 +103,10 @@ nav small { margin-top:3px }
  #telemetry { top:88px; font-size:11px }
  #actions span { display:none }
 }
+#plant { position:absolute; width:224px; top:118px; right:24px; background:#081420ed; font-size:13px; border:1px solid #adccff30; padding:11px; border-radius:8px }
+#plant .meter { margin:4px 0 }
+.pips { color:#8adced; font-weight:600 }
+.gridrow { padding:6px 4px }
+.gridrow b { letter-spacing:1px }
+.selected { background:#244657; color:#80eef4 }
+@media(max-width:1150px) { #plant { top:140px; right:10px; zoom:.9 } }

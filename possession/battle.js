@@ -1,3 +1,4 @@
+import {plant, powered, circuits, adjust, prioritize, updatePlant, overclock} from './power.js';
 import { config } from './config.js';
 import { advance, createDeck, fixtures } from './deck.js';
 
@@ -17,7 +18,7 @@ function newShip(scale, damage) {
     parts[key] = {max,hp:max,offline:false};
   }
   return {
-    parts, damage, hull:c.hull*scale, maxHull:c.hull*scale,
+    parts, power:plant(), damage, hull:c.hull*scale, maxHull:c.hull*scale,
     shield:c.shield*scale, maxShield:c.shield*scale, quiet:0,
     target:'Weapons', stance:'Hold range', mode:'Sustained',
     charge:c.initialCharge, escape:0, lock:0, scanned:0,
@@ -48,7 +49,7 @@ export function target(ship,key) {
 }
 
 export function launch(g,ship) {
-  if (!ship.torpedoes || ship.tube>0 || !online(ship,'Weapons')) return false;
+  if (!powered(ship,'Weapons') || !ship.torpedoes || ship.tube>0 || !online(ship,'Weapons')) return false;
   ship.torpedoes--;
   ship.tube=c.torpedoReload;
   g.shots.push({from:ship,system:ship.target,torpedo:true,left:c.travel});
@@ -65,7 +66,7 @@ export function order(g,code) {
   if (code==='KeyG' && !launch(g,s)) tell(g,'Tube empty, reloading or offline');
   if (deck.active===0) {
     if (code==='KeyQ') s.stance=next(stances,s.stance);
-    if (code==='KeyE' && s.turnWait<=0 && online(s,'Engines')) {
+    if (code==='KeyE' && s.turnWait<=0 && powered(s,'Engines')) {
       s.turn=c.turn;
       s.turnWait=c.turnCooldown;
     }
@@ -74,7 +75,7 @@ export function order(g,code) {
       s.scanned=c.scanTime;
       tell(g,'Weak point · '+g.weak);
     }
-    if (code==='KeyE' && !s.modWait && online(s,'Shields')) {
+    if (code==='KeyE' && !s.modWait && powered(s,'Shields')) {
       s.modulation=c.modTime;
       s.modWait=c.modCooldown;
     }
@@ -86,6 +87,7 @@ function decide(g,s,foe) {
   target(s,pick(['Weapons','Shields','Reactor','Engines','Reactor','Life Support']));
   s.stance=pick(['Close','Evasive','Hold range','Protect side']);
   s.mode=pick(modes);
+  prioritize(s,foe.shield>s.shield?0:1);
   if (foe.shield<foe.maxShield*c.volleyAt || !online(foe,'Weapons')) launch(g,s);
 }
 
@@ -108,7 +110,7 @@ export function hit(g,defender,key,damage,disable=false) {
 
 function fire(g,s,foe) {
   const close = s.stance==='Close' || foe.stance==='Close';
-  const dodge = online(foe,'Engines') ? c.dodge+(foe.stance==='Evasive'?c.evade:0)+(foe.turn?c.turnDodge:0) : 0;
+  const dodge = powered(foe,'Engines') ? c.dodge*output(foe,2)+(foe.stance==='Evasive'?c.evade:0)+(foe.turn?c.turnDodge:0) : 0;
   const accuracy = c.accuracy + s.lock*c.lockAccuracy + (close?c.closeAccuracy:0)
     - (s.stance==='Evasive'?c.evadePenalty:0);
   const miss = g.random()>=clamp(accuracy-dodge);
@@ -119,13 +121,35 @@ function fire(g,s,foe) {
   hit(g,foe,s.target,c.damage*s.damage*power*weak*(close?c.closeBonus:1),s.mode==='Disabling');
 }
 
+const output=(s,i)=>powered(s,circuits[i])/config.power.baseline[i];
+export function nearCore(deck) {
+  return !deck.exterior && range(deck.bodies[deck.active],fixtures.find(f=>f.type==='core'))<config.reach+1;
+}
+export function powerOrder(g,code) {
+  const {deck,home:s}=g, p=s.power;
+  if (deck.transfer || ![0,2].includes(deck.active)) return;
+  if (code==='KeyP') g.panel=!g.panel;
+  if (deck.active===2 && code==='KeyZ' && !p.vent && nearCore(deck)) p.vent=config.power.ventTime;
+  if (!g.panel && !atConsole(deck,2)) return;
+  if (code==='ArrowUp') p.selected=(p.selected+3)%4;
+  if (code==='ArrowDown') p.selected=(p.selected+1)%4;
+  if (code==='ArrowRight') adjust(s,p.selected,1);
+  if (code==='ArrowLeft') adjust(s,p.selected,-1);
+  if (code==='KeyB') prioritize(s,p.selected);
+  if (code==='KeyX' && deck.active===2) overclock(s);
+}
+
 function tickShip(g,s,foe,dt) {
+  if (s===g.home && (g.deck.active!==2 || !nearCore(g.deck))) s.power.vent=0;
+  const fault=updatePlant(s,dt,g.random);
+  if (fault && s===g.home) tell(g,'Heat fault · '+fault);
+  if (s.parts.Shields.offline) s.shield=0;
   for (const key of ['tube','turn','turnWait','modulation','modWait','scanned']) s[key]=Math.max(0,s[key]-dt);
   const manual = s===g.home && atConsole(g.deck,1);
   s.lock=clamp(s.lock+dt*(manual?c.lockBoost:c.lockRate));
   s.quiet+=dt;
-  if (s.quiet>c.shieldDelay && online(s,'Shields')) s.shield=clamp(s.shield+c.shieldRate*dt,s.maxShield);
-  if (s.stance==='Retreat' && online(s,'Engines')) s.escape=clamp(s.escape+dt/c.escapeTime);
+  if (s.quiet>c.shieldDelay && powered(s,'Shields')) s.shield=clamp(s.shield+c.shieldRate*dt*output(s,1),s.maxShield);
+  if (s.stance==='Retreat' && powered(s,'Engines')) s.escape=clamp(s.escape+dt*output(s,2)/c.escapeTime);
   else if (s.stance!=='Retreat') s.escape=0;
   for (const part of Object.values(s.parts)) {
     if (part.offline && part!==g.enemy.parts.Reactor) {
@@ -133,7 +157,7 @@ function tickShip(g,s,foe,dt) {
       if (part.hp>=part.max*c.reboot) part.offline=false;
     }
   }
-  if (online(s,'Weapons')) s.charge+=dt/(c.interval*(s.mode==='Alpha'?c.alphaTime:1));
+  if (powered(s,'Weapons')) s.charge+=output(s,0)*dt/(c.interval*(s.mode==='Alpha'?c.alphaTime:1));
   if (s.charge>=1) {
     s.charge-=1;
     fire(g,s,foe);
@@ -152,7 +176,7 @@ function step(g,dt,keys) {
     shot.left-=dt;
     if (!shot.torpedo || shot.left>0) continue;
     const defender=shot.from===home?enemy:home;
-    if (online(defender,'Weapons') && g.random()<c.intercept) {
+    if (powered(defender,'Weapons') && g.random()<c.intercept) {
       tell(g,defender===home?'Point defense · torpedo destroyed':'Enemy intercepted torpedo');
     } else {
       hit(g,defender,shot.system,c.torpedoDamage*shot.from.damage);

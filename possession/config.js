@@ -26,6 +26,12 @@ export const config = {
     enemyDamage: 1.08, enemyHP: 1, autoRecovery: 1.4, initialCharge: 0.35,
     minDifficulty: 0.5, maxDifficulty: 2, difficultyStep: 0.1
   },
+  power: {
+    initial:[3,3,2,2], reserved:1, output:14, safe:11, maximum:5, spool:1.25,
+    baseline:[3,3,2,2], extra:2, boostTime:14, boostCooldown:38, boostHeat:2.9,
+    cap:100, warn:70, critical:90, build:1.1, cool:0.6, faultEvery:9,
+    fault:22, burn:46, ventTime:5, ventRate:18, lifeHeal:0.5
+  },
   crew: [
     { name: 'Captain', color: '#ffbf50', x: -1.55, z: -10.1, yaw: 0.04 },
     { name: 'Tactical', color: '#44dacf', x: 2.1, z: -13.7, yaw: 0 },

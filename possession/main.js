@@ -2,7 +2,7 @@ import { config } from './config.js';
 import { possess, look, roomAt } from './deck.js';
 import { createView } from './view.js';
 
-import {createGame,order,tick} from './battle.js';
+import {createGame,order,tick,powerOrder} from './battle.js';
 import {combatHud,endScreen} from './hud.js';
 let game=createGame(), deck=game.deck;
 let started=false;
@@ -28,6 +28,7 @@ const icons = [
 // transfer at the press, even when the previous frame was expensive.
 function selectCrew(index) {
   if (deck.transfer || deck.paused || index === deck.active) return;
+  game.panel=false;
   possess(deck,index);
   previous = performance.now();
   keys.clear();
@@ -144,7 +145,7 @@ window.addEventListener('keydown',e => {
   else if (e.code==='Tab') selectCrew((deck.active+1)%deck.bodies.length);
   else if (e.code==='KeyV') switchView();
   else if (e.code==='KeyH') controls();
-  else { order(game,e.code); keys.add(e.code); }
+  else { powerOrder(game,e.code); order(game,e.code); keys.add(e.code); }
 });
 window.addEventListener('keyup',e => keys.delete(e.code));
 

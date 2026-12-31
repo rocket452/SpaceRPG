@@ -36,3 +36,24 @@ test('captain can escape from the original position',()=>{
   tick(g,config.battle.escapeTime+1);
   assert.equal(g.result,'Escaped');
 });
+
+import {adjust,capacity,effective,powered,overclock} from './power.js';
+import {powerOrder} from './battle.js';
+test('spooling, losing capacity, overclocking and venting',()=>{
+  const g=createGame(),s=g.home;
+  adjust(s,0,1);
+  assert.equal(powered(s,'Weapons'),3);
+  tick(g,2);
+  assert.equal(powered(s,'Weapons'),4);
+  assert.ok(s.power.heat>0);
+  overclock(s);
+  assert.equal(powered(s,'Weapons'),6);
+  s.parts.Reactor.hp/=2;
+  assert.ok(effective(s).reduce((a,b)=>a+b)<=capacity(s)-1);
+  g.deck.active=2;
+  Object.assign(g.deck.bodies[2],{x:1,z:12});
+  powerOrder(g,'KeyZ');
+  assert.equal(powered(s,'Weapons'),0);
+  tick(g,1);
+  assert.equal(s.power.heat,0);
+});
