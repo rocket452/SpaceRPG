@@ -54,19 +54,37 @@ export function addSpace(scene, outside) {
   opponent.position.set(-3,3,-59);
   opponent.rotation.y = -0.54;
   scene.add(opponent);
+  let home;
   if (outside) {
-    const home = ship(false);
+    home = ship(false);
     home.position.set(-4,-2,0);
     home.rotation.y = 1.15;
     home.scale.setScalar(1.3);
     scene.add(home);
   }
+  return [home,opponent];
 }
 
-export function weapons(scene, outside) {
+function maneuver(hull,s,time,enemy) {
+  const base=enemy?-0.54:1.15;
+  const turn=Math.sin(Math.PI*s.turn/config.battle.turn);
+  const weave=s.stance==='Evasive'?Math.sin(time*0.8):0;
+  const side=s.stance==='Protect side'?0.28:0;
+  const approach=s.stance==='Close'?6:-s.escape*8;
+  const sign=enemy?-1:1;
+  const desired=(enemy?-59:0)-sign*approach;
+  const dt=Math.max(0,time-(hull.userData.lastTime??time));
+  hull.userData.lastTime=time;
+  hull.position.z=T.MathUtils.damp(hull.position.z,desired,0.85,dt);
+  hull.position.x=(enemy?-3:-4)+sign*(turn*4+weave*1.75);
+  hull.rotation.set(0.3*turn+weave*0.12,base+sign*(turn*0.65+weave*0.09+side),0,'YXZ');
+}
+
+export function weapons(scene, outside, hulls) {
   const endpoints=[new T.Vector3(-4,-2,0),new T.Vector3(-3,3,-59)];
   if (!outside) endpoints[0].set(-4,1,-19);
   const pool=[];
+  const flashes=endpoints.map((_,i)=>box(scene,i?'#ffceb3':'#cefaff',0,0,0,1,1,1,true));
   const bubbles=endpoints.map((p,i)=>{
     const mesh=new T.Mesh(new T.SphereGeometry(1,24,12),new T.MeshBasicMaterial({
       color:i?'#ff7354':'#5fdfff',transparent:true,depthWrite:false
@@ -80,9 +98,16 @@ export function weapons(scene, outside) {
   return g=>{
     bubbles.forEach((mesh,i)=>{
       const s=i?g.enemy:g.home;
+      if(hulls[i]) {
+        maneuver(hulls[i],s,g.time,i);
+        endpoints[i].copy(hulls[i].position);
+        mesh.position.copy(endpoints[i]);
+        mesh.rotation.copy(hulls[i].rotation);
+      }
       mesh.visible=s.shield>0 && (outside || i===1);
       mesh.material.opacity=0.055+Math.max(0,0.32-s.quiet);
     });
+    for(const flash of flashes) flash.visible=false;
     for(const m of pool) m.visible=false;
     g.shots.forEach((shot,i)=>{
       const mesh=pool[i] ??= box(scene,'#fff',0,0,0,1,1,1,true);
@@ -92,6 +117,13 @@ export function weapons(scene, outside) {
       }
       const from=shot.from===g.home?0:1;
       const start=endpoints[from],end=endpoints[1-from].clone();
+      const age=(shot.torpedo?config.battle.travel:config.battle.beamTime)-shot.left;
+      if(age<config.feedback.muzzle) {
+        const flash=flashes[from];
+        flash.visible=true;
+        flash.position.lerpVectors(start,end,from?0.1:outside?0.17:0.04);
+        flash.scale.setScalar(2.2*(1-age/config.feedback.muzzle));
+      }
       if(shot.miss) end.y+=10;
       mesh.visible=true;
       mesh.material.color.set(shot.torpedo?'#fff49c':from?'#ff7247':'#81eeff');

@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build --base=./",
+    "sim": "node simulate.js",
     "test": "node --test *.test.js"
   },
   "dependencies": { "three": "^0.185.1" },

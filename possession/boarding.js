@@ -71,7 +71,10 @@ function attack(g,b,dt) {
     fault(g,g.home,id,'Conduit');
   } else {
     target.hp=Math.max(0,target.hp-c.wound);
-    if (target===g.deck.bodies[g.deck.active]) g.lastHit=g.time;
+    if (target===g.deck.bodies[g.deck.active]) {
+      g.lastHit=g.time;
+      g.hitFrom={x:b.x,z:b.z};
+    }
   }
 }
 
@@ -95,6 +98,14 @@ function moveCrew(g,dt) {
     body.cool=Math.max(0,(body.cool||0)-dt);
     if(body.reload && (body.reload=Math.max(0,body.reload-dt))===0) body.ammo=c.magazine;
     if(i===g.deck.active || !body.hp) return;
+    if(body===g.patient) {
+      body.busy=true;
+      body.task='With medic';
+      const medic=g.deck.bodies[3];
+      if(distance(body,medic)>c.follow) walk(body,medic,dt,config.sprint);
+      if(closeTo(body,medic)) body.hp=Math.min(config.damage.crewHP,body.hp+dt*c.heal);
+      return;
+    }
     const foe=closest(g.boarders,body);
     if (foe && i===3) {
       body.busy=true;
@@ -125,12 +136,10 @@ export function boardTick(g,dt,keys) {
   if(!g.boarded && (g.enemy.hull/g.enemy.maxHull<=c.threshold || g.time>=c.arrival)) board(g);
   for(const b of g.boarders) attack(g,b,dt);
   g.boarders=g.boarders.filter(b=>b.hp>0);
-  moveCrew(g,dt);
   const {deck}=g;
-  if(deck.active===3 && !deck.exterior && !deck.transfer && keys.has('KeyF')) {
-    const ally=patient(deck);
-    if(ally) ally.hp=Math.min(config.damage.crewHP,ally.hp+dt*c.heal);
-  }
+  const tending=deck.active===3 && deck.bodies[3].hp && !deck.exterior && !deck.transfer && keys.has('KeyF');
+  g.patient=tending?(g.patient?.hp?g.patient:patient(deck)):null;
+  moveCrew(g,dt);
 }
 
 export function rifleOrder(g,code) {

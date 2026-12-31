@@ -14,7 +14,7 @@ test('shields absorb first, damage passes through, reactor loss ends the duel',(
   hit(g,g.enemy,'Weapons',40);
   assert.equal(g.enemy.hull,g.enemy.maxHull);
   g.enemy.shield=0;
-  hit(g,g.enemy,'Reactor',700);
+  hit(g,g.enemy,'Reactor',g.enemy.parts.Reactor.max/config.battle.systemShare+1);
   tick(g,0.05);
   assert.equal(g.result,'Victory');
 });
@@ -78,7 +78,7 @@ test('fire spreads, a local jury-rig restores service, and a breach drains oxyge
   fault(g,g.home,'Shields','Breach');
   g.deck.active=2;
   g.deck.bodies[3].busy=true;
-  for(let i=0;i<480;i++) damageControl(g,0.05,new Set());
+  for(let i=0;i<config.damage.spread*20+2;i++) damageControl(g,0.05,new Set());
   assert.ok(g.rooms.Corridor.fire && g.rooms.Bridge.oxygen<0.1);
   g.deck.active=3;
   for(let i=0;i<48;i++) damageControl(g,0.05,new Set(['KeyJ']));
@@ -97,7 +97,7 @@ test('terminal rejects unapproved uploads, supports abbreviations and transfers 
   terminalTick(g,1,new Set());
   assert.equal(g.terminal.upload.progress,0);
   g.deck.active=0;
-  tick(g,18);
+  tick(g,config.terminal.aiCommand*2+0.1);
   assert.ok(g.enemy.primed || g.enemy.outage);
 });
 test('siphon diverts power, full trace triggers an infection that can be purged',()=>{
@@ -161,4 +161,45 @@ test('Security vents the airlock, including its occupants',()=>{
   tick(g,0.5);
   assert.equal(g.boarders.length,0);
   assert.equal(g.rooms.Airlock.oxygen,0);
+});
+
+test('Security can escort a wounded crewmate, then release them to their station',()=>{
+  const g=createGame(),deck=g.deck;
+  deck.active=3;
+  Object.assign(deck.bodies[0],{x:0.5,z:-1.7,hp:24});
+  tick(g,0.5,new Set(['KeyF','KeyD']));
+  assert.equal(g.patient,deck.bodies[0]);
+  assert.ok(g.patient.hp>30);
+  assert.ok(g.patient.z> -1);
+  tick(g,0.1);
+  assert.equal(g.patient,null);
+});
+
+test('a power cut, a vent and a weapons hit interrupt automatic fire',()=>{
+  for(const reason of ['Conduit','Vent','Offline']) {
+    const g=createGame();
+    g.home.charge=1;
+    if(reason==='Conduit') fault(g,g.home,'Weapons','Conduit');
+    if(reason==='Offline') g.home.parts.Weapons.offline=true;
+    if(reason==='Vent') {
+      g.deck.active=2;
+      Object.assign(g.deck.bodies[2],points.Reactor);
+      powerOrder(g,'KeyZ');
+    }
+    tick(g,0.1);
+    assert.equal(g.shots.length,0);
+  }
+});
+
+test('Engineer can physically purge an infection and a delayed upload can be purged by the enemy',()=>{
+  const g=createGame();
+  g.deck.active=2;
+  g.terminal.counter={id:'Reactor',left:10,reset:0};
+  g.terminal.pending={payload:'siphon',left:config.terminal.maxDelay};
+  Object.assign(g.deck.bodies[2],points.Reactor);
+  tick(g,config.terminal.resetTime+0.1,new Set(['KeyC']));
+  assert.equal(g.terminal.counter,null);
+  tick(g,config.terminal.enemyPurge);
+  assert.equal(g.terminal.pending,null);
+  assert.ok(!g.home.siphon);
 });

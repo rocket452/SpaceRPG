@@ -128,7 +128,7 @@ export function command(g,text,ai=false) {
 
 function aiType(g) {
   const t=g.terminal;
-  if(t.counter) return command(g,'purge '+words(t.counter.id),true);
+  if(t.counter) return;
   if(t.cooldown || t.pending) return;
   if(t.trace>c.cap-c.penalty*2) return command(g,'purge trace',true);
   if(!t.channel) return command(g,'scan weapons',true);

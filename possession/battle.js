@@ -1,6 +1,6 @@
 import {boardTick,casualties} from './boarding.js';
 import {terminalState,terminalTick} from './terminal.js';
-import {damageState,damageControl,fault,rooms} from './damage.js';
+import {damageState,damageControl,fault,rooms,points} from './damage.js';
 import {plant, powered, circuits, adjust, prioritize, updatePlant, overclock} from './power.js';
 import { config } from './config.js';
 import { advance, createDeck, fixtures } from './deck.js';
@@ -71,7 +71,7 @@ export function order(g,code) {
   }
   if(deck.active>1) return;
   if (code==='KeyT') target(s,next(systems,s.target));
-  if (code==='KeyF') s.mode=next(modes,s.mode);
+  if (code==='KeyF') changeMode(s,next(modes,s.mode));
   if (code==='KeyG' && !launch(g,s)) tell(g,'Tube empty, reloading or offline');
   if (deck.active===0) {
     if (code==='KeyQ') s.stance=next(stances,s.stance);
@@ -91,18 +91,28 @@ export function order(g,code) {
   }
 }
 
+function changeMode(s,mode) {
+  // Convert charge back to seconds first, so switching to Alpha cannot bypass its wind-up.
+  const duration=m=>m==='Alpha'?c.alphaTime:1;
+  s.charge=Math.min(1,s.charge*duration(s.mode)/duration(mode));
+  s.mode=mode;
+}
 function decide(g,s,foe) {
   const pick = list=>list[Math.floor(g.random()*list.length)];
   target(s,pick(['Weapons','Shields','Reactor','Engines','Reactor','Life Support']));
   s.stance=pick(['Close','Evasive','Hold range','Protect side']);
-  s.mode=pick(modes);
-  prioritize(s,foe.shield>s.shield?0:1);
+  changeMode(s,pick(foe.shield>foe.maxShield*c.volleyAt?modes.slice(0,2):modes));
+  const priority=s.shield<s.maxShield*c.volleyAt && s.power.demand[0]>=c.aiWeapons ? 1 : 0;
+  if(s.power.demand[priority]<c.aiWeapons) prioritize(s,priority);
   if (foe.shield<foe.maxShield*c.volleyAt || !online(foe,'Weapons')) launch(g,s);
 }
 
 export function hit(g,defender,key,damage,disable=false) {
   defender.quiet=0;
-  if (defender===g.home) g.lastHit=g.time;
+  if (defender===g.home) {
+    g.lastHit=g.time;
+    g.hitFrom=defender.shield>=damage?{x:0,z:-59}:points[key];
+  }
   const efficiency = defender.modulation>0 ? c.modAbsorb : 1;
   const absorbed = Math.min(defender.shield,damage*efficiency);
   defender.shield-=absorbed;
@@ -132,7 +142,10 @@ function fire(g,s,foe) {
   hit(g,foe,s.target,c.damage*s.damage*power*weak*(close?c.closeBonus:1),s.mode==='Disabling');
 }
 
-const output=(s,i)=>powered(s,circuits[i])/config.power.baseline[i];
+function output(s,i) {
+  const ratio=powered(s,circuits[i])/config.power.baseline[i];
+  return ratio>1 ? 1+(ratio-1)*c.highDraw : ratio;
+}
 export function nearCore(deck) {
   return !deck.exterior && range(deck.bodies[deck.active],fixtures.find(f=>f.type==='core'))<config.reach+1;
 }
@@ -169,7 +182,7 @@ function tickShip(g,s,foe,dt) {
   if (s.stance==='Retreat' && powered(s,'Engines')) s.escape=clamp(s.escape+dt*output(s,2)/c.escapeTime);
   else if (s.stance!=='Retreat') s.escape=0;
   if (powered(s,'Weapons')) s.charge+=output(s,0)*dt/(c.interval*(s.mode==='Alpha'?c.alphaTime:1));
-  if (s.charge>=1) {
+  if (s.charge>=1 && powered(s,'Weapons')) {
     s.charge-=1;
     fire(g,s,foe);
     if(s.primed>0) {
@@ -188,7 +201,16 @@ function step(g,dt,keys) {
   terminalTick(g,dt,keys);
   if ((g.decision-=dt)<=0) {
     decide(g,enemy,home);
+    if(g.autoplay && !deck.transfer && atConsole(deck,0)) decide(g,home,enemy);
     g.decision=c.decision;
+  }
+  // The enemy can anticipate a charged volley, but cannot evade a torpedo.
+  if(enemy.shield>=enemy.maxShield*c.volleyAt && !enemy.modWait && home.charge>=c.enemyModAt && powered(enemy,'Shields')) {
+    enemy.modulation=c.modTime;
+    enemy.modWait=c.modCooldown;
+  } else if(enemy.shield<enemy.maxShield*c.volleyAt && !enemy.turnWait && home.charge>=c.enemyTurnAt && powered(enemy,'Engines')) {
+    enemy.turn=c.turn;
+    enemy.turnWait=c.turnCooldown;
   }
   for (const shot of g.shots) {
     shot.left-=dt;

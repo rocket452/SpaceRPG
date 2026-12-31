@@ -130,3 +130,19 @@ nav small { font-size:11px }
 nav button:disabled { opacity:.48; cursor:default }
 #ammo { position:absolute; right:6vw; bottom:26vh; padding:9px 14px; border-radius:6px; background:#0b202eee }
 #ammo:empty { display:none }
+#impact { position:absolute; left:50%; top:50%; width:124px; height:124px; border-radius:50%; border:5px solid transparent; border-top-color:#ff725a; filter:drop-shadow(0 0 6px #f43b21) }
+main:has(#transfer:not([hidden]))::before { content:""; position:absolute; inset:0; opacity:var(--fade); background:radial-gradient(ellipse,transparent 25%,color-mix(in srgb,var(--link) 44%,transparent)) }
+#keys { width:min(380px,96vw); font-size:13px; top:12vh }
+#keys div { margin:4px 0 }
+nav button { padding:10px 8px; gap:6px }
+nav small { white-space:nowrap }
+#plant:has(.gridrow) ~ #alerts { top: auto; bottom:20vh; right:auto; left:24px; max-height:32vh }
+#alerts div { padding:2px 0 }
+#alerts { max-height:50vh }
+#ammo { right:auto; left:5vw; bottom:21vh }
+@media(max-height:700px) {
+  #orders,#alerts,#plant,#keys { zoom:.82 }
+  #plant:has(.gridrow) ~ #alerts { bottom:24vh }
+  #notice { bottom:37% }
+  #near { bottom:30% }
+}

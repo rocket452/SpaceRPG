@@ -27,13 +27,11 @@ const icons = [
   '<path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z"/><path d="M12 8v8m-4-4h8"/>'
 ].map(shape => '<svg aria-hidden="true" viewBox="0 0 24 24">'+shape+'</svg>');
 
-// A key press can fall anywhere between two rendered frames. Start timing the
-// transfer at the press, even when the previous frame was expensive.
 function selectCrew(index) {
-  if (!started || game.result || game.terminal.open || deck.transfer || deck.paused || index === deck.active) return;
+  if (!started || game.result || game.terminal.open || deck.transfer || deck.paused || !deck.bodies[index]?.hp || index === deck.active) return;
   game.panel=false;
   possess(deck,index);
-  previous = performance.now();
+  tone(330,990,0.38);
   keys.clear();
 }
 
@@ -75,6 +73,8 @@ function updateHud() {
       find('#transferText').textContent = 'Transferring to '+role.name;
       message.style.setProperty('--dest',role.color);
     }
+    document.body.style.setProperty('--link',config.crew[transfer.to].color);
+    document.body.style.setProperty('--fade',Math.sin(Math.PI*transfer.left/config.transfer));
     find('#progress i').style.transform = 'scaleX('+(1-transfer.left/config.transfer)+')';
   }
   message.hidden = !transfer;
@@ -126,6 +126,7 @@ window.addEventListener('blur',() => keys.clear());
 function openTerminal() {
   keys.clear();
   game.terminal.open=true;
+  find('#keys').hidden=true;
   if(locked()) document.exitPointerLock();
   renderTerminal(game);
   find('#input').focus();
@@ -139,7 +140,7 @@ bindTerminal(()=>game,()=>{
 canvas.addEventListener('mousedown',e=>{
   if(started && e.button===0 && (locked() || dragMode) && rifleOrder(game,'Shoot')) tone(220,42,0.15,0.14);
 });
-canvas.onclick = ()=>{ if(!game.terminal.open) enter(); };
+canvas.onclick = ()=>{ if(!game.terminal.open && !locked() && !dragMode) enter(); };
 find('#enter').onclick = enter;
 find('#resume').onclick = enter;
 function switchView() {
@@ -177,7 +178,15 @@ function frame() {
   previous = now;
   if (started && !game.result) {
     const typing=game.terminal.open;
+    const lastHit=game.lastHit;
     tick(game,elapsed,keys);
+    if (game.lastHit!==lastHit) tone(135,40,0.26,0.13);
+    for(const shot of game.shots) {
+      if(shot.audible) continue;
+      shot.audible=true;
+      if(shot.torpedo) tone(90,540,0.55);
+      else tone(shot.from===game.home?720:490,105,0.33,0.035);
+    }
     if(typing && !game.terminal.open) {
       find('#input').blur();
       find('#enter').textContent='Return to crew';
@@ -185,6 +194,7 @@ function frame() {
     }
     if (game.alarm) { tone(620,390,0.45); game.alarm=false; }
     if (game.result) {
+      find('#keys').hidden=true;
       find('#enter').hidden=true;
       if (locked()) document.exitPointerLock();
       game.terminal.open=false;

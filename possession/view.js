@@ -36,11 +36,11 @@ export function createView(canvas) {
   const renderer = new T.WebGLRenderer({canvas,antialias:true});
   const camera = new T.PerspectiveCamera(config.fieldOfView,1,0.04,300);
   const inside = new T.Scene(), outside = new T.Scene();
-  addSpace(inside,false);
-  addSpace(outside,true);
+  const bridgeShips=addSpace(inside,false);
+  const fleet=addSpace(outside,true);
   buildInterior(inside);
-  const displayHazards=hazards(inside,outside);
-  const bridgeFire=weapons(inside,false), spaceFire=weapons(outside,true);
+  const displayHazards=hazards(inside,fleet[0]);
+  const bridgeFire=weapons(inside,false,bridgeShips), spaceFire=weapons(outside,true,fleet);
   const rifle=new T.Group();
   camera.add(rifle);
   inside.add(camera);
@@ -70,6 +70,14 @@ export function createView(canvas) {
   resize();
   window.addEventListener('resize',resize);
 
+  function impact(g) {
+    if (g.lastHit===undefined) return;
+    const age=g.time-g.lastHit;
+    const amplitude=config.feedback.angle*Math.max(0,1-age/config.feedback.shake);
+    camera.rotateX(amplitude*Math.sin(age*74));
+    camera.rotateZ(amplitude*Math.sin(age*53));
+  }
+
   return function draw(g) {
     const {deck}=g;
     displayHazards(g);
@@ -80,6 +88,9 @@ export function createView(canvas) {
       const distance = Math.max(52,50/camera.aspect);
       camera.position.set(distance*0.75,distance*0.53,distance*0.7-25);
       camera.lookAt(-3,0,-25);
+      impact(g);
+      // The camera carries the rifle inside. The exterior scene cannot update its parent.
+      camera.updateMatrixWorld(true);
       renderer.render(outside,camera);
       return;
     }
@@ -106,6 +117,7 @@ export function createView(canvas) {
     rifle.rotation.x=active.reload?-0.6:0;
     muzzle.visible=g.time-active.fired<0.1;
     rifle.position.z=muzzle.visible?-0.38:-0.46;
+    impact(g);
     renderer.render(inside,camera);
   };
 }
