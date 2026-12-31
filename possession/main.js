@@ -1,3 +1,4 @@
+import {nextLiving,rifleOrder} from './boarding.js';
 import {enableAudio,tone} from './audio.js';
 import { config } from './config.js';
 import { possess, look, roomAt } from './deck.js';
@@ -135,6 +136,9 @@ bindTerminal(()=>game,()=>{
   renderTerminal(game);
   enter();
 });
+canvas.addEventListener('mousedown',e=>{
+  if(started && e.button===0 && (locked() || dragMode) && rifleOrder(game,'Shoot')) tone(220,42,0.15,0.14);
+});
 canvas.onclick = ()=>{ if(!game.terminal.open) enter(); };
 find('#enter').onclick = enter;
 find('#resume').onclick = enter;
@@ -159,10 +163,10 @@ window.addEventListener('keydown',e => {
   if (deck.paused) return;
   if(e.code==='KeyC' && !deck.transfer && atConsole(deck,1)) {e.preventDefault();return openTerminal();}
   if (/^Digit[1-4]$/.test(e.code)) selectCrew(Number(e.code.at(-1))-1);
-  else if (e.code==='Tab') selectCrew((deck.active+1)%deck.bodies.length);
+  else if (e.code==='Tab') selectCrew(nextLiving(deck));
   else if (e.code==='KeyV') switchView();
   else if (e.code==='KeyH') controls();
-  else { powerOrder(game,e.code); order(game,e.code); keys.add(e.code); }
+  else { if(rifleOrder(game,e.code)) return; powerOrder(game,e.code); order(game,e.code); keys.add(e.code); }
 });
 window.addEventListener('keyup',e => keys.delete(e.code));
 
@@ -172,9 +176,16 @@ function frame() {
   const elapsed = Math.max(0,(now-previous)/1000);
   previous = now;
   if (started && !game.result) {
+    const typing=game.terminal.open;
     tick(game,elapsed,keys);
+    if(typing && !game.terminal.open) {
+      find('#input').blur();
+      find('#enter').textContent='Return to crew';
+      find('#enter').hidden=false;
+    }
     if (game.alarm) { tone(620,390,0.45); game.alarm=false; }
     if (game.result) {
+      find('#enter').hidden=true;
       if (locked()) document.exitPointerLock();
       game.terminal.open=false;
       endScreen(game,restart);

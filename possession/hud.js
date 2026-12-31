@@ -1,4 +1,5 @@
-import {problems,rooms,closestJob} from './damage.js';
+import {rack,patient} from './boarding.js';
+import {problems,rooms,closestJob,closeTo} from './damage.js';
 import {roomAt} from './deck.js';
 import {capacity,total,circuits,effective} from './power.js';
 import {config} from './config.js';
@@ -90,7 +91,9 @@ function damageHud(g) {
   const {active,bodies,exterior}=g.deck;
   const body=bodies[active];
   bodies.forEach((b,i)=>{
-    const task=i===active?'You':b.task;
+    const slot=find('nav button:nth-child('+(i+1)+')');
+    slot.disabled=!b.hp;
+    const task=!b.hp?'Lost':i===active?'You':b.task;
     show('nav button:nth-child('+(i+1)+') small',roomAt(b)+' · '+Math.ceil(b.hp)+' HP<br>'+task);
   });
   const air=g.rooms[roomAt(body)].oxygen;
@@ -103,11 +106,18 @@ function damageHud(g) {
   });
   const counter=g.terminal.counter;
   if(counter) list.unshift('Purge '+counter.id+' · '+Math.ceil(counter.left)+'s<br>Engineer · hold C at system');
+  if(g.boarders.length) {
+    const places=new Set(g.boarders.map(roomAt));
+    list.unshift('Boarders · '+g.boarders.length+'<br>'+[...places].join(', '));
+  }
   if(air<1) list.unshift('Oxygen '+percent(air));
   show('#alerts',list.join(''));
   const job=closestJob(g,body);
   let prompt='';
   if(g.work) prompt=(g.work.quick?'Jury-rig':'Repair')+' · '+g.work.id+' '+percent(g.work.progress);
   else if(job) prompt=job.id+' · Hold J to jury-rig · Hold R to repair';
+  if(!body.rifle && closeTo(body,rack)) prompt='E · Take rifle';
+  if(active===3 && patient(g.deck)) prompt='Hold F · Treat crew';
   show('#near',exterior?'':prompt);
+  show('#ammo',body.rifle && !exterior?(body.reload?'Reloading…':body.ammo+' / '+config.boarding.magazine+'　L · Reload'):'');
 }

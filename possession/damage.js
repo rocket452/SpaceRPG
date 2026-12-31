@@ -149,4 +149,12 @@ export function damageControl(g,dt,keys) {
   }
   environment(g,dt);
   crewRepairs(g,dt,keys);
+  if (!g.deck.bodies[2].hp) {
+    const item=problems(g)[0];
+    if (item) {
+      const part=g.home.parts[item.id] || g.rooms.Corridor;
+      part.ai=(part.ai||0)+dt*config.boarding.fallback/c.repairTime;
+      if(part.ai>=1) {complete(g,item,false);part.ai=0;}
+    }
+  }
 }

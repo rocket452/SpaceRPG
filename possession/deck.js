@@ -55,7 +55,7 @@ export function createDeck() {
 }
 
 export function possess(deck, index) {
-  if (deck.paused || deck.transfer || !deck.bodies[index] || index === deck.active) return;
+  if (deck.paused || deck.transfer || !deck.bodies[index]?.hp || index === deck.active) return;
   deck.transfer = { to: index, left: config.transfer };
 }
 
@@ -101,7 +101,7 @@ export function advance(deck, dt, keys) {
   const length = speed * dt / Math.hypot(forward, right);
   const c = Math.cos(body.yaw), s = Math.sin(body.yaw);
   const r = config.radius;
-  const others = deck.bodies.filter(b => b !== body).map(({x, z}) => ({
+  const others = deck.bodies.filter(b => b !== body && b.hp>0).map(({x, z}) => ({
     x1: x-r, x2: x+r, z1: z-r, z2: z+r
   }));
   const obstacles = solids.concat(others);

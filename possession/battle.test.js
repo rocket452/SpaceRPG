@@ -116,3 +116,49 @@ test('siphon diverts power, full trace triggers an infection that can be purged'
   assert.ok(command(g,'purge '+g.terminal.counter.id));
   assert.equal(g.terminal.counter,null);
 });
+
+import {board,casualties,rifleOrder,rack} from './boarding.js';
+import {possess} from './deck.js';
+test('one boarding party, hitscan respects walls, cooldown and reload',()=>{
+  const g=createGame({random:()=>0.5});
+  board(g);
+  board(g);
+  assert.equal(g.boarders.length,3);
+  const b=g.deck.bodies[0];
+  Object.assign(b,rack,{yaw:0});
+  assert.ok(rifleOrder(g,'KeyE'));
+  Object.assign(b,{x:0,z:6});
+  const foe=g.boarders[0];
+  Object.assign(foe,{x:0,z:3});
+  rifleOrder(g,'Shoot');
+  assert.equal(foe.hp,config.boarding.hp);
+  Object.assign(b,{z:4});
+  b.cool=0;
+  rifleOrder(g,'Shoot');
+  rifleOrder(g,'Shoot');
+  assert.equal(foe.hp,config.boarding.hp-config.boarding.damage);
+  rifleOrder(g,'KeyL');
+  tick(g,2);
+  assert.equal(b.ammo,config.boarding.magazine);
+});
+test('loss transfers control, blocks dead crew, ends on last death',()=>{
+  const g=createGame();
+  g.deck.bodies[0].hp=0;
+  casualties(g);
+  assert.equal(g.deck.active,1);
+  possess(g.deck,0);
+  assert.equal(g.deck.transfer,null);
+  for(const b of g.deck.bodies) b.hp=0;
+  casualties(g);
+  assert.equal(g.result,'Crew lost');
+});
+test('Security vents the airlock, including its occupants',()=>{
+  const g=createGame();
+  g.boarded=true;
+  g.boarders.push({hp:50,x:1,z:3,wait:1});
+  g.deck.active=3;
+  order(g,'KeyE');
+  tick(g,0.5);
+  assert.equal(g.boarders.length,0);
+  assert.equal(g.rooms.Airlock.oxygen,0);
+});

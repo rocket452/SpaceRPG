@@ -27,7 +27,7 @@ function crewModel({color, name}, index) {
   tag.position.y = 2.18;
   group.add(tag);
   box(tag,'#0c1929',0,0,0,1.16,0.27,0.008,true);
-  label(tag,(index+1)+'   '+name,0,0,0.009,1.02,0.195,color);
+  label(tag,index<0?name:(index+1)+'   '+name,0,0,0.009,1.02,0.195,color);
   batch(group);
   return {group,tag};
 }
@@ -41,7 +41,24 @@ export function createView(canvas) {
   buildInterior(inside);
   const displayHazards=hazards(inside,outside);
   const bridgeFire=weapons(inside,false), spaceFire=weapons(outside,true);
+  const rifle=new T.Group();
+  camera.add(rifle);
+  inside.add(camera);
+  rifle.position.set(0.26,-0.23,-0.46);
+  box(rifle,'#223048',0,0,0,0.16,0.18,0.55);
+  box(rifle,'#7893a0',0,0.04,-0.32,0.14,0.12,0.3);
+  box(rifle,'#90f6ff',0,0.11,-0.02,0.04,0.025,0.15,true);
+  const muzzle=box(rifle,'#ffd683',0,0.02,-0.58,0.17,0.14,0.22,true);
+  box(inside,'#152337',-2.13,1.5,0.53,0.1,0.88,1.24);
+  label(inside,'RIFLES',-2.06,1.67,0.53,1,0.25,'#ffe198',Math.PI/2);
+  box(inside,'#adb8c1',-2.04,1.38,0.53,0.12,0.13,0.92);
+  box(inside,'#adb8c1',-2.04,1.26,0.79,0.12,0.25,0.11);
   const crew = config.crew.map(crewModel);
+  const hostiles=Array.from({length:config.boarding.maximum},()=>{
+    const actor=crewModel({color:'#ff5037',name:'Boarder'},-1);
+    inside.add(actor.group);
+    return actor;
+  });
   crew.forEach(({group}) => inside.add(group));
 
   function resize() {
@@ -71,11 +88,24 @@ export function createView(canvas) {
     camera.rotation.set(active.pitch,-active.yaw,0,'YXZ');
     crew.forEach(({group,tag},i) => {
       const body = deck.bodies[i];
-      group.visible = i !== deck.active;
+      group.visible = i !== deck.active && body.hp>0;
       group.position.set(body.x,0,body.z);
       group.rotation.y = -body.yaw;
       tag.rotation.y = body.yaw-active.yaw;
     });
+    hostiles.forEach(({group,tag},i)=>{
+      const b=g.boarders[i];
+      group.visible=!!b?.hp;
+      if (!b) return;
+      group.position.set(b.x,0,b.z);
+      group.rotation.y=-b.yaw;
+      group.scale.y=g.time-b.hit<0.15?0.88:1;
+      tag.rotation.y=b.yaw-active.yaw;
+    });
+    rifle.visible=!!active.rifle;
+    rifle.rotation.x=active.reload?-0.6:0;
+    muzzle.visible=g.time-active.fired<0.1;
+    rifle.position.z=muzzle.visible?-0.38:-0.46;
     renderer.render(inside,camera);
   };
 }

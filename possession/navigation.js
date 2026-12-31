@@ -4,8 +4,8 @@ import {solids} from './deck.js';
 export const distance=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z);
 
 // Segment vs expanded floor-plan rectangles. Radius zero is a line of sight.
-export function clear(a,b,r=0) {
-  for(const wall of solids) {
+export function clear(a,b,r=0,boxes=solids) {
+  for(const wall of boxes) {
     let entry=0,exit=1;
     for(const axis of ['x','z']) {
       const delta=b[axis]-a[axis];

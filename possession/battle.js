@@ -1,3 +1,4 @@
+import {boardTick,casualties} from './boarding.js';
 import {terminalState,terminalTick} from './terminal.js';
 import {damageState,damageControl,fault,rooms} from './damage.js';
 import {plant, powered, circuits, adjust, prioritize, updatePlant, overclock} from './power.js';
@@ -31,7 +32,7 @@ function newShip(scale, damage) {
 export function createGame({hp=c.enemyHP,damage=c.enemyDamage,random=Math.random}={}) {
   const home = newShip(1,1), enemy = newShip(hp,damage);
   return {deck:createDeck(),home,enemy,random,settings:{hp,damage},
-    terminal:terminalState(),rooms:damageState(),ventRoom:3,time:0,decision:c.firstDecision,shots:[],result:'',notice:'',noticeUntil:0,
+    boarded:false,boarders:[],terminal:terminalState(),rooms:damageState(),ventRoom:3,time:0,decision:c.firstDecision,shots:[],result:'',notice:'',noticeUntil:0,
     weak:systems[Math.floor(random()*systems.length)]};
 }
 
@@ -161,7 +162,8 @@ function tickShip(g,s,foe,dt) {
   s.stolen=s===g.enemy && s.siphon>0?config.terminal.stolen:0;
   s.received=s===g.home && s.siphon>0?config.terminal.stolen:0;
   const manual = s===g.home && atConsole(g.deck,1);
-  s.lock=clamp(s.lock+dt*(manual?c.lockBoost:c.lockRate));
+  const tactical=s===g.enemy || g.deck.bodies[1].hp ? 1 : config.boarding.fallback;
+  s.lock=clamp(s.lock+dt*(manual?c.lockBoost:c.lockRate)*tactical);
   s.quiet+=dt;
   if (s.quiet>c.shieldDelay && powered(s,'Shields')) s.shield=clamp(s.shield+c.shieldRate*dt*output(s,1),s.maxShield);
   if (s.stance==='Retreat' && powered(s,'Engines')) s.escape=clamp(s.escape+dt*output(s,2)/c.escapeTime);
@@ -200,7 +202,10 @@ function step(g,dt,keys) {
     }
   }
   g.shots=g.shots.filter(shot=>shot.left>0);
+  boardTick(g,dt,keys);
   damageControl(g,dt,keys);
+  casualties(g);
+  if(g.result) return;
   tickShip(g,home,enemy,dt);
   tickShip(g,enemy,home,dt);
   if (!home.hull) g.result='Hull destroyed';

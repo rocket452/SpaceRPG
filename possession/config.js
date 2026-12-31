@@ -45,6 +45,13 @@ export const config = {
     siphonTime:20, stolen:2, outage:16, cooldown:24, counterTime:22, resetTime:3,
     logSize:40, shake:0.35
   },
+  boarding: {
+    threshold:0.61, arrival:130, minimum:2, maximum:3, hp:72, speed:2.2,
+    grace:3, reach:1.25, interval:1.8, wound:12, sabotage:15,
+    securityRange:7, securityInterval:1.8, securityDamage:8, panic:5.8, heal:20,
+    magazine:10, damage:36, spread:0.022, recoil:0.026, intervalRifle:0.23,
+    reload:1.8, width:0.4, height:1.85, fallback:0.22
+  },
   crew: [
     { name: 'Captain', color: '#ffbf50', x: -1.55, z: -10.1, yaw: 0.04 },
     { name: 'Tactical', color: '#44dacf', x: 2.1, z: -13.7, yaw: 0 },
