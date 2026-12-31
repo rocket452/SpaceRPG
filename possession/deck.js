@@ -1,0 +1,110 @@
+import { config } from './config.js';
+
+// The view builds bulkheads and furniture from these same footprints.
+export const walls = [];
+function wall(x1, z1, x2, z2) {
+  walls.push({ x1, z1, x2, z2 });
+}
+
+wall(-7.3, -18, -7, 18);
+wall(7, -18, 7.3, 18);
+wall(-7.3, -18.3, 7.3, -18);
+wall(-7.3, 18, 7.3, 18.3);
+for (const z of [-8, 8]) {
+  wall(-7, z - 0.15, -1.65, z + 0.15);
+  wall(1.65, z - 0.15, 7, z + 0.15);
+}
+// Two cross passages connect the side corridors around the central rooms.
+for (const z of [-4.8, 1.5]) {
+  wall(-3.7, z - 0.15, -1.45, z + 0.15);
+  wall(1.45, z - 0.15, 3.7, z + 0.15);
+}
+wall(-3.7, -4.8, -3.4, -3.1);
+wall(-3.7, -0.3, -3.4, 4.95);
+wall(3.4, -4.8, 3.7, 1.9);
+wall(3.4, 4.6, 3.7, 4.95);
+wall(-3.7, 4.65, 3.7, 4.95);
+
+export const fixtures = [
+  { type: 'console', role: 0, x: -1.55, z: -11.65, w: 2.5, d: 0.9 },
+  { type: 'console', role: 1, x: 2.1, z: -15.25, w: 2.5, d: 0.9 },
+  { type: 'console', role: 2, x: -2.6, z: 13.95, w: 2.5, d: 0.9 },
+  { type: 'console', role: 3, x: 2.98, z: -1.7, w: 0.84, d: 2.5 },
+  { type: 'core', x: 1.7, z: 14.3, w: 2.8, d: 2.8 },
+  { type: 'locker', x: -2.76, z: 0.53, w: 1.2, d: 1.4 },
+  { type: 'locker', x: -5.9, z: 15.4, w: 1.6, d: 4 },
+  { type: 'locker', x: 5.9, z: 15.4, w: 1.6, d: 4 }
+];
+
+export function roomAt({x, z}) {
+  if (z < -8) return 'Bridge';
+  if (z > 8) return 'Engineering';
+  if (Math.abs(x) < 3.7 && z > -4.8 && z < 4.8) return z < 1.5 ? 'Armory' : 'Airlock';
+  return 'Corridor';
+}
+
+const solids = walls.concat(fixtures.map(({x, z, w, d}) => ({
+  x1: x - w / 2, x2: x + w / 2, z1: z - d / 2, z2: z + d / 2
+})));
+
+export function createDeck() {
+  return {
+    bodies: config.crew.map(({x, z, yaw}) => ({x, z, yaw, pitch: 0})),
+    active: 0, transfer: null, exterior: false, paused: false
+  };
+}
+
+export function possess(deck, index) {
+  if (deck.paused || deck.transfer || !deck.bodies[index] || index === deck.active) return;
+  deck.transfer = { to: index, left: config.transfer };
+}
+
+export function look(deck, dx, dy) {
+  if (deck.exterior || deck.transfer || deck.paused) return;
+  const body = deck.bodies[deck.active];
+  body.yaw += dx * config.sensitivity;
+  body.pitch = Math.max(-config.pitchLimit, Math.min(config.pitchLimit, body.pitch - dy * config.sensitivity));
+}
+
+// Sweep one axis at a time. Stop exactly at contact and slide along the other axis.
+function slide(body, axis, amount, obstacles) {
+  if (!amount) return;
+  const other = axis === 'x' ? 'z' : 'x';
+  const r = config.radius;
+  let end = body[axis] + amount;
+  for (const box of obstacles) {
+    if (body[other] <= box[other + '1'] - r || body[other] >= box[other + '2'] + r) continue;
+    const near = box[axis + '1'] - r;
+    const far = box[axis + '2'] + r;
+    if (amount > 0 && body[axis] <= near) end = Math.min(end, near);
+    if (amount < 0 && body[axis] >= far) end = Math.max(end, far);
+  }
+  body[axis] = end;
+}
+
+export function advance(deck, dt, keys) {
+  if (deck.paused) return;
+  if (deck.transfer) {
+    deck.transfer.left -= dt;
+    if (deck.transfer.left <= 1e-8) {
+      deck.active = deck.transfer.to;
+      deck.transfer = null;
+    }
+    return;
+  }
+  if (deck.exterior) return;
+  const body = deck.bodies[deck.active];
+  const forward = keys.has('KeyW') - keys.has('KeyS');
+  const right = keys.has('KeyD') - keys.has('KeyA');
+  if (!forward && !right) return;
+  const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? config.sprint : config.walk;
+  const length = speed * dt / Math.hypot(forward, right);
+  const c = Math.cos(body.yaw), s = Math.sin(body.yaw);
+  const r = config.radius;
+  const others = deck.bodies.filter(b => b !== body).map(({x, z}) => ({
+    x1: x-r, x2: x+r, z1: z-r, z2: z+r
+  }));
+  const obstacles = solids.concat(others);
+  slide(body, 'x', length * (forward*s + right*c), obstacles);
+  slide(body, 'z', length * (right*s - forward*c), obstacles);
+}
