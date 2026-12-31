@@ -4,7 +4,8 @@ import {prioritize} from './power.js';
 import {possess} from './deck.js';
 import {rifleOrder,rack} from './boarding.js';
 import {route,clear,distance} from './navigation.js';
-import {closestJob} from './damage.js';
+import {problems} from './damage.js';
+import {interaction} from './engineering.js';
 
 const c=config.simulation;
 const policy=process.argv[2]||'ai';
@@ -41,7 +42,10 @@ function crewOrders(g,keys) {
     else defend(g,keys);
     return;
   }
-  if(deck.bodies[2].hp && closestJob(g,deck.bodies[2])) {
+  // Leave tool runs and unfinished sockets to the AI Engineer. Take over
+  // for a single patch only when the actual repair prompt is available.
+  const repair=interaction(g,problems(g));
+  if(deck.bodies[2].hp && repair?.job && repair.job.type!=='Damage') {
     if(deck.active!==2) possess(deck,2);
     else keys.add('KeyJ');
     return;
