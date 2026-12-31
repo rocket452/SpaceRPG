@@ -1,3 +1,4 @@
+import {damageState,damageControl,fault,rooms} from './damage.js';
 import {plant, powered, circuits, adjust, prioritize, updatePlant, overclock} from './power.js';
 import { config } from './config.js';
 import { advance, createDeck, fixtures } from './deck.js';
@@ -29,7 +30,7 @@ function newShip(scale, damage) {
 export function createGame({hp=c.enemyHP,damage=c.enemyDamage,random=Math.random}={}) {
   const home = newShip(1,1), enemy = newShip(hp,damage);
   return {deck:createDeck(),home,enemy,random,settings:{hp,damage},
-    time:0,decision:c.firstDecision,shots:[],result:'',notice:'',noticeUntil:0,
+    rooms:damageState(),ventRoom:3,time:0,decision:c.firstDecision,shots:[],result:'',notice:'',noticeUntil:0,
     weak:systems[Math.floor(random()*systems.length)]};
 }
 
@@ -59,8 +60,14 @@ export function launch(g,ship) {
 
 export function order(g,code) {
   const {deck,home:s} = g;
-  if (deck.transfer || deck.paused || g.result || deck.active>1 || !atConsole(deck)) return;
+  if (deck.transfer || deck.paused || g.result || !atConsole(deck)) return;
   const next = (list,current)=>list[(list.indexOf(current)+1)%list.length];
+  if(deck.active===3) {
+    if(code==='KeyT') g.ventRoom=(g.ventRoom+1)%rooms.length;
+    if(code==='KeyE') g.rooms[rooms[g.ventRoom]].vent=config.damage.ventRoom;
+    return;
+  }
+  if(deck.active>1) return;
   if (code==='KeyT') target(s,next(systems,s.target));
   if (code==='KeyF') s.mode=next(modes,s.mode);
   if (code==='KeyG' && !launch(g,s)) tell(g,'Tube empty, reloading or offline');
@@ -101,6 +108,7 @@ export function hit(g,defender,key,damage,disable=false) {
   const part=defender.parts[key];
   const protection = defender.stance==='Protect side' ? c.protect : 1;
   part.hp = Math.max(0,part.hp-through*c.systemShare*protection*(disable?c.disableShare:1));
+  if(through>=part.max*config.damage.hazardThreshold || !part.hp) fault(g,defender,key);
   defender.hull = Math.max(0,defender.hull-through);
   if (!part.hp) {
     part.offline=true;
@@ -141,8 +149,11 @@ export function powerOrder(g,code) {
 
 function tickShip(g,s,foe,dt) {
   if (s===g.home && (g.deck.active!==2 || !nearCore(g.deck))) s.power.vent=0;
-  const fault=updatePlant(s,dt,g.random);
-  if (fault && s===g.home) tell(g,'Heat fault · '+fault);
+  const failed=updatePlant(s,dt,g.random);
+  if (failed) {
+    fault(g,s,failed,s.power.heat>=config.power.critical?'Fire':'Conduit');
+    if(s===g.home) tell(g,'Heat fault · '+failed);
+  }
   if (s.parts.Shields.offline) s.shield=0;
   for (const key of ['tube','turn','turnWait','modulation','modWait','scanned']) s[key]=Math.max(0,s[key]-dt);
   const manual = s===g.home && atConsole(g.deck,1);
@@ -151,12 +162,6 @@ function tickShip(g,s,foe,dt) {
   if (s.quiet>c.shieldDelay && powered(s,'Shields')) s.shield=clamp(s.shield+c.shieldRate*dt*output(s,1),s.maxShield);
   if (s.stance==='Retreat' && powered(s,'Engines')) s.escape=clamp(s.escape+dt*output(s,2)/c.escapeTime);
   else if (s.stance!=='Retreat') s.escape=0;
-  for (const part of Object.values(s.parts)) {
-    if (part.offline && part!==g.enemy.parts.Reactor) {
-      part.hp+=dt*c.autoRecovery;
-      if (part.hp>=part.max*c.reboot) part.offline=false;
-    }
-  }
   if (powered(s,'Weapons')) s.charge+=output(s,0)*dt/(c.interval*(s.mode==='Alpha'?c.alphaTime:1));
   if (s.charge>=1) {
     s.charge-=1;
@@ -184,6 +189,7 @@ function step(g,dt,keys) {
     }
   }
   g.shots=g.shots.filter(shot=>shot.left>0);
+  damageControl(g,dt,keys);
   tickShip(g,home,enemy,dt);
   tickShip(g,enemy,home,dt);
   if (!home.hull) g.result='Hull destroyed';

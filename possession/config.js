@@ -23,7 +23,7 @@ export const config = {
     torpedoes: 4, travel: 4.5, torpedoDamage: 128, intercept: 0.45, torpedoReload: 22,
     beamTime: 1.5, decision: 17, firstDecision: 9, volleyAt: 0.45,
     alphaTime: 1.85, alphaDamage: 2.05, disableDamage: 0.72, disableShare: 1.9,
-    enemyDamage: 1.08, enemyHP: 1, autoRecovery: 1.4, initialCharge: 0.35,
+    enemyDamage: 1.08, enemyHP: 1, initialCharge: 0.35,
     minDifficulty: 0.5, maxDifficulty: 2, difficultyStep: 0.1
   },
   power: {
@@ -31,6 +31,13 @@ export const config = {
     baseline:[3,3,2,2], extra:2, boostTime:14, boostCooldown:38, boostHeat:2.9,
     cap:100, warn:70, critical:90, build:1.1, cool:0.6, faultEvery:9,
     fault:22, burn:46, ventTime:5, ventRate:18, lifeHeal:0.5
+  },
+  damage: {
+    crewHP:100, repairTime:7, juryTime:2.2, partial:0.48, juryFail:0.12,
+    engineerSpeed:1.65, aiSpeed:0.66, assist:0.24, walk:3.1, reach:1.55,
+    spread:23, fireDps:3.5, burnRate:0.6, leakHeat:1.15, oxygenLoss:0.09,
+    oxygenGain:0.08, thinAir:0.32, suffocate:6, enemyRepair:23, hazardThreshold:0.08,
+    ventRoom:8, arrival:0.28
   },
   crew: [
     { name: 'Captain', color: '#ffbf50', x: -1.55, z: -10.1, yaw: 0.04 },

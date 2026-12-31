@@ -1,3 +1,5 @@
+import {problems,rooms,closestJob} from './damage.js';
+import {roomAt} from './deck.js';
 import {capacity,total,circuits,effective} from './power.js';
 import {config} from './config.js';
 import {nearCore, systems, atConsole, fraction, online} from './battle.js';
@@ -36,6 +38,7 @@ function commands(g) {
   const {deck,home:s}=g;
   if (deck.exterior) return key('V','Return to crew');
   if (deck.active===2) return key('P','Power grid')+(nearCore(deck)?key('Z','Vent reactor',s.power.vent?Math.ceil(s.power.vent)+'s':''):'Vent at reactor');
+  if (deck.active===3 && atConsole(deck,3)) return key('T','Room',rooms[g.ventRoom])+key('E','Vent room','Hazard');
   if (deck.active>1) return '';
   if (!atConsole(deck)) return 'Return to the bridge console';
   const role=deck.active===0 ?
@@ -48,6 +51,7 @@ export function combatHud(g) {
   show('#ships',bars(g,s)+'<time>'+clock(g.time)+'</time>'+bars(g,g.enemy));
   show('#orders',commands(g));
   show('#plant',grid(g));
+  damageHud(g);
   const incoming=g.shots.find(shot=>shot.torpedo && shot.from===g.enemy);
   const focus=s.stance==='Retreat'?'Escape '+percent(s.escape):s.mode+' · '+percent(s.charge);
   show('#telemetry','<b>'+s.target+'</b> · Lock '+percent(s.lock)+'　'+focus+'　Torps '+s.torpedoes);
@@ -80,4 +84,28 @@ function grid(g) {
   return summary+lines.join('')+'<div>Safe '+c.safe+' · Reserved '+c.reserved+(p.spool?' · Spooling':'')+'</div>'+
     key('↑ ↓','Select')+key('← →','Allocate')+key('B','Prioritize')+
     (deck.active===2?key('X','Overclock',p.boostWait?Math.ceil(p.boostWait)+'s':'Ready'):'');
+}
+
+function damageHud(g) {
+  const {active,bodies,exterior}=g.deck;
+  const body=bodies[active];
+  bodies.forEach((b,i)=>{
+    const task=i===active?'You':b.task;
+    show('nav button:nth-child('+(i+1)+') small',roomAt(b)+' · '+Math.ceil(b.hp)+' HP<br>'+task);
+  });
+  const air=g.rooms[roomAt(body)].oxygen;
+  const jobs=problems(g);
+  const list=jobs.map(j=>{
+    const dx=j.point.x-body.x,dz=j.point.z-body.z;
+    const angle=Math.atan2(dx,-dz)-body.yaw;
+    const arrow='↑↗→↘↓↙←↖'[(Math.round(angle*4/Math.PI)%8+8)%8];
+    return '<div><b>'+j.id+' · '+j.type+'</b><br>'+j.room+'　'+arrow+' '+Math.ceil(Math.hypot(dx,dz))+' m</div>';
+  });
+  if(air<1) list.unshift('Oxygen '+percent(air));
+  show('#alerts',list.join(''));
+  const job=closestJob(g,body);
+  let prompt='';
+  if(g.work) prompt=(g.work.quick?'Jury-rig':'Repair')+' · '+g.work.id+' '+percent(g.work.progress);
+  else if(job) prompt=job.id+' · Hold J to jury-rig · Hold R to repair';
+  show('#near',exterior?'':prompt);
 }

@@ -43,13 +43,13 @@ export function roomAt({x, z}) {
   return 'Corridor';
 }
 
-const solids = walls.concat(fixtures.map(({x, z, w, d}) => ({
+export const solids = walls.concat(fixtures.map(({x, z, w, d}) => ({
   x1: x - w / 2, x2: x + w / 2, z1: z - d / 2, z2: z + d / 2
 })));
 
 export function createDeck() {
   return {
-    bodies: config.crew.map(({x, z, yaw}) => ({x, z, yaw, pitch: 0})),
+    bodies: config.crew.map(({x, z, yaw}) => ({x, z, yaw, pitch: 0, hp: config.damage.crewHP, task:"Standby"})),
     active: 0, transfer: null, exterior: false, paused: false
   };
 }

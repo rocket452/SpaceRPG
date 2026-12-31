@@ -1,3 +1,4 @@
+import {hazards} from './hazards.js';
 import * as T from 'three';
 import { config } from './config.js';
 import { box, batch, label } from './shapes.js';
@@ -38,6 +39,7 @@ export function createView(canvas) {
   addSpace(inside,false);
   addSpace(outside,true);
   buildInterior(inside);
+  const displayHazards=hazards(inside,outside);
   const bridgeFire=weapons(inside,false), spaceFire=weapons(outside,true);
   const crew = config.crew.map(crewModel);
   crew.forEach(({group}) => inside.add(group));
@@ -53,6 +55,7 @@ export function createView(canvas) {
 
   return function draw(g) {
     const {deck}=g;
+    displayHazards(g);
     if (deck.exterior) spaceFire(g);
     else bridgeFire(g);
     if (deck.exterior) {

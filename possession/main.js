@@ -1,3 +1,4 @@
+import {enableAudio,tone} from './audio.js';
 import { config } from './config.js';
 import { possess, look, roomAt } from './deck.js';
 import { createView } from './view.js';
@@ -58,7 +59,7 @@ function updateHud() {
   const room = roomAt(bodies[active]);
   if (room !== lastRoom || lastView !== exterior) {
     find('#room').textContent = exterior ? 'Exterior view' : room;
-    slots.forEach((button,i) => button.querySelector('small').textContent = roomAt(bodies[i]));
+
     find('#view span').textContent = exterior ? 'Return to crew' : 'Exterior view';
     find('#dot').hidden = exterior;
     canvas.setAttribute('aria-label',exterior ? 'Both ships' : room);
@@ -95,6 +96,7 @@ function dragFallback() {
 
 async function enter() {
   started=true;
+  enableAudio();
   previous = performance.now();
   deck.paused = false;
   find('#pause').hidden = true;
@@ -156,6 +158,7 @@ function frame() {
   previous = now;
   if (started && !game.result) {
     tick(game,elapsed,keys);
+    if (game.alarm) { tone(620,390,0.45); game.alarm=false; }
     if (game.result) {
       if (locked()) document.exitPointerLock();
       endScreen(game,restart);

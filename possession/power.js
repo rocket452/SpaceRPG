@@ -9,7 +9,7 @@ export function plant() {
 export const total=levels=>levels.reduce((sum,n)=>sum+n,0)+c.reserved;
 export function capacity(s) {
   const r=s.parts.Reactor;
-  return c.reserved+Math.floor((c.output-c.reserved)*(r.offline?0:r.hp/r.max));
+  return c.reserved+Math.floor((c.output-c.reserved)*(r.offline?0:(r.fault==='Conduit'?0.5:1)*r.hp/r.max));
 }
 export function effective(s) {
   const levels=[...s.power.supply];
@@ -30,7 +30,7 @@ export function effective(s) {
 
 export function powered(s,key) {
   const i=circuits.indexOf(key);
-  if (s.parts[key].offline || (i===0 && s.power.vent>0)) return 0;
+  if (s.parts[key].fault==='Conduit' || s.parts[key].offline || (i===0 && s.power.vent>0)) return 0;
   const p=s.power;
   const draw=effective(s)[i];
   return draw && draw+(p.boostTime && p.boost===i?c.extra:0);

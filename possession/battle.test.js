@@ -57,3 +57,30 @@ test('spooling, losing capacity, overclocking and venting',()=>{
   tick(g,1);
   assert.equal(s.power.heat,0);
 });
+
+import {fault,damageControl,points} from './damage.js';
+import {route} from './navigation.js';
+test('engineer can route between all service points',()=>{
+  for (const a of Object.values(points)) for(const b of Object.values(points)) assert.ok(route(a,b).length);
+});
+test('AI reaches a remote fault and repairs it',()=>{
+  const g=createGame();
+  fault(g,g.home,'Shields','Conduit');
+  assert.equal(powered(g.home,'Shields'),0);
+  for(let i=0;i<600;i++) damageControl(g,0.05,new Set());
+  assert.equal(powered(g.home,'Shields'),3);
+});
+test('fire spreads, a local jury-rig restores service, and a breach drains oxygen',()=>{
+  const g=createGame({random:()=>0});
+  const p=g.home.parts.Weapons;
+  Object.assign(p,{offline:true,hp:0});
+  fault(g,g.home,'Weapons','Fire');
+  fault(g,g.home,'Shields','Breach');
+  g.deck.active=2;
+  g.deck.bodies[3].busy=true;
+  for(let i=0;i<480;i++) damageControl(g,0.05,new Set());
+  assert.ok(g.rooms.Corridor.fire && g.rooms.Bridge.oxygen<0.1);
+  g.deck.active=3;
+  for(let i=0;i<48;i++) damageControl(g,0.05,new Set(['KeyJ']));
+  assert.ok(p.jury && !p.offline && p.hp<p.max);
+});
