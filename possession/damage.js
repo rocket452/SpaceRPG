@@ -1,19 +1,18 @@
 import {config} from './config.js';
 import {roomAt} from './deck.js';
-import {walk, distance, clear} from './navigation.js';
-import {powered} from './power.js';
+import {walk, distance} from './navigation.js';
+import {powered,circuits} from './power.js';
 
+import {classify,points,sockets,closeTo,playerRepairs,autoEngineer} from './engineering.js';
+export {points,closeTo};
 const c=config.damage;
-// Accessible service points beside their physical equipment.
-export const points={
-  Weapons:{x:1.9,z:-1.7},Shields:{x:2.1,z:-14},
-  Engines:{x:-4.25,z:15.3},Reactor:{x:1.7,z:12.25},'Life Support':{x:-1.7,z:3.9}
-};
+
 export const rooms=['Bridge','Corridor','Armory','Airlock','Engineering'];
 const neighbors={
   Bridge:['Corridor'],Corridor:['Bridge','Engineering','Armory','Airlock'],
   Armory:['Corridor','Airlock'],Airlock:['Armory','Corridor'],Engineering:['Corridor']
 };
+const failures=['Conduit','Component','Fire'];
 const types=['Fire','Coolant leak','Conduit','Breach'];
 export function damageState() {
   return Object.fromEntries(rooms.map(name=>[name,{oxygen:1,vent:0,fire:0}]));
@@ -21,26 +20,35 @@ export function damageState() {
 
 export function fault(g,s,id,type) {
   const part=s.parts[id];
+  if(s===g.home) {
+    // Repeated hits still do HP damage. Never erase an open socket, a
+    // partially completed repair or a fire by rolling another fault.
+    if(!part.fault) classify(g,id,type || failures[Math.floor(g.random()*failures.length)]);
+    return;
+  }
   if (part.fault && type!=='Fire') return;
-  if (s===g.home) g.alarm=true;
   part.fault=type || types[Math.floor(g.random()*types.length)];
   part.ai=0;
-  if (s===g.home && part.fault==='Fire') g.rooms[roomAt(points[id])].fire=c.spread;
 }
-function restore(part,quick) {
-  part.hp=quick?Math.min(part.max,part.hp+part.max*c.partial):part.max;
+function restore(part,quick,remote=false) {
+  part.hp=quick?part.max*c.partial:part.max;
+  part.rerouted=remote;
+  part.empty=part.inspected=false;
+  part.breakPoint=null;
   part.jury=quick;
   part.offline=part.hp<config.battle.reboot*part.max;
   part.fault=null;
   part.ai=0;
 }
 
-const hall={x:0,z:-6.4};
+const hall=config.engineering.hall;
 export function problems(g) {
   const jobs=[];
-  for (const [id,point] of Object.entries(points)) {
+  for (const [id,station] of Object.entries(sockets)) {
     const part=g.home.parts[id];
-    if (part.fault || part.hp<part.max) jobs.push({id,point,room:roomAt(point),type:part.fault||'Damage'});
+    if(!part.fault && part.hp===part.max && !part.rerouted) continue;
+    const point=part.breakPoint || station;
+    jobs.push({id,point,joint:!!part.breakPoint,room:roomAt(point),type:part.fault || 'Damage'});
   }
   if(g.rooms.Corridor.fire) jobs.push({id:'Corridor',point:hall,room:'Corridor',type:'Fire'});
   return jobs.sort((a,b)=>priority(g,b)-priority(g,a));
@@ -51,14 +59,15 @@ function priority(g,job) {
   if (job.type==='Breach' || job.type==='Coolant leak') return 3;
   return job.type==='Damage'?1:2;
 }
-export function closeTo(body,point) {
-  return distance(body,point)<=c.reach && clear(body,point);
-}
 export function closestJob(g,body) {
   return problems(g).filter(j=>closeTo(body,j.point)).sort((a,b)=>distance(body,a.point)-distance(body,b.point))[0];
 }
 function complete(g,job,quick) {
-  if(job.id!=='Corridor') restore(g.home.parts[job.id],quick);
+  if(job.id!=='Corridor') {
+    const p=g.home.parts[job.id],joint=p.breakPoint;
+    restore(p,quick,!!job.remote);
+    if(job.remote) p.breakPoint=joint;
+  }
   if(job.type==='Fire' && !Object.entries(points).some(([id,pt])=>roomAt(pt)===job.room && g.home.parts[id].fault==='Fire')) {
     g.rooms[job.room].fire=0;
   }
@@ -82,8 +91,13 @@ function environment(g,dt) {
       room.fire=c.spread;
       const choices=neighbors[name].filter(n=>!g.rooms[n].fire && g.rooms[n].oxygen>c.thinAir);
       const next=choices[Math.floor(g.random()*choices.length)];
-      if(next==='Corridor') g.rooms[next].fire=c.spread;
-      else if(next) fault(g,ship,Object.keys(points).find(id=>roomAt(points[id])===next),'Fire');
+      if(next==='Corridor') {
+        g.rooms[next].fire=c.spread;
+        g.engineering.alarms.push('Fire');
+      } else if(next) {
+        const id=Object.keys(points).find(id=>roomAt(points[id])===next && !ship.parts[id].fault);
+        if(id) fault(g,ship,id,'Fire');
+      }
     }
   }
   for (const b of g.deck.bodies) {
@@ -96,37 +110,45 @@ function environment(g,dt) {
 
 function crewRepairs(g,dt,keys) {
   const {deck}=g, body=deck.bodies[deck.active];
-  const quick=keys.has('KeyJ');
-  const job=!deck.transfer && !deck.exterior && (quick || keys.has('KeyR')) && closestJob(g,body);
-  if(job && body.hp && !g.home.power.vent) {
-    if(g.work?.id!==job.id || g.work.quick!==quick) g.work={id:job.id,quick,progress:0};
-    g.work.progress+=dt*(deck.active===2?c.engineerSpeed:1)/(quick?c.juryTime:c.repairTime);
-    if(g.work.progress>=1) {
-      complete(g,job,quick);
-      g.work=null;
-    }
-  } else g.work=null;
-  const tasks=problems(g);
-  for(const index of [2,3]) {
-    const b=deck.bodies[index];
-    if(index===deck.active || !b.hp || b.busy) continue;
-    const task=tasks.find(j=>j.id!==g.work?.id && j.id===b.job) ||
-      tasks.filter(j=>j.id!==g.work?.id)[index===2?0:1];
-    b.job=task?.id;
-    const point=task?.point || config.crew[index];
-    if(distance(b,point)>c.arrival) {
-      b.task=task?'To '+task.id:'Returning';
-      walk(b,point,dt);
-    } else if(task) {
-      b.task='Fix '+task.id;
-      const item=g.home.parts[task.id]||g.rooms.Corridor;
-      item.ai=(item.ai||0)+dt*(index===2?c.aiSpeed:c.assist)/c.repairTime;
-      if(item.ai>=1) { complete(g,task,false); item.ai=0; }
-    } else {
-      b.task='Standby';
-      b.yaw=point.yaw;
-    }
+  const ready=body.hp && !deck.transfer && !deck.exterior && !g.home.power.vent;
+  if(ready && deck.active===2) playerRepairs(g,dt,keys,problems(g),complete);
+  else {
+    // Crew can still assist with ordinary service and a physical splice.
+    // Component handling, the extinguisher and field patches need Engineering.
+    const job=ready && keys.has('KeyR') && closestJob(g,body);
+    if(job && canAssist(job)) {
+      if(g.work?.id!==job.id || g.work.action!=='Assist') g.work={id:job.id,action:'Assist',progress:0};
+      g.work.progress+=dt/c.repairTime;
+      if(g.work.progress>=1) {
+        complete(g,job,false);
+        g.work=null;
+      }
+    } else g.work=null;
   }
+  autoEngineer(g,problems(g),dt,complete);
+  const tasks=problems(g);
+  const index=3,b=deck.bodies[index];
+  if(index===deck.active || !b.hp || b.busy) return;
+  const task=tasks.find(j=>canAssist(j) && j.id!==g.work?.id && j.id===b.job) ||
+    tasks.filter(j=>j.id!==g.work?.id && canAssist(j))[1];
+  b.job=task?.id;
+  const point=task?.point || config.crew[index];
+  if(distance(b,point)>c.arrival) {
+    b.task=task?'To '+task.id:'Returning';
+    walk(b,point,dt);
+  } else if(task) {
+    b.task='Fix '+task.id;
+    const item=g.home.parts[task.id]||g.rooms.Corridor;
+    item.ai=(item.ai||0)+dt*c.assist/c.repairTime;
+    if(item.ai>=1) { complete(g,task,false); item.ai=0; }
+  } else {
+    b.task='Standby';
+    b.yaw=point.yaw;
+  }
+}
+
+export function canAssist(job) {
+  return job.type!=='Component' && job.type!=='Fire';
 }
 
 export function damageControl(g,dt,keys) {
@@ -137,7 +159,7 @@ export function damageControl(g,dt,keys) {
         part.hp=Math.max(0,part.hp-c.burnRate*dt);
         if(!part.hp) part.offline=true;
       }
-      if(part.jury && ship.power.heat>=config.power.warn && g.random()<c.juryFail*dt) {
+      if(part.jury && (ship.power.heat>=config.power.warn || (ship.power.boostTime>0 && circuits[ship.power.boost]===id)) && g.random()<c.juryFail*dt) {
         part.jury=false;
         fault(g,ship,id,'Conduit');
       }
@@ -150,7 +172,7 @@ export function damageControl(g,dt,keys) {
   environment(g,dt);
   crewRepairs(g,dt,keys);
   if (!g.deck.bodies[2].hp) {
-    const item=problems(g)[0];
+    const item=problems(g).find(canAssist);
     if (item) {
       const part=g.home.parts[item.id] || g.rooms.Corridor;
       part.ai=(part.ai||0)+dt*config.boarding.fallback/c.repairTime;

@@ -98,7 +98,8 @@ export function advance(deck, dt, keys) {
   const right = keys.has('KeyD') - keys.has('KeyA');
   if (!forward && !right) return;
   const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? config.sprint : config.walk;
-  const length = speed * dt / Math.hypot(forward, right);
+  const load = body.carried ? config.engineering.carrySpeed : 1;
+  const length = speed * load * dt / Math.hypot(forward, right);
   const c = Math.cos(body.yaw), s = Math.sin(body.yaw);
   const r = config.radius;
   const others = deck.bodies.filter(b => b !== body && b.hp>0).map(({x, z}) => ({

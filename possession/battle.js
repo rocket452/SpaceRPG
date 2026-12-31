@@ -1,5 +1,6 @@
 import {boardTick,casualties} from './boarding.js';
 import {terminalState,terminalTick} from './terminal.js';
+import {engineeringState} from './engineering.js';
 import {damageState,damageControl,fault,rooms,points} from './damage.js';
 import {plant, powered, circuits, adjust, prioritize, updatePlant, overclock} from './power.js';
 import { config } from './config.js';
@@ -32,7 +33,7 @@ function newShip(scale, damage) {
 export function createGame({hp=c.enemyHP,damage=c.enemyDamage,random=Math.random}={}) {
   const home = newShip(1,1), enemy = newShip(hp,damage);
   return {deck:createDeck(),home,enemy,random,settings:{hp,damage},
-    boarded:false,boarders:[],terminal:terminalState(),rooms:damageState(),ventRoom:3,time:0,decision:c.firstDecision,shots:[],result:'',notice:'',noticeUntil:0,
+    boarded:false,boarders:[],terminal:terminalState(),rooms:damageState(),engineering:engineeringState(),ventRoom:3,time:0,decision:c.firstDecision,shots:[],result:'',notice:'',noticeUntil:0,
     weak:systems[Math.floor(random()*systems.length)]};
 }
 
@@ -121,7 +122,7 @@ export function hit(g,defender,key,damage,disable=false) {
   const part=defender.parts[key];
   const protection = defender.stance==='Protect side' ? c.protect : 1;
   part.hp = Math.max(0,part.hp-through*c.systemShare*protection*(disable?c.disableShare:1));
-  if(through>=part.max*config.damage.hazardThreshold || !part.hp) fault(g,defender,key);
+  if(defender===g.home || through>=part.max*config.damage.hazardThreshold || !part.hp) fault(g,defender,key);
   defender.hull = Math.max(0,defender.hull-through);
   if (!part.hp) {
     part.offline=true;
@@ -168,7 +169,7 @@ function tickShip(g,s,foe,dt) {
   const failed=updatePlant(s,dt,g.random);
   if (failed) {
     fault(g,s,failed,s.power.heat>=config.power.critical?'Fire':'Conduit');
-    if(s===g.home) tell(g,'Heat fault · '+failed);
+    if(s===g.home) tell(g,'Alarm · '+failed);
   }
   if (s.parts.Shields.offline) s.shield=0;
   for (const key of ['tube','turn','turnWait','modulation','modWait','scanned']) s[key]=Math.max(0,s[key]-dt);

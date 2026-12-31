@@ -9,7 +9,8 @@ export function plant() {
 export const total=levels=>levels.reduce((sum,n)=>sum+n,0)+c.reserved;
 export function capacity(s) {
   const r=s.parts.Reactor;
-  return Math.max(c.reserved,c.reserved-(s.stolen||0)+Math.floor((c.output-c.reserved)*(r.offline?0:(r.fault==='Conduit'?0.5:1)*r.hp/r.max)));
+  const rate=r.offline?0:r.fault==='Conduit'?(r.breakPoint?0:0.5):r.rerouted?config.engineering.rerouteEfficiency:1;
+  return Math.max(c.reserved,c.reserved-(s.stolen||0)+Math.floor((c.output-c.reserved)*rate*r.hp/r.max));
 }
 export function effective(s) {
   const levels=[...s.power.supply];
@@ -33,7 +34,11 @@ export function powered(s,key) {
   if (s.parts[key].fault==='Conduit' || s.parts[key].offline || (i===0 && (s.power.vent>0 || s.outage>0))) return 0;
   const p=s.power;
   const draw=effective(s)[i]+(i===1?s.received||0:0);
-  return draw && draw+(p.boostTime && p.boost===i?c.extra:0);
+  const part=s.parts[key];
+  // Life support already scales with component health in the room simulation.
+  const efficiency=(part.rerouted?config.engineering.rerouteEfficiency:1)*
+    (part.jury && key!=='Life Support'?config.damage.partial:1);
+  return draw && (draw+(p.boostTime && p.boost===i?c.extra:0))*efficiency;
 }
 export function adjust(s,index,by) {
   const p=s.power;

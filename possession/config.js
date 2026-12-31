@@ -33,11 +33,22 @@ export const config = {
     fault:22, burn:46, ventTime:5, ventRate:18, lifeHeal:0.5
   },
   damage: {
-    crewHP:100, repairTime:7, juryTime:2.2, partial:0.48, juryFail:0.12,
+    crewHP:100, repairTime:7, juryTime:2.2, partial:0.60, juryFail:0.12,
     engineerSpeed:1.65, aiSpeed:0.78, assist:0.24, walk:3.1, reach:1.55,
     spread:34, fireDps:1.9, burnRate:0.6, leakHeat:1.15, oxygenLoss:0.09,
     oxygenGain:0.08, thinAir:0.32, suffocate:3, enemyRepair:20, hazardThreshold:0.08,
     ventRoom:8, arrival:0.28
+  },
+  engineering: {
+    spares:3, carrySpeed:0.84, pullTime:1.2, salvageTime:2.4,
+    spliceTime:3.6, rerouteTime:11, rerouteEfficiency:0.8, inspectRange:5,
+    storage:{x:4.55,z:14.6}, hall:{x:0,z:-6.4},
+    audioRange:6, humFade:0.09, pitchVariation:0.28, humHz:88, humVolume:0.019, alarmVolume:0.065, ambientVolume:0.055,
+    sounds:{
+      Conduit:{alarm:[1180,510,0.24],local:[1560,220,0.07],period:0.29},
+      Component:{alarm:[420,135,0.75],local:[270,63,0.32],period:1.8},
+      Fire:{alarm:[570,1060,0.55],local:[125,42,0.16],period:0.14}
+    }
   },
   terminal: {
     trace:1.7, penalty:12, mask:24, maskCooldown:15, cap:100, firewallStep:0.2,

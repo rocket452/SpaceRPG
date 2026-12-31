@@ -82,7 +82,11 @@ test('fire spreads, a local jury-rig restores service, and a breach drains oxyge
   assert.ok(g.rooms.Corridor.fire && g.rooms.Bridge.oxygen<0.1);
   g.deck.active=3;
   for(let i=0;i<48;i++) damageControl(g,0.05,new Set(['KeyJ']));
-  assert.ok(p.jury && !p.offline && p.hp<p.max);
+  assert.equal(p.fault,'Fire');
+  g.deck.active=2;
+  Object.assign(g.deck.bodies[2],points.Weapons,{carried:'Extinguisher'});
+  for(let i=0;i<48;i++) damageControl(g,0.05,new Set(['KeyJ']));
+  assert.ok(p.jury && !p.offline && p.hp===p.max*config.damage.partial);
 });
 
 import {command,completion,terminalTick} from './terminal.js';
