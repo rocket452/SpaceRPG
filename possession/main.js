@@ -182,11 +182,11 @@ window.addEventListener('keydown',e => {
   if (deck.paused) return;
   if(e.code==='KeyB' && (game.build || activeBay(game))) {
     game.build=!game.build;
-    game.layer=0;
+    game.supportMode=false;
     return;
   }
   if(game.build && e.code==='KeyF') {
-    game.layer=(game.layer+1)%config.grid.layers;
+    game.supportMode=!game.supportMode;
     return;
   }
   if(game.build && e.code==='KeyR') return buildAction(game,'rotate');

@@ -199,6 +199,8 @@ test('shield generator occupies nine cells and receives off-centre shots',()=>{
 test('diagonal contact and mismatched beam heights leave a relay dark',()=>{
   const g=setup(),feed=g.home.net.feeds.Shields;
   feed.relays.clear();
+  feed.supports.clear();
+  feed.supports.set(key(-4,-3),{col:-4,row:-3,layer:0,support:true});
   const add=(col,row,layer,dir)=>feed.relays.set(key(col,row,layer),{col,row,layer,dir});
   add(-4,-2,0,1);
   add(0,-2,0,2);
@@ -220,7 +222,12 @@ test('three distinct elevations reach shield and core without creating power',()
   const g=setup(),n=g.home.net,feed=n.feeds.Shields;
   for(let layer=0;layer<3;layer++) {
     feed.relays.clear();
+    feed.supports.clear();
     const col=layer===2?-5:-4;
+    for(let i=0;i<layer;i++) {
+      if(layer!==2) feed.supports.set(key(col,-3,i),{col,row:-3,layer:i,support:true});
+      feed.supports.set(key(0,-3,i),{col:0,row:-3,layer:i,support:true});
+    }
     feed.relays.set(key(col,-3,layer),{col,row:-3,layer,dir:1});
     feed.relays.set(key(0,-3,layer),{col:0,row:-3,layer,dir:2});
     routeGrid(feed);
@@ -239,4 +246,70 @@ test('removing reactor contact cuts the route to an allocated receiver',()=>{
   routeGrid(n.reactor);
   assert.equal(powered(g.home,'Weapons'),2);
   assert.equal(free(n),0);
+});
+
+test('aim selects the visible laser on each tier, with top-down removal',()=>{
+  const g=setup(),feed=g.home.net.feeds.Weapons,b=g.deck.bodies[2];
+  g.build=true;
+  Object.assign(b,{x:-9.1,z:5.8,yaw:0.524});
+  const aim=layer=>{
+    b.pitch=[-0.38,-0.08,0.25][layer];
+    assert.equal(targetCell(g).id,key(3,0,layer));
+  };
+  for(let layer=0;layer<3;layer++) {
+    aim(layer);
+    const block=targetCell(g).block,dir=block.dir;
+    buildAction(g,'rotate');
+    assert.equal(block.dir,(dir+1)%4);
+    buildAction(g,'place');
+  }
+  assert.equal(feed.relays.size,10);
+  for(const layer of [0,1]) {
+    aim(layer);
+    buildAction(g,'remove');
+    assert.equal(feed.relays.size,10);
+  }
+  for(const layer of [2,1,0]) {
+    aim(layer);
+    buildAction(g,'remove');
+    assert.ok(!feed.relays.has(key(3,0,layer)));
+  }
+  assert.equal(feed.relays.size,7);
+});
+
+test('open frames support elevated lasers without changing the beam below',()=>{
+  const g=setup(),feed=g.home.net.feeds.Weapons,b=g.deck.bodies[2];
+  g.build=true;
+  Object.assign(b,{x:-9.1,z:5.8,yaw:0.524,pitch:-0.38});
+  g.supportMode=true;
+  buildAction(g,'place');
+  b.pitch=-0.08;
+  assert.ok(targetCell(g).block.support);
+  g.supportMode=false;
+  buildAction(g,'place');
+  buildAction(g,'remove');
+  assert.ok(feed.supports.has(key(3,0,1)));
+  assert.ok(feed.relays.has(key(3,0,2)));
+  assert.equal(powered(g.home,'Weapons'),3);
+});
+
+test('no laser survives midair or remains powered after losing its support',()=>{
+  const g=setup(),feed=g.home.net.feeds.Shields;
+  const pillar=feed.pillars.find(p=>p.col===5 && p.row===3);
+  assert.ok(feed.relays.has(key(5,3,2)));
+  pillar.blocks=0;
+  feed.relays.set(key(2,2,1),{col:2,row:2,layer:1,dir:1});
+  feed.relays.set(key(2,2,2),{col:2,row:2,layer:2,dir:2});
+  routeGrid(feed);
+  assert.ok(!feed.relays.has(key(5,3,2)));
+  assert.ok(!feed.relays.has(key(2,2,1)));
+  assert.ok(!feed.relays.has(key(2,2,2)));
+  assert.equal(powered(g.home,'Shields'),2.25);
+  pillar.blocks=1;
+  routeGrid(feed);
+  assert.ok(!feed.relays.has(key(5,3,2)));
+  pillar.blocks=2;
+  routeGrid(feed);
+  assert.ok(feed.relays.has(key(5,3,2)));
+  assert.equal(powered(g.home,'Shields'),3);
 });

@@ -1,7 +1,7 @@
 // Distances in metres, times in seconds, angles in radians.
 export const config = {
   deckScale: Math.SQRT2,
-  grid:{eyeClearance:0.65,layers:3,shieldExtra:4,beamY:0.46,shieldRadius:1,edge:3,pitch:0.98,height:0.72,reach:6,dragTolerance:5},
+  grid:{eyeClearance:0.44,layers:3,shieldExtra:4,beamY:0.46,shieldRadius:1,edge:3,pitch:0.98,height:0.72,reach:6,dragTolerance:5},
   transfer: 1.5,
   walk: 3.8,
   sprint: 6.5,

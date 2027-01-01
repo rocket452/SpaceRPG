@@ -12,6 +12,25 @@ const onMachine=(bay,x,z)=>Math.max(Math.abs(x),Math.abs(z))<=machineRadius(bay)
 function put(feed,col,row,dir,layer=0) {
   feed.relays.set(key(col,row,layer),{col,row,dir,layer});
 }
+function pillarAt(feed,col,row) {
+  return feed.pillars.find(p=>p.col===col && p.row===row);
+}
+
+function occupied(feed,col,row,layer) {
+  const id=key(col,row,layer);
+  return feed.relays.has(id) || feed.supports.has(id) || (pillarAt(feed,col,row)?.blocks??0)>layer;
+}
+
+// Open frames carry weight without intercepting or supplying a beam.
+function supportInitialLayout(feed) {
+  feed.supports=new Map();
+  for(const {col,row,layer} of feed.relays.values()) {
+    for(let i=0;i<layer;i++) {
+      if(!occupied(feed,col,row,i)) feed.supports.set(key(col,row,i),{col,row,layer:i,support:true});
+    }
+  }
+}
+
 export function initializeGrid(feed,bay) {
   feed.bay=bay;
   feed.relays=new Map();
@@ -28,6 +47,7 @@ export function initializeGrid(feed,bay) {
     put(feed,horizontal?Math.sign(x)*offset:x,horizontal?z:Math.sign(z)*offset,
       horizontal?(z<0?2:0):(x<0?1:3),layer);
   }
+  supportInitialLayout(feed);
   routeGrid(feed);
 }
 
@@ -53,6 +73,7 @@ export function reactorGrid(walls) {
   }
   for(let x=-1;x<=1;x++) put(feed,x,2,2);
   put(feed,-2,1,2,2);
+  supportInitialLayout(feed);
   routeGrid(feed);
   return feed;
 }
@@ -73,6 +94,25 @@ function routeReactor(feed) {
 // Select one outlet per conduit. A second path can take over but cannot
 // duplicate power. The block directly on top shares a vertical face.
 export function routeGrid(feed) {
+  // A conduit rebuild reinstalls its original head once both blocks are back.
+  for(const pillar of feed.pillars) {
+    const mount=key(pillar.col,pillar.row,2);
+    const head=feed.relays.get(mount);
+    if(pillar.blocks<2 && head) pillar.detached=head;
+    if(pillar.blocks===2 && pillar.detached) {
+      feed.relays.set(mount,pillar.detached);
+      delete pillar.detached;
+    }
+  }
+  // Damage can destroy the conduit under a mounted laser. Resolve support
+  // bottom-up before calculating routes so nothing can hang in midair.
+  for(let layer=1;layer<c.layers;layer++) {
+    for(const blocks of [feed.relays,feed.supports]) {
+      for(const [id,b] of blocks) {
+        if(b.layer===layer && !occupied(feed,b.col,b.row,layer-1)) blocks.delete(id);
+      }
+    }
+  }
   if(feed.bay===core) return routeReactor(feed);
   for(const source of feed.pillars) {
     source.path=[];
@@ -135,7 +175,7 @@ export function relayVisible(viewer,bay,block) {
 export function targetCell(g) {
   const feed=activeBay(g);
   if(!feed || !g.build) return;
-  const b=g.deck.bodies[2],layer=g.layer??0;
+  const b=g.deck.bodies[2];
   const dx=Math.sin(b.yaw), dz=-Math.cos(b.yaw);
   const slope=Math.tan(b.pitch)*config.deckScale;
   // Pick the nearest visible face, then fall back to the floor behind it.
@@ -159,32 +199,46 @@ export function targetCell(g) {
   }
   intersect({col:0,row:0},machineWidth(feed.bay)/2,c.layers*c.pitch);
   for(const pillar of feed.pillars) intersect(pillar,0.43,pillar.blocks*0.96+0.22);
-  for(const relay of feed.relays.values()) {
-    if(relay.layer===layer && relayVisible(b,feed.bay,relay)) intersect(relay,0.4,c.height,layer*c.pitch);
+  for(const blocks of [feed.relays,feed.supports]) {
+    for(const block of blocks.values()) {
+      if(!relayVisible(b,feed.bay,block)) continue;
+      const base=block.layer*c.pitch;
+      const stacked=occupied(feed,block.col,block.row,block.layer+1);
+      intersect(block,0.4,block.support || stacked?c.pitch:c.height,base);
+    }
   }
   const range=(0.063-config.eyeHeight)/slope;
   if(!hit && (slope>=0 || range>c.reach)) return;
   const col=hit?.col??Math.round((b.x+range*dx-feed.bay.x)/c.pitch);
   const row=hit?.row??Math.round((b.z+range*dz-feed.bay.z)/c.pitch);
   if(!inside(feed.bay,col,row) || onMachine(feed.bay,col,row)) return;
-  const id=key(col,row,layer);
-  const source=feed.pillars.find(p=>p.col===col && p.row===row);
-  if(source && layer<2) return;
   if(feed.bay===core && row===-4 && col<=-4) return;
-  return {feed,col,row,id,layer,block:feed.relays.get(id)};
+  const pillar=pillarAt(feed,col,row);
+  const block=hit?.layer!=null?hit:undefined;
+  if(!block && pillar && pillar.blocks<2) return;
+  if(!block && !pillar && occupied(feed,col,row,0)) return;
+  const layer=block?.layer??pillar?.blocks??0;
+  const above=block?layer+1:layer;
+  const covered=occupied(feed,col,row,above);
+  return {feed,col,row,layer,block,id:key(col,row,layer),covered,
+    placeLayer:above<c.layers && !covered?above:null};
 }
 export function buildAction(g,action) {
   const cell=targetCell(g);
   if(!cell) return;
-  const {feed,col,row,id,layer,block}=cell;
+  const {feed,col,row,id,block,covered,placeLayer}=cell;
   if(action==='rotate' && !block) {
-    g.direction=((g.direction||0)+1)%steps.length;
+    if(!g.supportMode) g.direction=((g.direction||0)+1)%steps.length;
     return;
   }
-  if(action==='rotate') block.dir=(block.dir+1)%steps.length;
-  else if(action==='remove' && block) feed.relays.delete(id);
-  else if(action==='place' && !block) put(feed,col,row,g.direction||0,layer);
-  else return;
+  if(action==='rotate' && !block.support) block.dir=(block.dir+1)%steps.length;
+  else if(action==='remove' && block && !covered) {
+    (block.support?feed.supports:feed.relays).delete(id);
+  } else if(action==='place' && placeLayer!==null) {
+    if(placeLayer && !occupied(feed,col,row,placeLayer-1)) return;
+    if(g.supportMode) feed.supports.set(key(col,row,placeLayer),{col,row,layer:placeLayer,support:true});
+    else put(feed,col,row,g.direction||0,placeLayer);
+  } else return;
   routeGrid(feed);
   g.thunk=true;
 }

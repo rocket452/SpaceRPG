@@ -292,7 +292,21 @@ function relay(scene,color) {
   batch(body);
   // Keep the live band independent from the static casing.
   body.add(band);
-  return {body,band};
+  const gap=gridConfig.pitch-gridConfig.height;
+  const collar=box(body,steel,0,gridConfig.height+gap/2,0,0.74,gap+0.05,0.74);
+  return {body,band,collar};
+}
+function supportFrame(scene) {
+  const body=new T.Group();
+  scene.add(body);
+  const h=gridConfig.pitch;
+  for(const y of [0.055,h-0.055]) box(body,steel,0,y,0,0.8,0.11,0.8);
+  for(const x of [-0.32,0.32]) for(const z of [-0.32,0.32]) {
+    box(body,steel,x,h/2,z,0.12,h,0.12);
+    for(const y of [0.18,h-0.18]) box(body,'#edb559',x,y,z,0.13,0.065,0.13,true);
+  }
+  batch(body);
+  return body;
 }
 function drawGrid(scene,bay) {
   const {edge,pitch,height}=gridConfig;
@@ -309,13 +323,15 @@ function drawGrid(scene,bay) {
     box(selection,'#ffd26c',side*0.45,0,0,0.045,0.04,0.94,true);
     box(selection,'#ffd26c',0,0,side*0.45,0.94,0.04,0.045,true);
   }
-  const guide=new T.Group();
-  scene.add(guide);
-  for(const side of [-1,1]) {
-    box(guide,'#ffca60',0,0,side*0.44,0.9,0.025,0.03,true);
-    box(guide,'#ffca60',side*0.44,0,0,0.03,0.025,0.9,true);
+  const outline=new T.Group();
+  scene.add(outline);
+  for(const a of [-1,1]) for(const b of [-1,1]) {
+    box(outline,'#ffd26c',a*0.42,0,b*0.42,0.028,1,0.028,true);
+    box(outline,'#ffd26c',a*0.42,b*0.5,0,0.028,0.028,0.86,true);
+    box(outline,'#ffd26c',0,b*0.5,a*0.42,0.86,0.028,0.028,true);
   }
-  batch(guide);
+  batch(outline);
+  const frames=[];
   const ghost=arrow(selection,'#ffd26c');
   const pool=[],lines=new Map();
   function rayFor(color) {
@@ -377,7 +393,9 @@ function drawGrid(scene,bay) {
     for(const {used,rays} of lines.values()) for(let i=used;i<rays.length;i++) rays[i](null,null,0);
     let index=0;
     for(const block of feed.relays.values()) {
-      const {body,band}=pool[index]??=relay(scene,bay.color);
+      const {body,band,collar}=pool[index]??=relay(scene,bay.color);
+      const above=key(block.col,block.row,block.layer+1);
+      collar.visible=feed.relays.has(above) || feed.supports.has(above);
       const pos=world(bay,block.col,block.row);
       body.visible=relayVisible(viewer,bay,block);
       body.position.set(pos.x,block.layer*pitch,pos.z);
@@ -386,15 +404,25 @@ function drawGrid(scene,bay) {
       index++;
     }
     for(;index<pool.length;index++) pool[index].body.visible=false;
-    selection.visible=cell?.feed===feed;
-    guide.visible=selection.visible && cell.layer>0;
-    if(selection.visible) {
+    let count=0;
+    for(const block of feed.supports.values()) {
+      const frame=frames[count++]??=supportFrame(scene);
+      const pos=world(bay,block.col,block.row);
+      frame.position.set(pos.x,block.layer*pitch,pos.z);
+      frame.visible=relayVisible(viewer,bay,block);
+    }
+    for(;count<frames.length;count++) frames[count].visible=false;
+    const selected=cell?.feed===feed;
+    outline.visible=selected && !!cell.block;
+    selection.visible=selected && cell.placeLayer!==null;
+    if(selected) {
       const pos=world(bay,cell.col,cell.row);
-      guide.position.set(pos.x,0.09,pos.z);
-      selection.position.set(pos.x,cell.layer*pitch+(cell.block?height+0.04:0.09),pos.z);
-      ghost.visible=true;
-      ghost.position.y=cell.layer===2 && cell.block?-height-0.08:0;
-      ghost.rotation.y=-(cell.block?.dir??g.direction??0)*Math.PI/2;
+      const h=cell.block?.support || cell.covered?pitch:height;
+      outline.scale.y=h;
+      outline.position.set(pos.x,cell.layer*pitch+h/2,pos.z);
+      selection.position.set(pos.x,cell.placeLayer*pitch+0.09,pos.z);
+      ghost.visible=!cell.block && !g.supportMode;
+      ghost.rotation.y=-(g.direction??0)*Math.PI/2;
     }
   };
 }

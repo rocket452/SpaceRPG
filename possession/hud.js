@@ -52,7 +52,7 @@ function commands(g) {
     const kit=deck.bodies[2].carried?'▣　Pillar block':'';
     if(!activeBay(g)) return kit;
     if(!g.build) return key('B','Laser grid')+kit;
-    return key('B','Close grid')+key('F','Layer',(g.layer??0)+1)+' '+key('Click','Place','∞')+key('R','Rotate')+key('RMB','Remove');
+    return key('B','Close grid')+key('F','Block',g.supportMode?'Support':'Laser')+' '+key('Click','Place','∞')+key('R','Rotate')+key('RMB','Remove');
   }
   if (deck.active===3 && atConsole(deck,3)) return key('T','Room',rooms[g.ventRoom])+key('E','Vent room','Hazard');
   if (deck.active>1) return 'Security · Vent at console';
@@ -147,8 +147,18 @@ function damageHud(g) {
 function workPrompt(g) {
   if(g.build && activeBay(g)) {
     const cell=targetCell(g);
-    if(!cell) return 'Aim at a floor tile';
-    return cell.block?'R　Rotate　·　RMB　Remove':'Click　Place　·　R　Rotate';
+    if(!cell) return 'Aim at a block or floor tile';
+    const {block,placeLayer,covered}=cell;
+    const actions=[];
+    if(block) {
+      const bearing=(block.dir??0)*Math.PI/2-g.deck.bodies[2].yaw;
+      const arrow='↑↗→↘↓↙←↖'[Math.round(bearing*4/Math.PI)&7];
+      actions.push((block.support?'Support':'Laser '+arrow)+' · '+(block.layer+1));
+    }
+    if(placeLayer!==null) actions.push('Click　'+(placeLayer?'Stack ':'Place ')+(g.supportMode?'support':'laser'));
+    if(block?!block.support:!g.supportMode) actions.push('R　Rotate');
+    if(block) actions.push(covered?'Remove top first':'RMB　Remove');
+    return actions.join('　·　');
   }
   const d=focus(g);
   if(!d) return '';
