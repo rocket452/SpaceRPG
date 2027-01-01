@@ -2,6 +2,8 @@ import * as T from 'three';
 import {box,label,batch} from './shapes.js';
 import {bays,hardware,core,storage} from './layout.js';
 import {share,allocation,delivered,free,focus} from './engineering.js';
+import {targetCell,world} from './grid.js';
+import {powered} from './power.js';
 import {config} from './config.js';
 
 const c=config.laser;
@@ -30,13 +32,14 @@ function beam(scene,color) {
     return mesh;
   });
   const pulse=box(line,'#ffffff',0,0,0,1.18,1.18,0.09,true);
+  const axis=new T.Vector3(0,0,1),direction=new T.Vector3();
   return (start,end,level,time,boost,cracked)=>{
     const flicker=cracked?Math.sin(time*c.sputter)*Math.cos(time*c.sputter*0.6):1;
     line.visible=level>0 && flicker>-0.42;
     if(!line.visible) return;
     const radius=c.radius*Math.sqrt(level)*(boost?c.surge:1)*(cracked?0.68+0.4*flicker:1);
     line.position.lerpVectors(start,end,0.5);
-    line.lookAt(end);
+    line.quaternion.setFromUnitVectors(axis,direction.subVectors(end,start).normalize());
     line.scale.set(radius,radius,start.distanceTo(end));
     pulse.position.z=(time*c.pulse)%1-0.5;
     center.visible=flicker>0;
@@ -46,6 +49,7 @@ function beam(scene,color) {
 function machine(scene,bay) {
   const obj=group(scene,bay);
   const {color,x,z}=bay;
+  obj.scale.set(0.43,1,0.43);
   cylinder(obj,dark,0.12,1.22,0.24);
   cylinder(obj,steel,1.38,0.89,2.5);
   const light=cylinder(obj,color,1.63,0.96,1.26,true);
@@ -61,7 +65,7 @@ function machine(scene,bay) {
   for(const s of [-1,1]) box(door,color,s*1.43,1.55,0,0.085,3.1,0.23,true);
   box(door,color,0,0.03,0,2.85,0.035,0.28,true);
   batch(door);
-  const sign=label(obj,bay.name.toUpperCase(),0,3.1,0,3.4,0.38,color);
+  const sign=label(obj,bay.name.toUpperCase(),0,3.1,0,6.2,0.38,color);
   return (g,yaw)=>{
     sign.rotation.y=yaw;
     light.material.color.set(color).multiplyScalar(delivered(g.home.net.feeds[bay.id])/c.slots);
@@ -133,7 +137,7 @@ function device(scene,h,i) {
     } else {
       start.set(d.x,y,d.z);
       if(d.skew) end.copy(burn.position);
-      else end.set(bay.x,1.64,bay.z);
+      else { line(start,end,0); return; }
     }
     if(d.kind==='pillar' && g.time-d.flash<c.flash) {
       const burst=1-(g.time-d.flash)/c.flash;
@@ -158,6 +162,8 @@ export function hazards(scene,hull,camera) {
     }
   }
   batch(tracks);
+  const monitor=powerMonitor(scene);
+  const grids=bays.map(bay=>drawGrid(scene,bay));
   const devices=hardware.map((h,i)=>device(scene,h,i));
   const machines=bays.map(b=>machine(scene,b));
   const reactor=group(scene,core);
@@ -181,7 +187,10 @@ export function hazards(scene,hull,camera) {
   const digits=Array.from({length:c.total+c.bonus+1},(_,i)=>label(counter,String(i),0,1.8,0.82,0.89,0.53,'#ffffff'));
   return g=>{
     const yaw=-g.deck.bodies[g.deck.active].yaw;
-    const aim=focus(g);
+    const aim=g.build?null:focus(g);
+    const cell=targetCell(g);
+    monitor(g);
+    for(const grid of grids) grid(g,cell);
     const pool=free(g.home.net);
     digits.forEach((m,i)=>m.visible=i===pool);
     counter.rotation.y=yaw;
@@ -189,5 +198,131 @@ export function hazards(scene,hull,camera) {
     hand.visible=g.deck.active===2 && !!g.deck.bodies[2].carried;
     machines.forEach(update=>update(g,yaw));
     devices.forEach(update=>update(g,aim));
+  };
+}
+
+function powerMonitor(scene) {
+  const surface=document.createElement('canvas');
+  surface.width=768;
+  surface.height=512;
+  const ctx=surface.getContext('2d');
+  const map=new T.CanvasTexture(surface);
+  map.colorSpace=T.SRGBColorSpace;
+  const panel=group(scene,{x:-2.25,z:-12.43,yaw:0.1});
+  box(panel,dark,0,1.92,0,1.46,1.42,0.09);
+  box(panel,steel,0,1.09,0,0.18,0.43,0.12);
+  const display=new T.Mesh(new T.PlaneGeometry(1.39,1.31),new T.MeshBasicMaterial({map}));
+  display.position.set(0,1.92,0.052);
+  panel.add(display);
+  let last='';
+  return g=>{
+    const rows=bays.map(b=>[allocation(g.home.net.feeds[b.id]),powered(g.home,b.id)]);
+    const state=rows.flat().join(',');
+    if(state===last) return;
+    last=state;
+    ctx.fillStyle='#071423';
+    ctx.fillRect(0,0,768,512);
+    ctx.fillStyle='#c9e6fa';
+    ctx.font='bold 32px monospace';
+    ctx.fillText('SHIP POWER',32,56);
+    ctx.fillText('IN   OUT',548,56);
+    rows.forEach(([input,output],i)=>{
+      const y=112+i*82;
+      ctx.fillStyle='#12273b';
+      ctx.fillRect(19,y-31,730,70);
+      ctx.fillStyle=bays[i].color;
+      ctx.fillText(bays[i].id.toUpperCase(),34,y+16);
+      for(let j=0;j<c.slots;j++) {
+        ctx.fillStyle='#364a5f';
+        ctx.fillRect(291+j*54,y-9,48,28);
+        ctx.fillStyle=bays[i].color;
+        ctx.fillRect(291+j*54,y-9,48*Math.min(1,Math.max(0,output-j)),28);
+      }
+      ctx.fillStyle='#bcd5e8';
+      ctx.fillText(String(input),548,y+16);
+      ctx.fillStyle=output<input?'#ffae57':'#ffffff';
+      ctx.fillText(String(Number(output.toFixed(2))),644,y+16,98);
+    });
+    map.needsUpdate=true;
+  };
+}
+
+const gridConfig=config.grid;
+function arrow(parent,color) {
+  const tip=group(parent,{x:0,z:0});
+  for(const side of [-1,1]) {
+    box(tip,color,side*0.115,0,0,0.077,0.028,0.33,true).rotation.y=side*0.79;
+  }
+  return tip;
+}
+function relay(scene,color) {
+  const body=new T.Group();
+  scene.add(body);
+  box(body,dark,0,0.23,0,0.77,0.42,0.77);
+  const band=box(body,color,0,0.46,0,0.8,0.095,0.8,true);
+  band.material=band.material.clone();
+  box(body,steel,0,0.59,0,0.78,0.22,0.78);
+  arrow(body,'#ffffff').position.y=gridConfig.height;
+  box(body,color,0,0.61,-0.41,0.36,0.13,0.06,true);
+  body.remove(band);
+  batch(body);
+  // Keep the live band independent from the static casing.
+  body.add(band);
+  return {body,band};
+}
+function drawGrid(scene,bay) {
+  const {edge,pitch,height}=gridConfig;
+  const floor=group(scene,bay);
+  for(let x=-edge;x<=edge;x++) for(let z=-edge;z<=edge;z++) {
+    box(floor,(x+z)%2?'#203246':'#24384e',x*pitch,0.033,z*pitch,pitch-0.035,0.06,pitch-0.035);
+    for(const s of [-1,1]) box(floor,'#8095ac',x*pitch+s*0.39,0.068,z*pitch+0.39,0.075,0.008,0.04,true);
+  }
+  batch(floor);
+  const selection=new T.Group();
+  scene.add(selection);
+  for(const side of [-1,1]) {
+    box(selection,'#ffd26c',side*0.45,0,0,0.045,0.04,0.94,true);
+    box(selection,'#ffd26c',0,0,side*0.45,0.94,0.04,0.045,true);
+  }
+  const ghost=arrow(selection,'#ffd26c');
+  const pool=[],lines=[];
+  const a=new T.Vector3(),b=new T.Vector3();
+  return (g,cell)=>{
+    const feed=g.home.net.feeds[bay.id];
+    const input=allocation(feed);
+    const energized=new Set();
+    let used=0;
+    for(const p of feed.pillars) {
+      const level=input*share(p);
+      if(!level) continue;
+      for(const [i,segment] of p.path.entries()) {
+        const {from,to,next}=segment;
+        if(next) energized.add(next);
+        a.set(from.x,i?0.46:p.blocks*0.96+0.12,from.z);
+        b.set(to.x,to.x===bay.x && to.z===bay.z?1.55:0.46,to.z);
+        const ray=lines[used]??=beam(scene,bay.color);
+        ray(a,b,level,g.time-i*0.45,g.home.net.clocked,p.cracked);
+        used++;
+      }
+    }
+    for(let i=used;i<lines.length;i++) lines[i](a,b,0);
+    let index=0;
+    for(const block of feed.relays.values()) {
+      const {body,band}=pool[index]??=relay(scene,bay.color);
+      const pos=world(bay,block.col,block.row);
+      body.visible=true;
+      body.position.set(pos.x,0,pos.z);
+      body.rotation.y=-block.dir*Math.PI/2;
+      band.material.color.set(energized.has(block)?bay.color:'#34465a');
+      index++;
+    }
+    for(;index<pool.length;index++) pool[index].body.visible=false;
+    selection.visible=cell?.feed===feed;
+    if(selection.visible) {
+      const pos=world(bay,cell.col,cell.row);
+      selection.position.set(pos.x,cell.source?cell.source.blocks*0.96+0.32:cell.block?height+0.04:0.09,pos.z);
+      ghost.visible=!cell.block || !!cell.source;
+      ghost.rotation.y=-(cell.block?.dir??g.direction??0)*Math.PI/2;
+    }
   };
 }

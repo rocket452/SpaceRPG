@@ -1,3 +1,4 @@
+import {initializeGrid,activeBay} from './grid.js';
 import {config} from './config.js';
 import {hardware,bays,core,storage} from './layout.js';
 import {distance,clear,walk} from './navigation.js';
@@ -11,6 +12,7 @@ export function engineeringState() {
     const walls=devices.filter(d=>d.id===id && d.kind==='wall');
     const pillars=devices.filter(d=>d.id===id && d.kind==='pillar');
     net.feeds[id]={walls,pillars};
+    initializeGrid(net.feeds[id],bays[i]);
     for(const d of walls.slice(0,c.initial[i])) if(free(net)>0) d.order=++net.serial;
   });
   return net;
@@ -22,7 +24,7 @@ export const share=d=>d.skew?0:d.blocks/2*(d.cracked?0.5:1);
 export const allocation=f=>f.walls.reduce((sum,d)=>sum+(d.order?share(d):0),0);
 export function delivered(f,extra=0) {
   const input=allocation(f);
-  return input?(input+extra)*f.pillars.reduce((sum,d)=>sum+share(d),0)/f.pillars.length:0;
+  return input?(input+extra)*f.pillars.reduce((sum,d)=>sum+(d.connected?share(d):0),0)/f.pillars.length:0;
 }
 export function toggle(net,d) {
   if(d===core) {
@@ -122,6 +124,7 @@ export function engineeringTick(g,dt,keys) {
     net.wait=c.heatInterval;
   }
   g.work=null;
+  if(g.build && !activeBay(g)) g.build=false;
   if(!b.hp) return;
   if(g.deck.active===2) {
     if(!keys.has('KeyE')) return;

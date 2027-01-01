@@ -17,7 +17,7 @@ for(const bay of bays) {
     hardware.push({id:bay.id,kind:'wall',x:sx,z:sz,yaw,access:{x:sx+Math.sin(yaw),z:sz+Math.cos(yaw)}});
   }
   for(const dx of [-1,1]) for(const dz of [-1,1]) {
-    hardware.push({id:bay.id,kind:'pillar',x:bay.x+dx*2.83,z:bay.z+dz*2.83,
+    hardware.push({id:bay.id,kind:'pillar',x:bay.x+dx*config.grid.edge*config.grid.pitch,z:bay.z+dz*config.grid.edge*config.grid.pitch,
       access:{x:bay.x+dx*1.95,z:bay.z+dz*1.95}});
   }
 }

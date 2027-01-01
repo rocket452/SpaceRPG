@@ -1,5 +1,6 @@
 import {distance,route} from './navigation.js';
 import {rack,patient} from './boarding.js';
+import {activeBay,targetCell} from './grid.js';
 import {focus,free,damaged} from './engineering.js';
 import {rooms,closeTo} from './damage.js';
 import {bays} from './layout.js';
@@ -48,7 +49,10 @@ function commands(g) {
   const {deck,home:s}=g;
   if (deck.exterior) return key('V','Return to crew');
   if (deck.active===2) {
-    return deck.bodies[2].carried?'▣　Block':'';
+    const kit=deck.bodies[2].carried?'▣　Pillar block':'';
+    if(!activeBay(g)) return kit;
+    if(!g.build) return key('B','Laser grid')+kit;
+    return key('B','Close grid')+key('Click','Place','∞')+key('R','Rotate')+key('RMB','Remove');
   }
   if (deck.active===3 && atConsole(deck,3)) return key('T','Room',rooms[g.ventRoom])+key('E','Vent room','Hazard');
   if (deck.active>1) return 'Security · Vent at console';
@@ -141,6 +145,12 @@ function damageHud(g) {
 }
 
 function workPrompt(g) {
+  if(g.build && activeBay(g)) {
+    const cell=targetCell(g);
+    if(!cell) return 'Aim at a floor tile';
+    if(cell.source) return 'Emitter · R　Rotate';
+    return cell.block?'R　Rotate　·　RMB　Remove':'Click　Place　·　R　Rotate';
+  }
   const d=focus(g);
   if(!d) return '';
   const carrying=g.deck.bodies[2].carried;

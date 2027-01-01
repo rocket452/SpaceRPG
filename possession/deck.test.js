@@ -6,7 +6,7 @@ import { advance, createDeck, look, possess, roomAt } from './deck.js';
 function sprint(deck, x, z) {
   const body = deck.bodies[deck.active];
   body.yaw = Math.atan2(x-body.x,body.z-z);
-  const seconds = Math.hypot(x-body.x,z-body.z)/config.sprint;
+  const seconds = Math.hypot(x-body.x,z-body.z)*config.deckScale/config.sprint;
   const steps = Math.ceil(seconds*60);
   const keys = new Set(['ShiftLeft','KeyW']);
   for (let frame=0;frame<steps;frame++) advance(deck,seconds/steps,keys);
@@ -24,7 +24,7 @@ test('both paths from the bow to the stern fit the sprint budget', () => {
       seconds += sprint(deck,x,z);
     }
     assert.equal(roomAt(captain),'Engineering');
-    assert.ok(seconds<=8,seconds+' s');
+    assert.ok(seconds<=8*config.deckScale,seconds+' s');
   }
 });
 
@@ -53,7 +53,7 @@ test('solid desks, crew, outer walls and window stop movement', () => {
   body.yaw = 0;
   advance(deck,1,new Set(['KeyW']));
   assert.equal(body.z,deck.bodies[1].z+2*config.radius);
-  advance(deck,5,new Set(['KeyD','KeyW']));
+  advance(deck,8,new Set(['KeyD','KeyW']));
   assert.equal(body.x,7-config.radius);
   assert.equal(body.z,-18+config.radius);
 });

@@ -1,3 +1,4 @@
+import {buildAction,routeGrid,targetCell} from "./grid.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createGame,hit,tick} from './battle.js';
@@ -104,4 +105,39 @@ test('sensor output controls lock acquisition',()=>{
   for(const d of g.home.net.feeds.Sensors.walls) d.order=0;
   tick(g,1);
   assert.equal(g.home.lock,0);
+});
+
+
+test('editing a live relay disconnects and restores one quarter of Weapons',()=>{
+  const g=setup(), feed=g.home.net.feeds.Weapons;
+  const b=g.deck.bodies[2];
+  Object.assign(b,{x:-9.1,z:5.8,yaw:0.524,pitch:-0.29});
+  g.build=true;
+  assert.equal(targetCell(g).id,'3,0');
+  assert.equal(powered(g.home,'Weapons'),3);
+  buildAction(g,'rotate');
+  assert.equal(powered(g.home,'Weapons'),2.25);
+  buildAction(g,'remove');
+  assert.equal(feed.relays.size,3);
+  b.pitch=-0.475;
+  assert.equal(targetCell(g).id,'3,0');
+  for(let i=0;i<3;i++) buildAction(g,'rotate');
+  buildAction(g,'place');
+  assert.equal(feed.relays.size,4);
+  assert.equal(powered(g.home,'Weapons'),3);
+  g.deck.active=0;
+  buildAction(g,'remove');
+  assert.equal(feed.relays.size,4);
+});
+
+test('a relay loop terminates without generating power and can be redirected',()=>{
+  const g=setup(),feed=g.home.net.feeds.Weapons;
+  const relay={col:2,row:0,dir:1};
+  feed.relays.set('2,0',relay);
+  routeGrid(feed);
+  assert.equal(powered(g.home,'Weapons'),2.25);
+  relay.dir=3;
+  routeGrid(feed);
+  assert.equal(powered(g.home,'Weapons'),3);
+  assert.equal(setup().home.net.feeds.Weapons.relays.size,4);
 });

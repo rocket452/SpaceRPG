@@ -5,6 +5,7 @@ import { possess, look, roomAt } from './deck.js';
 import { createView } from './view.js';
 
 import {bindTerminal,renderTerminal} from './terminal-ui.js';
+import {activeBay,buildAction} from './grid.js';
 import {use,release} from './engineering.js';
 import {createGame,order,tick,atConsole} from './battle.js';
 import {combatHud,endScreen} from './hud.js';
@@ -82,6 +83,7 @@ function updateHud() {
 }
 
 let dragMode = false;
+let pendingPlacement;
 const locked = () => document.pointerLockElement === canvas;
 
 function pause() {
@@ -121,6 +123,7 @@ document.addEventListener('pointerlockchange', () => {
 });
 document.addEventListener('pointerlockerror',dragFallback);
 document.addEventListener('mousemove',e => {
+  if(pendingPlacement && Math.hypot(e.clientX-pendingPlacement.x,e.clientY-pendingPlacement.y)>config.grid.dragTolerance) pendingPlacement=null;
   if (locked() || (dragMode && e.buttons===1)) look(deck,e.movementX,e.movementY);
 });
 window.addEventListener('blur',() => keys.clear());
@@ -138,8 +141,22 @@ bindTerminal(()=>game,()=>{
   renderTerminal(game);
   enter();
 });
+canvas.oncontextmenu=e=>{if(game.build) e.preventDefault();};
 canvas.addEventListener('mousedown',e=>{
+  pendingPlacement=null;
+  if(game.build && activeBay(game)) {
+    if(dragMode && e.button===0) {
+      pendingPlacement={x:e.clientX,y:e.clientY};
+      return;
+    }
+    if(e.button===0 || e.button===2) buildAction(game,e.button===0?'place':'remove');
+    return;
+  }
   if(started && e.button===0 && (locked() || dragMode) && rifleOrder(game,'Shoot')) tone(220,42,0.15,0.14);
+});
+window.addEventListener('mouseup',e=>{
+  if(pendingPlacement && e.button===0 && e.target===canvas) buildAction(game,'place');
+  pendingPlacement=null;
 });
 canvas.onclick = ()=>{ if(!game.terminal.open && !locked() && !dragMode) enter(); };
 find('#enter').onclick = enter;
@@ -163,6 +180,11 @@ window.addEventListener('keydown',e => {
     return;
   }
   if (deck.paused) return;
+  if(e.code==='KeyB' && (game.build || activeBay(game))) {
+    game.build=!game.build;
+    return;
+  }
+  if(game.build && e.code==='KeyR') return buildAction(game,'rotate');
   if(e.code==='KeyC' && !deck.transfer && atConsole(deck,1)) {e.preventDefault();return openTerminal();}
   if (/^Digit[1-4]$/.test(e.code)) selectCrew(Number(e.code.at(-1))-1);
   else if (e.code==='Tab') selectCrew(nextLiving(deck));

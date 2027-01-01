@@ -82,7 +82,7 @@ function maneuver(hull,s,time,enemy) {
 
 export function weapons(scene, outside, hulls) {
   const endpoints=[new T.Vector3(-4,-2,0),new T.Vector3(-3,3,-59)];
-  if (!outside) endpoints[0].set(-4,1,-19);
+  if (!outside) endpoints[0].set(-4,1,-19*config.deckScale);
   const pool=[];
   const flashes=endpoints.map((_,i)=>box(scene,i?'#ffceb3':'#cefaff',0,0,0,1,1,1,true));
   const bubbles=endpoints.map((p,i)=>{

@@ -121,7 +121,7 @@ test('Security can escort a wounded crewmate, then release them to their station
   const g=createGame(),deck=g.deck;
   deck.active=3;
   Object.assign(deck.bodies[0],{x:0.5,z:-1.7,hp:24});
-  tick(g,0.5,new Set(['KeyF','KeyD']));
+  tick(g,0.5*config.deckScale,new Set(['KeyF','KeyD']));
   assert.equal(g.patient,deck.bodies[0]);
   assert.ok(g.patient.hp>30);
   assert.ok(g.patient.z> -1);

@@ -72,7 +72,7 @@ export function walk(body,goal,dt,speed=config.damage.walk) {
   const next=body.path[0];
   if(!next) return;
   const d=distance(body,next);
-  const t=Math.min(1,speed*dt/(d||1));
+  const t=Math.min(1,speed*dt/config.deckScale/(d||1));
   body.yaw=Math.atan2(next.x-body.x,body.z-next.z);
   body.x+=(next.x-body.x)*t;
   body.z+=(next.z-body.z)*t;

@@ -161,8 +161,8 @@ export function rifleOrder(g,code) {
     const dx=foe.x-body.x,dz=foe.z-body.z;
     const depth=dx*Math.sin(yaw)-dz*Math.cos(yaw);
     const side=dx*Math.cos(yaw)+dz*Math.sin(yaw);
-    const y=config.eyeHeight+Math.tan(pitch)*depth;
-    if(depth<0 || Math.abs(side)>c.width || y<0 || y>c.height || !clear(body,foe,0,cover)) continue;
+    const y=config.eyeHeight+Math.tan(pitch)*depth*config.deckScale;
+    if(depth<0 || Math.abs(side)*config.deckScale>c.width || y<0 || y>c.height || !clear(body,foe,0,cover)) continue;
     hits.push(foe);
   }
   const victim=closest(hits,body);
