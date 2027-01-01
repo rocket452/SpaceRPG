@@ -1,4 +1,4 @@
-import {initializeGrid,activeBay} from './grid.js';
+import {initializeGrid,activeBay,reactorGrid,routeGrid} from './grid.js';
 import {config} from './config.js';
 import {hardware,bays,core,storage} from './layout.js';
 import {distance,clear,walk} from './navigation.js';
@@ -15,13 +15,14 @@ export function engineeringState() {
     initializeGrid(net.feeds[id],bays[i]);
     for(const d of walls.slice(0,c.initial[i])) if(free(net)>0) d.order=++net.serial;
   });
+  net.reactor=reactorGrid(devices.filter(d=>d.kind==='wall'));
   return net;
 }
 export const limit=n=>c.total+(n.clocked?c.bonus:0);
 export const free=n=>limit(n)-n.devices.filter(d=>d.order).length;
 export const damaged=d=>d.blocks<2 || d.cracked || d.skew;
 export const share=d=>d.skew?0:d.blocks/2*(d.cracked?0.5:1);
-export const allocation=f=>f.walls.reduce((sum,d)=>sum+(d.order?share(d):0),0);
+export const allocation=f=>f.walls.reduce((sum,d)=>sum+(d.order && d.path.length?share(d):0),0);
 export function delivered(f,extra=0) {
   const input=allocation(f);
   return input?(input+extra)*f.pillars.reduce((sum,d)=>sum+(d.connected?share(d):0),0)/f.pillars.length:0;
@@ -57,6 +58,7 @@ export function strike(g,target,heat=false) {
     d.cracked=d.skew=false;
   } else if(d.kind==='pillar' && !d.skew && g.random()<c.skewChance) d.skew=true;
   else d.cracked=true;
+  if(d.kind==='pillar') routeGrid(net.feeds[d.id]);
   d.progress=0;
   g.hitFrom=d;
   g.alarm=true;
@@ -80,6 +82,7 @@ export function focus(g) {
 }
 function finish(g,d,blocks=2) {
   d.blocks=blocks;
+  if(d.kind==='pillar') routeGrid(g.home.net.feeds[d.id]);
   d.cracked=d.skew=false;
   d.progress=0;
   d.flash=g.time;

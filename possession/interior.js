@@ -111,6 +111,9 @@ export function buildInterior(scene) {
   bridgeWindow(g);
   equipment(g);
   roomSigns(g);
+  const extra=config.grid.shieldExtra;
+  box(g,'#364658',15.5+extra/2,-0.08,4,extra,0.16,8);
+  box(g,trim,15.5+extra/2,height+0.08,4,extra,0.16,8);
   box(g,'#364658',0,-0.08,0,31,0.16,36);
   box(g,trim,0,height+0.08,0,31,0.16,36);
   for(let z=-18; z<=18; z+=2) {

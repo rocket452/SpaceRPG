@@ -25,8 +25,8 @@ export function clear(a,b,r=0,boxes=solids) {
 
 import {bays} from './layout.js';
 const nodes=[
-  ...bays.flatMap(({x,z})=>[[Math.sign(x)*5.3,z],[x-Math.sign(x)*2,z],
-    ...[-2,2].flatMap(dx=>[-2,2].map(dz=>[x+dx,z+dz]))]),
+  ...bays.flatMap(({x,z,cols})=>[[Math.sign(x)*5.3,z],[x-Math.sign(x)*2,z],
+    ...[-2,2].flatMap(dx=>[-2,2].map(dz=>[x+dx*(cols?2:1),z+dz]))]),
   [-2,10],[-2,16],[2,10],[2,16],
   [0,-6.4],[0,6.4],[0,-1.7],[0,3.25],[-1.6,-1.7],[1.6,-1.7],
   [-5.3,-6.4],[-5.3,-1.7],[-5.3,6.4],[5.3,-6.4],[5.3,3.25],[5.3,6.4],

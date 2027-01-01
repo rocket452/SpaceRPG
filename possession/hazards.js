@@ -2,7 +2,7 @@ import * as T from 'three';
 import {box,label,batch} from './shapes.js';
 import {machineWidth,bays,hardware,core,storage} from './layout.js';
 import {share,allocation,delivered,free,focus} from './engineering.js';
-import {targetCell,world,key} from './grid.js';
+import {targetCell,world,key,relayVisible} from './grid.js';
 import {powered} from './power.js';
 import {config} from './config.js';
 
@@ -34,13 +34,18 @@ function beam(scene,color) {
   const pulse=box(line,'#ffffff',0,0,0,1.18,1.18,0.09,true);
   const axis=new T.Vector3(0,0,1),direction=new T.Vector3();
   const start=new T.Vector3(),end=new T.Vector3();
-  return (from,to,level,time,boost,cracked)=>{
+  return (from,to,level,time,boost,cracked,layer=0,viewer)=>{
     const flicker=cracked?Math.sin(time*c.sputter)*Math.cos(time*c.sputter*0.6):1;
     line.visible=level>0 && flicker>-0.42;
     if(!line.visible) return;
-    start.set(from.x,config.grid.beamY,from.z);
-    end.set(to.x,config.grid.beamY,to.z);
-    const radius=c.radius*Math.sqrt(level)*(boost?c.surge:1)*(cracked?0.68+0.4*flicker:1);
+    const y=gridConfig.beamY+layer*gridConfig.pitch;
+    start.set(from.x,y,from.z);
+    end.set(to.x,y,to.z);
+    // Crew can walk through relay lanes. Thin eye-level beams at the camera.
+    const dx=Math.max(0,Math.min(from.x,to.x)-viewer.x,viewer.x-Math.max(from.x,to.x));
+    const dz=Math.max(0,Math.min(from.z,to.z)-viewer.z,viewer.z-Math.max(from.z,to.z));
+    const fade=Math.min(1,Math.hypot(dx,dz,y-config.eyeHeight)/gridConfig.eyeClearance);
+    const radius=fade*c.radius*Math.sqrt(level)*(boost?c.surge:1)*(cracked?0.68+0.4*flicker:1);
     line.position.lerpVectors(start,end,0.5);
     line.quaternion.setFromUnitVectors(axis,direction.subVectors(end,start).normalize());
     line.scale.set(radius,radius,start.distanceTo(end));
@@ -49,30 +54,55 @@ function beam(scene,color) {
     halos.forEach((m,i)=>m.material.opacity=(boost?0.47:0.28)*Math.min(1,level)/(i+1));
   };
 }
+function cubeMachine(base,bay) {
+  const {layers,pitch,beamY}=gridConfig;
+  const width=machineWidth(bay);
+  box(base,dark,0,layers*pitch/2,0,width,layers*pitch,width);
+  for(let i=0;i<4;i++) {
+    const face=group(base,{x:0,z:0,yaw:i*Math.PI/2});
+    for(let x=-1;x<=1;x++) for(let layer=0;layer<layers;layer++) {
+      const y=layer*pitch+beamY;
+      box(face,steel,x*pitch,y,width/2,0.92,0.9,0.04);
+      box(face,dark,x*pitch,y,width/2+0.03,0.76,0.67,0.04);
+      box(face,'#ffffff',x*pitch,y,width/2+0.06,0.55,0.25,0.04,true);
+      box(face,'#ffffff',x*pitch,y+0.38,width/2+0.03,0.87,0.035,0.02,true);
+    }
+    batch(face);
+  }
+  const lights=base.children.filter(obj=>obj.isGroup).map(face=>face.children.find(m=>m.material.isMeshBasicMaterial));
+  return (color,brightness=1)=>{
+    for(const m of lights) m.material.color.set(color).multiplyScalar(brightness);
+  };
+}
 function machine(scene,bay) {
   const obj=group(scene,bay);
   const {color,x,z}=bay;
   const width=machineWidth(bay);
   const base=group(scene,bay);
-  box(base,dark,0,0.46,0,width,0.9,width);
-  for(const side of [-1,1]) {
-    for(let i=-Math.floor(width/2);i<=Math.floor(width/2);i++) {
-      const offset=i*gridConfig.pitch;
-      box(base,steel,offset,0.5,side*width/2,0.86,0.77,0.03);
-      box(base,steel,side*width/2,0.5,offset,0.03,0.77,0.86);
-      box(base,color,offset,gridConfig.beamY,side*width/2,0.57,0.19,0.05,true);
-      box(base,color,side*width/2,gridConfig.beamY,offset,0.05,0.19,0.57,true);
+  let glow;
+  if(bay.id==='Shields') glow=cubeMachine(base,bay);
+  else {
+    box(base,dark,0,0.46,0,width,0.9,width);
+    for(const side of [-1,1]) {
+      for(let i=-Math.floor(width/2);i<=Math.floor(width/2);i++) {
+        const offset=i*gridConfig.pitch;
+        box(base,steel,offset,0.5,side*width/2,0.86,0.77,0.03);
+        box(base,steel,side*width/2,0.5,offset,0.03,0.77,0.86);
+        box(base,color,offset,gridConfig.beamY,side*width/2,0.57,0.19,0.05,true);
+        box(base,color,side*width/2,gridConfig.beamY,offset,0.05,0.19,0.57,true);
+      }
     }
-  }
-  batch(base);
-  obj.scale.set(width/2.44,1,width/2.44);
-  cylinder(obj,dark,0.12,1.22,0.24);
-  cylinder(obj,steel,1.38,0.89,2.5);
-  const light=cylinder(obj,color,1.63,0.96,1.26,true);
-  for(const y of [0.28,0.89,2.31,2.69]) cylinder(obj,dark,y,1.06,0.14);
-  for(let i=0;i<8;i++) {
-    const a=i*Math.PI/4;
-    box(obj,steel,Math.cos(a),1.45,Math.sin(a),0.19,2.5,0.19);
+    batch(base);
+    obj.scale.set(width/2.44,1,width/2.44);
+    cylinder(obj,dark,0.12,1.22,0.24);
+    cylinder(obj,steel,1.38,0.89,2.5);
+    const light=cylinder(obj,color,1.63,0.96,1.26,true);
+    for(const y of [0.28,0.89,2.31,2.69]) cylinder(obj,dark,y,1.06,0.14);
+    for(let i=0;i<8;i++) {
+      const a=i*Math.PI/4;
+      box(obj,steel,Math.cos(a),1.45,Math.sin(a),0.19,2.5,0.19);
+    }
+    glow=(color,brightness)=>light.material.color.set(color).multiplyScalar(brightness);
   }
   const side=Math.sign(x);
   const door=group(scene,{x:side*6.93,z,yaw:-side*Math.PI/2});
@@ -84,15 +114,15 @@ function machine(scene,bay) {
   const sign=label(base,bay.name.toUpperCase(),0,3.1,0,2.65,0.38,color);
   return (g,yaw)=>{
     sign.rotation.y=yaw;
-    light.material.color.set(color).multiplyScalar(delivered(g.home.net.feeds[bay.id])/c.slots);
+    glow(color,delivered(g.home.net.feeds[bay.id])/c.slots);
   };
 }
 function device(scene,h,i) {
   const bay=bays.find(b=>b.id===h.id),color=bay.color;
   const obj=group(scene,h),wall=h.kind==='wall';
-  const line=wall?beam(scene,color):null;
+
   const mount=wall?1.35:0.11;
-  box(obj,dark,0,mount,0,wall?0.82:1,wall?1.89:0.22,wall?0.2:1);
+  box(obj,dark,0,mount,0,wall?0.82:1,wall?2.65:0.22,wall?0.2:1);
   const blocks=[];
   if(wall) {
     box(obj,color,0,gridConfig.beamY,0.12,0.69,0.15,0.2,true);
@@ -104,7 +134,7 @@ function device(scene,h,i) {
       blocks.push(block);
     }
   }
-  const emitter=box(obj,color,0,0,wall?0.14:0,wall?0.62:0.93,wall?1.51:0.24,wall?0.11:0.93,true);
+  const emitter=box(obj,color,0,0,wall?0.14:0,wall?0.62:0.93,wall?2.3:0.24,wall?0.11:0.93,true);
   emitter.material=emitter.material.clone();
   const debris=new T.Group();
   obj.add(debris);
@@ -122,16 +152,10 @@ function device(scene,h,i) {
     }
   }
   const selected=box(obj,'#ffffff',0,wall?2.78:0.26,0,0.78,0.055,wall?0.14:1,true);
-  const laser=wall?relay(scene,color):null;
-  if(laser) {
-    const t=h.transmitter;
-    laser.body.position.set(t.x,0,t.z);
-    laser.body.rotation.y=-t.dir*Math.PI/2;
-  }
   return (g,aim)=>{
     const n=g.home.net,d=n.devices[i],time=g.time+i*0.17;
     const input=allocation(n.feeds[h.id]);
-    const power=wall?(d.order?share(d):0):input*d.blocks/2*(d.cracked?0.5:1);
+    const power=wall?(d.order && d.path.length?share(d):0):input*d.blocks/2*(d.cracked?0.5:1);
     const y=wall?mount:d.blocks*0.96+0.12;
     selected.visible=d===aim;
     blocks.forEach((m,j)=>m.visible=j<d.blocks);
@@ -143,10 +167,6 @@ function device(scene,h,i) {
     if(g.time-d.flash<c.flash) emitter.material.color.set('#ffffff');
     cracks.visible=d.cracked;
     if(d.cracked) cracks.children.forEach((m,j)=>m.visible=Math.floor(j/(wall?1:4))>=d.progress*6);
-    if(laser) {
-      laser.band.material.color.set(power?color:'#34465a');
-      line(h.transmitter,h,power,time,n.clocked,d.cracked);
-    }
   };
 }
 export function hazards(scene,hull,camera) {
@@ -167,22 +187,11 @@ export function hazards(scene,hull,camera) {
   }
   batch(tracks);
   const monitor=powerMonitor(scene);
-  const grids=bays.map(bay=>drawGrid(scene,bay));
+  const grids=[...bays,core].map(bay=>drawGrid(scene,bay));
   const devices=hardware.map((h,i)=>device(scene,h,i));
   const machines=bays.map(b=>machine(scene,b));
   const reactor=group(scene,core);
-  // The reactor base supplies sockets by contact, leaving a clear aisle above it.
-  const bus=group(scene,core);
-  box(bus,steel,0,0.095,0.7,12.65,0.19,0.68);
-  for(const side of [-1,1]) {
-    box(bus,steel,side*0.87,0.095,-1.14,0.38,0.19,3.3);
-    box(bus,'#70eaff',side*0.87,0.2,-1.14,0.08,0.025,3.3,true);
-    box(bus,'#70eaff',side*3.55,0.2,0.7,5.34,0.025,0.08,true);
-  }
-  batch(bus);
-  cylinder(reactor,steel,2,0.67,4);
-  const glow=cylinder(reactor,'#70eaff',2,0.72,3.2,true);
-  for(const y of [0.25,0.54,1.12,2.82,3.43,3.78]) cylinder(reactor,dark,y,0.99,0.19);
+  const glow=cubeMachine(reactor,core);
   for(const b of bays) {
     const [x,z,yaw]=b.bank;
     label(scene,b.id.toUpperCase(),x,3.13,z,3,0.36,b.color,yaw);
@@ -195,9 +204,12 @@ export function hazards(scene,hull,camera) {
   hand.position.y=-0.24;
   box(hand,steel,0,0,0,0.27,0.27,0.27);
   box(hand,'#ffc664',0,0,0,0.28,0.09,0.28,true);
-  const counter=group(reactor,{x:0,z:0});
-  box(counter,dark,0,1.78,0.76,1.15,0.73,0.09);
-  const digits=Array.from({length:c.total+c.bonus+1},(_,i)=>label(counter,String(i),0,1.8,0.82,0.89,0.53,'#ffffff'));
+  const counters=[];
+  for(let i=0;i<4;i++) {
+    const counter=group(reactor,{x:0,z:0,yaw:i*Math.PI/2});
+    box(counter,dark,0,3.26,1.41,1.15,0.59,0.09);
+    counters.push(Array.from({length:c.total+c.bonus+1},(_,j)=>label(counter,String(j),0,3.26,1.47,0.87,0.46,'#ffffff')));
+  }
   return g=>{
     const yaw=-g.deck.bodies[g.deck.active].yaw;
     const aim=g.build?null:focus(g);
@@ -205,9 +217,8 @@ export function hazards(scene,hull,camera) {
     monitor(g);
     for(const grid of grids) grid(g,cell);
     const pool=free(g.home.net);
-    digits.forEach((m,i)=>m.visible=i===pool);
-    counter.rotation.y=yaw;
-    glow.material.color.set(g.home.net.clocked?'#ff984c':'#70eaff');
+    for(const digits of counters) digits.forEach((m,i)=>m.visible=i===pool);
+    glow(g.home.net.clocked?'#ff984c':'#70eaff');
     hand.visible=g.deck.active===2 && !!g.deck.bodies[2].carried;
     machines.forEach(update=>update(g,yaw));
     devices.forEach(update=>update(g,aim));
@@ -285,8 +296,9 @@ function relay(scene,color) {
 }
 function drawGrid(scene,bay) {
   const {edge,pitch,height}=gridConfig;
+  const cols=bay.cols??edge,rows=bay.rows??edge;
   const floor=group(scene,bay);
-  for(let x=-edge;x<=edge;x++) for(let z=-edge;z<=edge;z++) {
+  for(let x=-cols;x<=cols;x++) for(let z=-rows;z<=rows;z++) {
     box(floor,(x+z)%2?'#203246':'#24384e',x*pitch,0.033,z*pitch,pitch-0.035,0.06,pitch-0.035);
     for(const s of [-1,1]) box(floor,'#8095ac',x*pitch+s*0.39,0.068,z*pitch+0.39,0.075,0.008,0.04,true);
   }
@@ -297,10 +309,22 @@ function drawGrid(scene,bay) {
     box(selection,'#ffd26c',side*0.45,0,0,0.045,0.04,0.94,true);
     box(selection,'#ffd26c',0,0,side*0.45,0.94,0.04,0.045,true);
   }
+  const guide=new T.Group();
+  scene.add(guide);
+  for(const side of [-1,1]) {
+    box(guide,'#ffca60',0,0,side*0.44,0.9,0.025,0.03,true);
+    box(guide,'#ffca60',side*0.44,0,0,0.03,0.025,0.9,true);
+  }
+  batch(guide);
   const ghost=arrow(selection,'#ffd26c');
-  const pool=[],lines=[];
+  const pool=[],lines=new Map();
+  function rayFor(color) {
+    if(!lines.has(color)) lines.set(color,{rays:[],used:0});
+    const list=lines.get(color);
+    return list.rays[list.used++]??=beam(scene,color);
+  }
   const scorches=new Map();
-  for(const col of [-edge,edge]) for(const row of [-edge,edge]) {
+  for(const col of [-cols,cols]) for(const row of [-rows,rows]) {
     const spark=new T.Group();
     scene.add(spark);
     for(let j=0;j<6;j++) box(spark,'#ff9c39',Math.cos(j)*0.2,j*0.09-0.17,Math.sin(j)*0.2,0.04,0.15,0.04,true);
@@ -308,51 +332,68 @@ function drawGrid(scene,bay) {
     scorches.set(key(col,row),spark);
   }
   return (g,cell)=>{
-    const feed=g.home.net.feeds[bay.id];
-    const input=allocation(feed);
-    const energized=new Set();
-    let used=0;
-    for(const p of feed.pillars) {
-      const level=input*share(p);
-      const spark=scorches.get(key(p.col,p.row));
-      spark.visible=!!(p.skew && input && p.path.length);
-      if(spark.visible) {
-        // A jammed socket fires out toward the nearest bulkhead.
-        const first=p.path[0].from;
-        const a=world(bay,first.col,first.row);
-        const b=world(bay,first.col*(1+(Math.abs(first.col)===edge?0.72/edge:0)),
-          first.row*(1+(Math.abs(first.row)===edge?0.72/edge:0)));
-        spark.position.set(b.x,gridConfig.beamY,b.z);
-        spark.rotation.y=g.time*4;
-        energized.add(first);
-        const ray=lines[used++]??=beam(scene,bay.color);
-        ray(a,b,input*p.blocks/2,g.time,false,p.cracked);
-      }
-      if(!level) continue;
-      for(const [i,{from,to}] of p.path.entries()) {
-        energized.add(from);
-        const ray=lines[used++]??=beam(scene,bay.color);
-        ray(world(bay,from.col,from.row),to,level,g.time-i*0.45,
-          g.home.net.clocked || g.time-p.flash<c.flash,p.cracked);
+    const viewer=g.deck.bodies[g.deck.active];
+    const net=g.home.net;
+    const feed=bay===core?net.reactor:net.feeds[bay.id];
+    const energized=new Map();
+    for(const list of lines.values()) list.used=0;
+    function illuminate(path,color,level,cracked=false,boost=net.clocked) {
+      for(const [i,{from,to}] of path.entries()) {
+        energized.set(from,color);
+        rayFor(color)(world(bay,from.col,from.row),to,level,g.time-i*0.45,boost,cracked,from.layer,viewer);
       }
     }
-    for(let i=used;i<lines.length;i++) lines[i](null,null,0);
+    if(bay===core) {
+      for(const wall of feed.walls) if(wall.order) {
+        illuminate(wall.path,net.feeds[wall.id].bay.color,share(wall),wall.cracked);
+      }
+      // A return circulates back into the same pool. Only disconnected
+      // allocations supply stray beams that terminate against a wall.
+      for(const path of feed.returns) illuminate(path,core.color,1);
+      const missing=feed.walls.filter(w=>w.order && !w.path.length);
+      for(let i=0;i<Math.min(missing.length,feed.openPaths.length);i++) {
+        illuminate(feed.openPaths[i],net.feeds[missing[i].id].bay.color,share(missing[i]));
+      }
+    } else {
+      const input=allocation(feed);
+      for(const p of feed.pillars) {
+        const level=input*share(p);
+        const spark=scorches.get(key(p.col,p.row));
+        spark.visible=!!(p.skew && input && p.path.length);
+        if(spark.visible) {
+          const first=p.path[0].from;
+          const a=world(bay,first.col,first.row);
+          const b={...a};
+          if(Math.abs(first.col)===cols) b.x+=Math.sign(first.col)*0.72;
+          else b.z+=Math.sign(first.row)*0.72;
+          spark.position.set(b.x,gridConfig.beamY+first.layer*pitch,b.z);
+          spark.rotation.y=g.time*4;
+          energized.set(first,bay.color);
+          rayFor(bay.color)(a,b,input*p.blocks/2,g.time,false,p.cracked,first.layer,viewer);
+        }
+        if(level) illuminate(p.path,bay.color,level,p.cracked,net.clocked || g.time-p.flash<c.flash);
+      }
+    }
+    for(const {used,rays} of lines.values()) for(let i=used;i<rays.length;i++) rays[i](null,null,0);
     let index=0;
     for(const block of feed.relays.values()) {
       const {body,band}=pool[index]??=relay(scene,bay.color);
       const pos=world(bay,block.col,block.row);
-      body.visible=true;
-      body.position.set(pos.x,0,pos.z);
+      body.visible=relayVisible(viewer,bay,block);
+      body.position.set(pos.x,block.layer*pitch,pos.z);
       body.rotation.y=-block.dir*Math.PI/2;
-      band.material.color.set(energized.has(block)?bay.color:'#34465a');
+      band.material.color.set(energized.get(block)??'#34465a');
       index++;
     }
     for(;index<pool.length;index++) pool[index].body.visible=false;
     selection.visible=cell?.feed===feed;
+    guide.visible=selection.visible && cell.layer>0;
     if(selection.visible) {
       const pos=world(bay,cell.col,cell.row);
-      selection.position.set(pos.x,cell.block?height+0.04:0.09,pos.z);
-      ghost.visible=!cell.block;
+      guide.position.set(pos.x,0.09,pos.z);
+      selection.position.set(pos.x,cell.layer*pitch+(cell.block?height+0.04:0.09),pos.z);
+      ghost.visible=true;
+      ghost.position.y=cell.layer===2 && cell.block?-height-0.08:0;
       ghost.rotation.y=-(cell.block?.dir??g.direction??0)*Math.PI/2;
     }
   };

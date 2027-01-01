@@ -52,7 +52,7 @@ function commands(g) {
     const kit=deck.bodies[2].carried?'▣　Pillar block':'';
     if(!activeBay(g)) return kit;
     if(!g.build) return key('B','Laser grid')+kit;
-    return key('B','Close grid')+key('Click','Place','∞')+key('R','Rotate')+key('RMB','Remove');
+    return key('B','Close grid')+key('F','Layer',(g.layer??0)+1)+' '+key('Click','Place','∞')+key('R','Rotate')+key('RMB','Remove');
   }
   if (deck.active===3 && atConsole(deck,3)) return key('T','Room',rooms[g.ventRoom])+key('E','Vent room','Hazard');
   if (deck.active>1) return 'Security · Vent at console';

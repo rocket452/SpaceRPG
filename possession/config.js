@@ -1,7 +1,7 @@
 // Distances in metres, times in seconds, angles in radians.
 export const config = {
   deckScale: Math.SQRT2,
-  grid:{beamY:0.46,shieldRadius:1,edge:3,pitch:0.98,height:0.72,reach:6,dragTolerance:5},
+  grid:{eyeClearance:0.65,layers:3,shieldExtra:4,beamY:0.46,shieldRadius:1,edge:3,pitch:0.98,height:0.72,reach:6,dragTolerance:5},
   transfer: 1.5,
   walk: 3.8,
   sprint: 6.5,
@@ -42,7 +42,7 @@ export const config = {
     ventRoom:8, arrival:0.28
   },
   laser:{
-    total:10, bonus:2, slots:4, spacing:0.87, initial:[3,3,2,1,1], rated:[3,3,2,1,1],
+    total:10, bonus:2, slots:4, initial:[3,3,2,1,1], rated:[3,3,2,1,1],
     repair:3, align:1, aiRepair:5, aiRebuild:10, aiAlign:6, carrySpeed:0.84,
     reach:2.85, aim:0.36, heatRate:3, cooling:5, hot:75, cap:100, heatInterval:6,
     wallChance:0.38, skewChance:0.19, targetWeight:4, hotWeight:0.55, repeatWeight:2,

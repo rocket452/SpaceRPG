@@ -146,16 +146,21 @@ test('all power lanes start at lasers and follow one axis',()=>{
   const g=setup();
   for(const feed of Object.values(g.home.net.feeds)) {
     for(const wall of feed.walls) {
-      const t=wall.transmitter;
-      assert.notEqual(t.x===wall.x,t.z===wall.z);
-      assert.notDeepEqual([t.x,t.z],[core.x,core.z]);
+      assert.ok(wall.path.length);
+      const first=wall.path[0].from;
+      assert.equal(Math.max(0,Math.abs(first.col)-1)+Math.max(0,Math.abs(first.row)-1),1);
+      for(const {from,to} of wall.path) {
+        const a=world(core,from.col,from.row);
+        assert.equal(from.layer,first.layer);
+        assert.notEqual(Math.abs(a.x-to.x)<1e-6,Math.abs(a.z-to.z)<1e-6);
+      }
     }
     for(const p of feed.pillars) {
       assert.ok(p.connected);
       const first=p.path[0].from;
-      assert.equal(Math.abs(first.col-p.col)+Math.abs(first.row-p.row),1);
+      assert.equal(Math.abs(first.col-p.col)+Math.abs(first.row-p.row)+Math.max(0,first.layer-1),1);
       for(const {from,to} of p.path) {
-        assert.equal(feed.relays.get(key(from.col,from.row)),from);
+        assert.equal(feed.relays.get(key(from.col,from.row,from.layer)),from);
         const a=world(feed.bay,from.col,from.row);
         assert.notEqual(a.x===to.x,a.z===to.z);
       }
@@ -187,6 +192,51 @@ test('shield generator occupies nine cells and receives off-centre shots',()=>{
     assert.ok(Math.abs(Math.abs(z-feed.bay.z)-config.grid.pitch)<1e-6);
   }
   g.build=true;
-  Object.assign(g.deck.bodies[2],{x:8.9,z:4.98,yaw:Math.PI/2,pitch:-0.75});
+  Object.assign(g.deck.bodies[2],{x:feed.bay.x-2.1,z:4.98,yaw:Math.PI/2,pitch:-0.75});
   assert.equal(targetCell(g),undefined);
+});
+
+test('diagonal contact and mismatched beam heights leave a relay dark',()=>{
+  const g=setup(),feed=g.home.net.feeds.Shields;
+  feed.relays.clear();
+  const add=(col,row,layer,dir)=>feed.relays.set(key(col,row,layer),{col,row,layer,dir});
+  add(-4,-2,0,1);
+  add(0,-2,0,2);
+  routeGrid(feed);
+  assert.equal(powered(g.home,'Shields'),0);
+  add(-4,-3,1,2);
+  routeGrid(feed);
+  assert.equal(powered(g.home,'Shields'),0);
+  add(-4,-2,1,1);
+  add(0,-2,1,2);
+  routeGrid(feed);
+  assert.equal(powered(g.home,'Shields'),0.75);
+  feed.relays.delete(key(-4,-3,1));
+  routeGrid(feed);
+  assert.equal(powered(g.home,'Shields'),0);
+});
+
+test('three distinct elevations reach shield and core without creating power',()=>{
+  const g=setup(),n=g.home.net,feed=n.feeds.Shields;
+  for(let layer=0;layer<3;layer++) {
+    feed.relays.clear();
+    const col=layer===2?-5:-4;
+    feed.relays.set(key(col,-3,layer),{col,row:-3,layer,dir:1});
+    feed.relays.set(key(0,-3,layer),{col:0,row:-3,layer,dir:2});
+    routeGrid(feed);
+    assert.equal(powered(g.home,'Shields'),0.75);
+    n.reactor.relays.set(key(0,-2,layer),{col:0,row:-2,layer,dir:2});
+    routeGrid(n.reactor);
+    assert.equal(n.reactor.returns.length,layer+1);
+    assert.equal(free(n),0);
+  }
+});
+
+test('removing reactor contact cuts the route to an allocated receiver',()=>{
+  const g=setup(),n=g.home.net;
+  const first=n.feeds.Weapons.walls[0].path[0].from;
+  n.reactor.relays.delete(key(first.col,first.row,first.layer));
+  routeGrid(n.reactor);
+  assert.equal(powered(g.home,'Weapons'),2);
+  assert.equal(free(n),0);
 });

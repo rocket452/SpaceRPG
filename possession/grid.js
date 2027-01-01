@@ -1,72 +1,120 @@
 import {config} from './config.js';
-
-import {machineRadius,machineWidth} from './layout.js';
+import {core,machineRadius,machineWidth} from './layout.js';
 import {roomAt} from './deck.js';
 
 const c=config.grid;
 export const steps=[[0,-1],[1,0],[0,1],[-1,0]];
-export const key=(x,z)=>x+','+z;
-export function world(bay,x,z) {
-  return {x:bay.x+x*c.pitch,z:bay.z+z*c.pitch};
+export const key=(x,z,layer=0)=>x+','+z+(layer?','+layer:'');
+export const world=(bay,x,z)=>({x:bay.x+x*c.pitch,z:bay.z+z*c.pitch});
+const inside=(bay,x,z)=>Math.abs(x)<=(bay.cols??c.edge) && Math.abs(z)<=(bay.rows??c.edge);
+const onMachine=(bay,x,z)=>Math.max(Math.abs(x),Math.abs(z))<=machineRadius(bay);
+
+function put(feed,col,row,dir,layer=0) {
+  feed.relays.set(key(col,row,layer),{col,row,dir,layer});
 }
 export function initializeGrid(feed,bay) {
   feed.bay=bay;
   feed.relays=new Map();
   for(const source of feed.pillars) {
-    source.col=Math.sign(source.x-bay.x)*c.edge;
-    source.row=Math.sign(source.z-bay.z)*c.edge;
-    const {col:x,row:z}=source;
-    const forward=x===z?(x<0?1:3):(x<0?0:2);
+    const x=source.col=Math.sign(source.x-bay.x)*(bay.cols??c.edge);
+    const z=source.row=Math.sign(source.z-bay.z)*c.edge;
+    const horizontal=x*z>0;
+    const forward=horizontal?(x<0?1:3):(x<0?0:2);
     const [dx,dz]=steps[forward];
-    const first={col:x+dx,row:z+dz,dir:forward};
-    feed.relays.set(key(first.col,first.row),first);
+    // The far pair of shield conduits demonstrate side and top contacts.
+    const layer=bay.id==='Shields' && x>0?(z<0?1:2):0;
+    put(feed,layer===2?x:x+dx,layer===2?z:z+dz,forward,layer);
     const offset=-machineRadius(bay);
-    const col=x===z?Math.sign(x)*offset:x,row=x===z?z:Math.sign(z)*offset;
-    const dir=x===z?(row<0?2:0):(col<0?1:3);
-    feed.relays.set(key(col,row),{col,row,dir});
+    put(feed,horizontal?Math.sign(x)*offset:x,horizontal?z:Math.sign(z)*offset,
+      horizontal?(z<0?2:0):(x<0?1:3),layer);
   }
   routeGrid(feed);
 }
 
-function onMachine(bay,x,z) {
-  return Math.max(Math.abs(x),Math.abs(z))<=machineRadius(bay);
+// Twenty independent routes to the existing allocation switches. Each starts
+// against a core face. Bends are ordinary removable, rotatable laser blocks.
+export function reactorGrid(walls) {
+  const feed={bay:core,walls,pillars:[],relays:new Map()};
+  for(const s of [-1,1]) {
+    const out=s<0?3:1;
+    for(let z=-1;z<=1;z++) {
+      put(feed,2*s,z,out);
+      put(feed,(5-z)*s,z,2);
+    }
+    put(feed,2*s,1,out,1);
+    put(feed,3*s,1,2,1);
+    put(feed,2*s,-1,out,1);
+    put(feed,2*s,0,out,1);
+    put(feed,2*s,-1,0,2);
+    put(feed,2*s,-2,out,2);
+    put(feed,2*s,0,out,2);
+    put(feed,4*s,0,2,2);
+    put(feed,4*s,1,out,2);
+  }
+  for(let x=-1;x<=1;x++) put(feed,x,2,2);
+  put(feed,-2,1,2,2);
+  routeGrid(feed);
+  return feed;
 }
 
-// Only a block touching a conduit can draw its share. Prefer a working
-// outlet if both adjacent cells have lasers, never duplicate the share.
+function routeReactor(feed) {
+  for(const wall of feed.walls) wall.path=[];
+  feed.returns=[];
+  feed.openPaths=[];
+  for(const block of feed.relays.values()) {
+    if(!steps.some(([dx,dz])=>onMachine(core,block.col+dx,block.row+dz))) continue;
+    const {path,receiver,connected}=trace(feed,block);
+    if(receiver && !receiver.path.length) receiver.path=path;
+    if(connected) feed.returns.push(path);
+    else if(!receiver) feed.openPaths.push(path);
+  }
+}
+
+// Select one outlet per conduit. A second path can take over but cannot
+// duplicate power. The block directly on top shares a vertical face.
 export function routeGrid(feed) {
+  if(feed.bay===core) return routeReactor(feed);
   for(const source of feed.pillars) {
     source.path=[];
     source.connected=false;
-    for(const [dx,dz] of steps) {
-      const first=feed.relays.get(key(source.col+dx,source.row+dz));
-      if(!first) continue;
-      const route=trace(feed,first);
-      if(!source.path.length || route.connected) Object.assign(source,route);
-      if(route.connected) break;
+    if(!source.blocks) continue;
+    for(let layer=0;layer<=source.blocks && layer<c.layers;layer++) {
+      const offsets=layer===source.blocks?[[0,0]]:steps;
+      for(const [dx,dz] of offsets) {
+        const first=feed.relays.get(key(source.col+dx,source.row+dz,layer));
+        if(!first) continue;
+        const route=trace(feed,first);
+        if(!source.path.length || route.connected) Object.assign(source,route);
+        if(route.connected) break;
+      }
+      if(source.connected) break;
     }
   }
 }
 
 function trace(feed,current) {
   const path=[],visited=new Set();
+  const layer=current.layer??0;
   while(current && !visited.has(current)) {
     visited.add(current);
     const [dx,dz]=steps[current.dir];
-    let x=current.col,z=current.row,next;
+    let x=current.col,z=current.row,next,receiver;
     for(;;) {
       x+=dx;
       z+=dz;
-      if(Math.max(Math.abs(x),Math.abs(z))>c.edge) {
+      if(!inside(feed.bay,x,z)) {
+        if(feed.bay===core) receiver=feed.walls.find(w=>w.col===x && w.row===z);
         x-=dx*0.55;
         z-=dz*0.55;
         break;
       }
-      if(onMachine(feed.bay,x,z) || (Math.abs(x)===c.edge && Math.abs(z)===c.edge)) break;
-      next=feed.relays.get(key(x,z));
+      if(onMachine(feed.bay,x,z)) break;
+      if(feed.pillars.some(p=>p.col===x && p.row===z && p.blocks>layer)) break;
+      next=feed.relays.get(key(x,z,layer));
       if(next) break;
     }
-    path.push({from:current,to:world(feed.bay,x,z)});
+    path.push({from:current,to:receiver?{x:receiver.x,z:receiver.z}:world(feed.bay,x,z)});
+    if(receiver) return {path,receiver,connected:false};
     if(onMachine(feed.bay,x,z)) return {path,connected:true};
     current=next;
   }
@@ -75,21 +123,28 @@ function trace(feed,current) {
 export function activeBay(g) {
   const d=g.deck;
   if(d.active!==2 || d.transfer || d.exterior || d.paused || g.result) return;
-  return g.home.net.feeds[roomAt(d.bodies[2])];
+  const room=roomAt(d.bodies[2]);
+  return room==='Engineering'?g.home.net.reactor:g.home.net.feeds[room];
 }
+export function relayVisible(viewer,bay,block) {
+  const pos=world(bay,block.col,block.row);
+  return Math.abs(config.eyeHeight-block.layer*c.pitch-c.beamY)>c.eyeClearance ||
+    Math.max(Math.abs(viewer.x-pos.x),Math.abs(viewer.z-pos.z))>c.eyeClearance;
+}
+
 export function targetCell(g) {
   const feed=activeBay(g);
   if(!feed || !g.build) return;
-  const b=g.deck.bodies[2];
+  const b=g.deck.bodies[2],layer=g.layer??0;
   const dx=Math.sin(b.yaw), dz=-Math.cos(b.yaw);
   const slope=Math.tan(b.pitch)*config.deckScale;
   // Pick the nearest visible face, then fall back to the floor behind it.
   let nearest=c.reach, hit;
-  function intersect(block,half,height) {
+  function intersect(block,half,height,base=0) {
     const pos=world(feed.bay,block.col,block.row);
     let near=0,far=nearest;
     for(const [offset,dir,size] of [
-      [pos.x-b.x,dx,half],[pos.z-b.z,dz,half],[height/2-config.eyeHeight,slope,height/2]
+      [pos.x-b.x,dx,half],[pos.z-b.z,dz,half],[base+height/2-config.eyeHeight,slope,height/2]
     ]) {
       if(!dir) {
         if(Math.abs(offset)>size) return;
@@ -102,29 +157,33 @@ export function targetCell(g) {
     nearest=near;
     hit=block;
   }
-  intersect({col:0,row:0},machineWidth(feed.bay)/2,2.8);
+  intersect({col:0,row:0},machineWidth(feed.bay)/2,c.layers*c.pitch);
   for(const pillar of feed.pillars) intersect(pillar,0.43,pillar.blocks*0.96+0.22);
-  for(const relay of feed.relays.values()) intersect(relay,0.4,c.height);
+  for(const relay of feed.relays.values()) {
+    if(relay.layer===layer && relayVisible(b,feed.bay,relay)) intersect(relay,0.4,c.height,layer*c.pitch);
+  }
   const range=(0.063-config.eyeHeight)/slope;
   if(!hit && (slope>=0 || range>c.reach)) return;
   const col=hit?.col??Math.round((b.x+range*dx-feed.bay.x)/c.pitch);
   const row=hit?.row??Math.round((b.z+range*dz-feed.bay.z)/c.pitch);
-  if(Math.max(Math.abs(col),Math.abs(row))>c.edge || onMachine(feed.bay,col,row)) return;
-  const id=key(col,row);
+  if(!inside(feed.bay,col,row) || onMachine(feed.bay,col,row)) return;
+  const id=key(col,row,layer);
   const source=feed.pillars.find(p=>p.col===col && p.row===row);
-  if(!source) return {feed,col,row,id,block:feed.relays.get(id)};
+  if(source && layer<2) return;
+  if(feed.bay===core && row===-4 && col<=-4) return;
+  return {feed,col,row,id,layer,block:feed.relays.get(id)};
 }
 export function buildAction(g,action) {
   const cell=targetCell(g);
   if(!cell) return;
-  const {feed,col,row,id,block}=cell;
+  const {feed,col,row,id,layer,block}=cell;
   if(action==='rotate' && !block) {
     g.direction=((g.direction||0)+1)%steps.length;
     return;
   }
   if(action==='rotate') block.dir=(block.dir+1)%steps.length;
   else if(action==='remove' && block) feed.relays.delete(id);
-  else if(action==='place' && !block) feed.relays.set(id,{col,row,dir:g.direction||0});
+  else if(action==='place' && !block) put(feed,col,row,g.direction||0,layer);
   else return;
   routeGrid(feed);
   g.thunk=true;

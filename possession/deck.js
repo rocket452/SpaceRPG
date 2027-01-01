@@ -19,7 +19,14 @@ for(const side of [-1,1]) {
   }
   wall(x-0.13,start,x+0.13,18);
   const end=rooms.at(-1).z+4;
-  wall(15*side-0.12,-8,15*side+0.12,end);
+  for(const b of rooms) {
+    const x=side*(15+(b.id==='Shields'?config.grid.shieldExtra:0));
+    wall(x-0.12,b.z-4,x+0.12,b.z+4);
+    if(b.id==='Shields') {
+      wall(15,b.z-4,x,b.z-3.8);
+      wall(15,b.z+3.8,x,b.z+4);
+    }
+  }
   wall(Math.min(x,15*side),end-0.2,Math.max(x,15*side),end);
 }
 wall(-7.3, -18.3, 7.3, -18);
@@ -43,7 +50,7 @@ export const fixtures = [
   { type: 'console', role: 0, x: -1.55, z: -11.65, w: 2.5, d: 0.9 },
   { type: 'console', role: 1, x: 2.1, z: -15.25, w: 2.5, d: 0.9 },
   { type: 'console', role: 3, x: 2.98, z: -1.7, w: 0.84, d: 2.5 },
-  {type:'core',x:core.x,z:core.z,w:1.95,d:1.95},
+  {type:'core',x:core.x,z:core.z,w:machineWidth(core),d:machineWidth(core)},
   {type:'storage',x:storage.x,z:storage.z,w:2,d:0.8},
   ...bays.map(b=>({...b,type:'machine',w:machineWidth(b),d:machineWidth(b)})),
   ...hardware.filter(h=>h.kind==='pillar').map(h=>({...h,type:'pillar',w:0.9,d:0.9})),
