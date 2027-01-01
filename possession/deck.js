@@ -6,8 +6,22 @@ function wall(x1, z1, x2, z2) {
   walls.push({ x1, z1, x2, z2 });
 }
 
-wall(-7.3, -18, -7, 18);
-wall(7, -18, 7.3, 18);
+import {bays,hardware,core,storage} from './layout.js';
+for(const side of [-1,1]) {
+  const x=side*7.13;
+  const rooms=bays.filter(b=>Math.sign(b.x)===side).sort((a,b)=>a.z-b.z);
+  let start=-18;
+  for(const b of rooms) {
+    wall(x-0.13,start,x+0.13,b.z-1.45);
+    start=b.z+1.45;
+    wall(Math.min(x,b.x),b.z-4,Math.max(x,b.x)+0.01,b.z-3.8);
+    wall(Math.min(b.x,15*side),b.z-4,Math.max(b.x,15*side),b.z-3.8);
+  }
+  wall(x-0.13,start,x+0.13,18);
+  const end=rooms.at(-1).z+4;
+  wall(15*side-0.12,-8,15*side+0.12,end);
+  wall(Math.min(x,15*side),end-0.2,Math.max(x,15*side),end);
+}
 wall(-7.3, -18.3, 7.3, -18);
 wall(-7.3, 18, 7.3, 18.3);
 for (const z of [-8, 8]) {
@@ -28,15 +42,19 @@ wall(-3.7, 4.65, 3.7, 4.95);
 export const fixtures = [
   { type: 'console', role: 0, x: -1.55, z: -11.65, w: 2.5, d: 0.9 },
   { type: 'console', role: 1, x: 2.1, z: -15.25, w: 2.5, d: 0.9 },
-  { type: 'console', role: 2, x: -2.6, z: 13.95, w: 2.5, d: 0.9 },
   { type: 'console', role: 3, x: 2.98, z: -1.7, w: 0.84, d: 2.5 },
-  { type: 'core', x: 1.7, z: 14.3, w: 2.8, d: 2.8 },
-  { type: 'locker', x: -2.76, z: 0.53, w: 1.2, d: 1.4 },
-  { type: 'locker', x: -5.9, z: 15.4, w: 1.6, d: 4 },
-  { type: 'locker', x: 5.9, z: 15.4, w: 1.6, d: 4 }
+  {type:'core',x:core.x,z:core.z,w:1.95,d:1.95},
+  {type:'storage',x:storage.x,z:storage.z,w:2,d:0.8},
+  ...bays.map(b=>({...b,type:'machine',w:2,d:2})),
+  ...hardware.filter(h=>h.kind==='pillar').map(h=>({...h,type:'pillar',w:0.9,d:0.9})),
+  { type: 'locker', x: -2.76, z: 0.53, w: 1.2, d: 1.4 }
 ];
 
 export function roomAt({x, z}) {
+  if(Math.abs(x)>7) {
+    const bay=bays.find(b=>Math.sign(x)===Math.sign(b.x) && Math.abs(z-b.z)<=4);
+    if(bay) return bay.id;
+  }
   if (z < -8) return 'Bridge';
   if (z > 8) return 'Engineering';
   if (Math.abs(x) < 3.7 && z > -4.8 && z < 4.8) return z < 1.5 ? 'Armory' : 'Airlock';
@@ -98,7 +116,7 @@ export function advance(deck, dt, keys) {
   const right = keys.has('KeyD') - keys.has('KeyA');
   if (!forward && !right) return;
   const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? config.sprint : config.walk;
-  const load = body.carried ? config.engineering.carrySpeed : 1;
+  const load = body.carried ? config.laser.carrySpeed : 1;
   const length = speed * load * dt / Math.hypot(forward, right);
   const c = Math.cos(body.yaw), s = Math.sin(body.yaw);
   const r = config.radius;

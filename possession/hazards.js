@@ -1,236 +1,193 @@
 import * as T from 'three';
 import {box,label,batch} from './shapes.js';
-import {points,problems} from './damage.js';
-import {cables,engineer,sockets} from './engineering.js';
+import {bays,hardware,core,storage} from './layout.js';
+import {share,allocation,delivered,free,focus} from './engineering.js';
 import {config} from './config.js';
-import {roomAt} from './deck.js';
-import {distance} from './navigation.js';
 
-function layCables(scene) {
-  const floor=new T.Group();
-  scene.add(floor);
-  Object.values(cables).forEach(({line,color,joints},level)=>{
-    const y=0.028+level*0.004;
-    for(let i=1;i<line.length;i++) {
-      const a=line[i-1],b=line[i];
-      const x=(a.x+b.x)/2,z=(a.z+b.z)/2;
-      const angle=Math.atan2(b.x-a.x,b.z-a.z);
-      box(floor,'#122434',x,y,z,0.145,0.022,distance(a,b)+0.12).rotation.y=angle;
-      box(floor,color,x,y+0.014,z,0.057,0.008,distance(a,b)+0.05,true).rotation.y=angle;
-    }
-    for(const p of joints) {
-      box(floor,'#152331',p.x,0.064,p.z,0.32,0.072,0.33);
-      for(const s of [-1,1]) box(floor,color,p.x+0.1*s,0.103,p.z,0.04,0.01,0.22,true);
-    }
-  });
-  batch(floor);
+const c=config.laser;
+const steel='#28394e',dark='#0b1626';
+function group(parent,p) {
+  const obj=new T.Group();
+  parent.add(obj);
+  obj.position.set(p.x,0,p.z);
+  obj.rotation.y=p.yaw||0;
+  return obj;
 }
-
-function stores(scene) {
-  const x=5.06,z=config.engineering.storage.z;
-  box(scene,'#122538',x,1.32,z,0.44,2.5,2.35);
-  label(scene,'STORES',x-0.24,2.28,z,1.87,0.31,'#ffe1a6',-Math.PI/2);
-  box(scene,'#e7593c',x-0.29,1.48,z-0.68,0.22,0.77,0.36);
-  box(scene,'#f2f4e9',x-0.42,1.53,z-0.68,0.02,0.18,0.36,true);
-  box(scene,'#232b37',x-0.29,1.94,z-0.68,0.2,0.15,0.48);
-  label(scene,'T',x-0.25,0.85,z-0.68,0.3,0.23,'#fb856c',-Math.PI/2);
-  label(scene,'F    SPARES',x-0.25,0.85,z+0.35,1.12,0.23,'#95efe0',-Math.PI/2);
-  const units=Array.from({length:config.engineering.spares},(_,i)=>{
-    const width=1.22/config.engineering.spares;
-    return box(scene,'#80deca',x-0.28,1.52,z-0.26+(i+0.5)*width,0.24,0.73,width*0.76,true);
-  });
-  return stock=>units.forEach((u,i)=>u.visible=i<stock);
+function cylinder(parent,color,y,r,h,lit=false) {
+  const Material=lit?T.MeshBasicMaterial:T.MeshLambertMaterial;
+  const m=new T.Mesh(new T.CylinderGeometry(r,r,h,24),new Material({color}));
+  parent.add(m);
+  m.position.y=y;
+  return m;
 }
-
-// A physical screen on the original engineering console. It reports circuits,
-// rooms and supply count, leaving diagnosis to the crew.
-function statusBoard(scene) {
-  const canvas=document.createElement('canvas');
-  canvas.width=832;
-  canvas.height=390;
-  const ctx=canvas.getContext('2d');
-  const texture=new T.CanvasTexture(canvas);
-  texture.colorSpace=T.SRGBColorSpace;
-  const screen=new T.Mesh(new T.PlaneGeometry(1.79,0.84),new T.MeshBasicMaterial({map:texture}));
-  screen.position.set(-2.6,1.73,14.17);
-  screen.rotation.y=Math.PI;
-  scene.add(screen);
-  box(scene,'#23384c',-2.6,1.73,14.24,1.89,0.94,0.13);
-  let previous;
-  return (g,jobs)=>{
-    const rows=Object.entries(cables).map(([id,cable])=>{
-      const part=g.home.parts[id],job=jobs.find(j=>j.id===id);
-      const state=part.offline?'OFFLINE':part.fault?'CHECK':part.jury?'PATCHED':part.rerouted?'REROUTED':job?'CHECK':'READY';
-      return [id,cable.color,job?.room || roomAt(points[id]),state];
-    });
-    const key=JSON.stringify([rows,g.engineering.stock]);
-    if(key===previous) return;
-    previous=key;
-    ctx.fillStyle='#071724';
-    ctx.fillRect(0,0,832,390);
-    ctx.fillStyle='#ffbe82';
-    ctx.font='bold 31px monospace';
-    ctx.fillText('POWER DISTRIBUTION',29,49);
-    ctx.fillText('SPARES   '+g.engineering.stock,610,49);
-    rows.forEach(([id,color,room,state],i)=>{
-      const y=110+i*60;
-      ctx.fillStyle='#112736';
-      ctx.fillRect(22,y-36,788,49);
-      ctx.fillStyle=color;
-      ctx.fillRect(22,y-36,10,49);
-      ctx.fillText(id.toUpperCase(),51,y);
-      ctx.fillStyle='#aeccdc';
-      ctx.fillText(room,317,y);
-      ctx.fillStyle=state==='READY'?'#80dfbd':'#ff9469';
-      ctx.fillText(state,610,y);
-    });
-    texture.needsUpdate=true;
+function beam(scene,color) {
+  const line=new T.Group();
+  scene.add(line);
+  const center=box(line,color,0,0,0,1,1,1,true);
+  const halos=[2,4,8].map((w,i)=>{
+    const mesh=box(line,color,0,0,0,w,w,1,true);
+    mesh.material=new T.MeshBasicMaterial({color,transparent:true,opacity:0.3/(i+1),blending:T.AdditiveBlending,depthWrite:false});
+    return mesh;
+  });
+  const pulse=box(line,'#ffffff',0,0,0,1.18,1.18,0.09,true);
+  return (start,end,level,time,boost,cracked)=>{
+    const flicker=cracked?Math.sin(time*c.sputter)*Math.cos(time*c.sputter*0.6):1;
+    line.visible=level>0 && flicker>-0.42;
+    if(!line.visible) return;
+    const radius=c.radius*Math.sqrt(level)*(boost?c.surge:1)*(cracked?0.68+0.4*flicker:1);
+    line.position.lerpVectors(start,end,0.5);
+    line.lookAt(end);
+    line.scale.set(radius,radius,start.distanceTo(end));
+    pulse.position.z=(time*c.pulse)%1-0.5;
+    center.visible=flicker>0;
+    halos.forEach((m,i)=>m.material.opacity=(boost?0.47:0.28)*Math.min(1,level)/(i+1));
   };
 }
-
-function carriedTool(camera) {
-  const tool=new T.Group();
-  camera.add(tool);
-  tool.position.set(0.28,-0.22,-0.52);
-  tool.rotation.x=-0.25;
-  const unit=box(tool,'#8cf6dd',0,0,0,0.16,0.25,0.11);
-  unit.material=unit.material.clone();
-  box(tool,'#1a2c3f',0,-0.04,0,0.18,0.068,0.13);
-  const nozzle=box(tool,'#1d3347',-0.06,0.14,0,0.25,0.04,0.06);
-  const spray=new T.Group();
-  tool.add(spray);
-  for(let i=0;i<10;i++) box(spray,'#e3ffff',0,0,0,0.026,0.026,0.04,true);
-  return g=>{
-    const item=engineer(g).carried;
-    tool.visible=g.deck.active===2 && !!item && !g.deck.exterior;
-    if(!tool.visible) return;
-    unit.material.color.set(item==='Extinguisher'?'#ec573c':item==='Burnt'?'#473932':'#90edce');
-    nozzle.visible=item==='Extinguisher';
-    spray.visible=g.work?.action==='Extinguish';
-    if(spray.visible) spray.children.forEach((m,i)=>{
-      const t=(g.time*2+i*0.1)%1;
-      m.position.set(-0.18-t*0.19,0.14+t*0.12*Math.cos(i),-t);
-    });
-  };
-}
-
-function marker(scene,hull,id,p) {
-  const root=new T.Group();
-  scene.add(root);
-  const lamp=box(root,'#ff7745',0,3.46,0,0.7,0.23,0.7,true);
-  const smoke=new T.Group();
-  hull.add(smoke);
-  for(let i=0;i<5;i++) box(smoke,i?'#525966':'#ff802d',0,0,0,1,1,1,!i);
-  const scorch=box(root,'#251d20',0,0.12,0,0.94,0.027,0.77);
-  const plume=new T.Group(),flame=new T.Group(),sparks=new T.Group();
-  root.add(plume,flame,sparks);
-  for(let i=0;i<7;i++) {
-    box(sparks,i%2?'#fff9c3':'#ffb147',0,0,0,0.028,0.13,0.028,true);
-    box(plume,i%2?'#555768':'#383847',0,0,0,1,1,1);
-    box(flame,i%2?'#ff6229':'#ffcb49',Math.cos(i)*0.25,0,Math.sin(i)*0.25,0.25,1,0.25,true);
+function machine(scene,bay) {
+  const obj=group(scene,bay);
+  const {color,x,z}=bay;
+  cylinder(obj,dark,0.12,1.22,0.24);
+  cylinder(obj,steel,1.38,0.89,2.5);
+  const light=cylinder(obj,color,1.63,0.96,1.26,true);
+  for(const y of [0.28,0.89,2.31,2.69]) cylinder(obj,dark,y,1.06,0.14);
+  for(let i=0;i<8;i++) {
+    const a=i*Math.PI/4;
+    box(obj,steel,Math.cos(a),1.45,Math.sin(a),0.19,2.5,0.19);
   }
-  let sign,socket;
-  if(id!=='Corridor') {
-    sign=label(scene,id.toUpperCase(),p.x,2.65,p.z,1.9,0.31,cables[id].color);
-    box(scene,'#172335',p.x,0.08,p.z,0.58,0.10,0.54);
-    socket=box(scene,cables[id].color,p.x,0.15,p.z,0.39,0.07,0.36,true);
+  const side=Math.sign(x);
+  const door=group(scene,{x:side*6.93,z,yaw:-side*Math.PI/2});
+  box(door,steel,0,3.53,0,3.55,0.92,0.27);
+  label(door,bay.name.toUpperCase(),0,3.55,0.15,3.08,0.34,color);
+  for(const s of [-1,1]) box(door,color,s*1.43,1.55,0,0.085,3.1,0.23,true);
+  box(door,color,0,0.03,0,2.85,0.035,0.28,true);
+  batch(door);
+  const sign=label(obj,bay.name.toUpperCase(),0,3.1,0,3.4,0.38,color);
+  return (g,yaw)=>{
+    sign.rotation.y=yaw;
+    light.material.color.set(color).multiplyScalar(delivered(g.home.net.feeds[bay.id])/c.slots);
+  };
+}
+function device(scene,h,i) {
+  const bay=bays.find(b=>b.id===h.id),color=bay.color;
+  const obj=group(scene,h),wall=h.kind==='wall';
+  const line=beam(scene,color);
+  const start=new T.Vector3(),end=new T.Vector3();
+  const mount=wall?1.72:0.11;
+  box(obj,dark,0,mount,0,wall?0.82:1,wall?1.89:0.22,wall?0.2:1);
+  const blocks=[];
+  if(wall) {
+    box(obj,color,0,0.65,0,0.69,0.08,0.2,true);
+  } else {
+    for(const y of [0.68,1.64]) {
+      const block=group(obj,{x:0,z:0});
+      box(block,steel,0,y,0,0.88,0.9,0.88);
+      box(block,dark,0,y,0,0.91,0.6,0.91);
+      blocks.push(block);
+    }
   }
-  return (g,job,body)=>{
-    if(sign) {
-      sign.rotation.y=-body.yaw;
-      socket.visible=!g.home.parts[id].empty;
+  const emitter=box(obj,color,0,0,wall?0.14:0,wall?0.62:0.93,wall?1.51:0.24,wall?0.11:0.93,true);
+  emitter.material=emitter.material.clone();
+  const debris=new T.Group();
+  obj.add(debris);
+  for(let j=0;j<8;j++) {
+    const tile=box(debris,j%2?steel:dark,Math.cos(j)*0.42,0.19+j%3*0.09,Math.sin(j)*0.42,0.4,0.24,0.38);
+    tile.rotation.set(j*0.37,j,j*0.2);
+  }
+  batch(debris);
+  const cracks=new T.Group();
+  obj.add(cracks);
+  for(let j=0;j<6;j++) {
+    for(let k=0;k<(wall?1:4);k++) {
+      const face=group(cracks,{x:0,z:0,yaw:k*Math.PI/2});
+      box(face,'#ffae42',j%2?0.06:-0.06,1.08+j*0.24,wall?0.21:0.47,0.06,0.34,0.035,true).rotation.z=j%2?0.5:-0.5;
     }
-    smoke.visible=root.visible=!!job;
-    if(!job) return;
-    root.position.set(job.point.x,0,job.point.z);
-    smoke.position.set(-job.point.z*0.57,1.85,job.point.x*0.88);
-    const time=g.time;
-    lamp.visible=Math.sin(time*9)>-0.3;
-    sparks.visible=job.type==='Conduit';
-    scorch.visible=job.type==='Component';
-    flame.visible=job.type==='Fire';
-    plume.visible=flame.visible || sparks.visible || (scorch.visible && !g.home.parts[id].empty);
-    if(sparks.visible) sparks.children.forEach((m,i)=>{
-      const t=(time*1.6+i*0.13)%1;
-      m.position.set(Math.cos(i*2.4)*t,0.16+4*t-4*t*t,Math.sin(i*2.4)*t);
-      m.rotation.z=6*t+i;
-      m.visible=t<0.86;
-    });
-    if(flame.visible) flame.children.forEach((m,i)=>{
-      m.scale.y=0.95+0.56*Math.sin(time*9+i*3);
-      m.position.y=0.12+m.scale.y/2;
-    });
-    if(plume.visible) plume.children.forEach((m,i)=>{
-      const t=(time*0.49+i/7)%1;
-      m.position.set(Math.sin(i)*t*0.4,0.2+2.4*t,0.3*Math.cos(i)*t);
-      m.scale.setScalar((sparks.visible?0.13:0.46)*(1-t*t));
-      m.rotation.set(t,i,t);
-    });
-    smoke.children.forEach((m,i)=>{
-      const t=(time+i*0.5)%2;
-      m.position.set(t*0.4,i?t*2:0,i*0.2);
-      m.scale.setScalar(i?1.6-t*0.6:1);
-      if(!i) m.visible=flame.visible;
-    });
+  }
+  const selected=box(obj,'#ffffff',0,wall?2.78:0.26,0,0.78,0.055,wall?0.14:1,true);
+  const burn=group(scene,{x:h.x,z:h.z});
+  if(!wall) {
+    burn.position.x=h.x+(bay.x-h.x)*0.55;
+    burn.position.z=h.z;
+    cylinder(burn,'#180e0f',0.045,0.38,0.025);
+    for(let j=0;j<6;j++) box(burn,'#ff9c39',Math.cos(j)*0.21,0,Math.sin(j)*0.21,0.04,0.16,0.04,true);
+  }
+  return (g,aim)=>{
+    const n=g.home.net,d=n.devices[i],time=g.time+i*0.17;
+    const input=allocation(n.feeds[h.id]);
+    const power=wall?(d.order?share(d):0):input*d.blocks/2*(d.cracked?0.5:1);
+    const y=wall?mount:d.blocks*0.96+0.12;
+    selected.visible=d===aim;
+    blocks.forEach((m,j)=>m.visible=j<d.blocks);
+    debris.visible=!d.blocks && !wall;
+    emitter.visible=!!d.blocks;
+    emitter.position.y=y;
+    emitter.material.color.set(power?color:'#233046');
+    if(power) emitter.material.color.multiplyScalar(wall?power:power/c.slots);
+    if(g.time-d.flash<c.flash) emitter.material.color.set('#ffffff');
+    cracks.visible=d.cracked;
+    if(d.cracked) cracks.children.forEach((m,j)=>m.visible=Math.floor(j/(wall?1:4))>=d.progress*6);
+    burn.visible=d.skew && !!power;
+    if(burn.visible) burn.children.slice(1).forEach((m,j)=>m.position.y=0.15+(time*2+j*0.18)%0.7);
+    if(wall) {
+      start.set(core.x,2.12,core.z);
+      end.set(d.x,y,d.z);
+    } else {
+      start.set(d.x,y,d.z);
+      if(d.skew) end.copy(burn.position);
+      else end.set(bay.x,1.64,bay.z);
+    }
+    if(d.kind==='pillar' && g.time-d.flash<c.flash) {
+      const burst=1-(g.time-d.flash)/c.flash;
+      line(start,end,power*(1+burst*c.surge),time,true,d.cracked);
+    } else line(start,end,power,time,n.clocked,d.cracked);
   };
 }
-
-export function hazards(inside,hull,camera) {
-  layCables(inside);
-  const vapor=coolantEffects(inside);
-  const board=statusBoard(inside),stock=stores(inside),tool=carriedTool(camera);
-  const light=new T.PointLight('#ff5827',0,8);
-  inside.add(light);
-  const sites=Object.entries({...sockets,Corridor:config.engineering.hall})
-    .map(([id,p])=>[id,marker(inside,hull,id,p)]);
+export function hazards(scene,hull,camera) {
+  const tracks=new T.Group();
+  scene.add(tracks);
+  for(const bay of bays) {
+    const side=Math.sign(bay.x);
+    const [x,z]=bay.bank;
+    const lane=bay.z<0?0.89:0.56;
+    const path=bay.id==='Engines'?[[x,z],[2,16.5],[2,12],[7,12]]:
+      [[x,z],[side*(bay.z<0?6.35:3.8),10],[side*lane,9],[side*lane,6.6],
+       [side*(bay.z<0?5.8:4.8),6.6],[side*(bay.z<0?5.8:4.8),bay.z],[side*7,bay.z]];
+    for(let i=1;i<path.length;i++) {
+      const [ax,az]=path[i-1],[bx,bz]=path[i];
+      const strip=box(tracks,bay.color,(ax+bx)/2,0.028,(az+bz)/2,0.075,0.012,Math.hypot(bx-ax,bz-az)+0.05,true);
+      strip.rotation.y=Math.atan2(bx-ax,bz-az);
+    }
+  }
+  batch(tracks);
+  const devices=hardware.map((h,i)=>device(scene,h,i));
+  const machines=bays.map(b=>machine(scene,b));
+  const reactor=group(scene,core);
+  cylinder(reactor,steel,2,0.67,4);
+  const glow=cylinder(reactor,'#70eaff',2,0.72,3.2,true);
+  for(const y of [0.25,0.54,1.12,2.82,3.43,3.78]) cylinder(reactor,dark,y,0.99,0.19);
+  for(const b of bays) {
+    const [x,z,yaw]=b.bank;
+    label(scene,b.id.toUpperCase(),x,3.13,z,3,0.36,b.color,yaw);
+  }
+  const rack=group(scene,storage);
+  box(rack,steel,0,0.72,0,2,1.44,0.83);
+  for(const x of [-0.55,0,0.55]) box(rack,'#ffc664',x,1.68,0,0.46,0.46,0.46,true);
+  label(rack,'BLOCKS',0,1,0.43,1.5,0.29,'#ffffff');
+  const hand=group(camera,{x:0.3,z:-0.62});
+  hand.position.y=-0.24;
+  box(hand,steel,0,0,0,0.27,0.27,0.27);
+  box(hand,'#ffc664',0,0,0,0.28,0.09,0.28,true);
+  const counter=group(reactor,{x:0,z:0});
+  box(counter,dark,0,1.78,0.76,1.15,0.73,0.09);
+  const digits=Array.from({length:c.total+c.bonus+1},(_,i)=>label(counter,String(i),0,1.8,0.82,0.89,0.53,'#ffffff'));
   return g=>{
-    const jobs=problems(g),body=g.deck.bodies[g.deck.active];
-    const nearby=jobs.find(j=>j.room===roomAt(body));
-    light.visible=!!nearby;
-    if(nearby) {
-      light.position.set(nearby.point.x,2.7,nearby.point.z);
-      light.intensity=12+9*Math.sin(g.time*8)+3*Math.sin(g.time*19);
-    }
-    for(const [id,update] of sites) update(g,jobs.find(j=>j.id===id),body);
-    vapor(g,body);
-    board(g,jobs);
-    stock(g.engineering.stock);
-    tool(g);
-  };
-}
-
-function coolantEffects(scene) {
-  const cfg=config.engineering;
-  const fog=new T.FogExp2('#b0c9d1',0);
-  const valves=Object.entries(cfg.valves).map(([id,p])=>{
-    const group=new T.Group();
-    scene.add(group);
-    group.position.set(p.x,0,p.z);
-    box(group,'#334659',0,0.65,0,0.13,1.3,0.13);
-    const wheel=new T.Mesh(new T.TorusGeometry(0.23,0.044,6,16),new T.MeshBasicMaterial({color:'#ffb42c',fog:false}));
-    group.add(wheel);
-    wheel.position.y=1.32;
-    for(const angle of [0,Math.PI/2]) box(wheel,'#ffb42c',0,0,0,0.44,0.044,0.04,true).rotation.z=angle;
-    const jet=new T.Group();
-    group.add(jet);
-    for(let i=0;i<8;i++) box(jet,'#c6dee6',0,0,0,1,1,1,true);
-    return (g,body)=>{
-      const part=g.home.parts[id];
-      group.visible=part.fault==='Coolant leak';
-      if(!group.visible) return;
-      group.rotation.y=-body.yaw;
-      jet.visible=!part.closed;
-      wheel.material.color.set(part.closed?'#65e8c8':'#ffb42c');
-      jet.children.forEach((m,i)=>{
-        const t=(g.time+i/jet.children.length)%1;
-        m.position.set(Math.sin(i)*t*0.45,1.65+t*1.7,0);
-        m.scale.setScalar(t*0.54);
-      });
-    };
-  });
-  return (g,body)=>{
-    fog.density=g.rooms[roomAt(body)].steam*cfg.fogDensity;
-    scene.fog=fog.density?fog:null;
-    valves.forEach(update=>update(g,body));
+    const yaw=-g.deck.bodies[g.deck.active].yaw;
+    const aim=focus(g);
+    const pool=free(g.home.net);
+    digits.forEach((m,i)=>m.visible=i===pool);
+    counter.rotation.y=yaw;
+    glow.material.color.set(g.home.net.clocked?'#ff984c':'#70eaff');
+    hand.visible=g.deck.active===2 && !!g.deck.bodies[2].carried;
+    machines.forEach(update=>update(g,yaw));
+    devices.forEach(update=>update(g,aim));
   };
 }

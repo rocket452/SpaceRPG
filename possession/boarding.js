@@ -65,9 +65,6 @@ function attack(g,b,dt) {
   b.wait=c.interval;
   b.strike=g.time;
   if(id) {
-    const part=g.home.parts[id];
-    part.hp=Math.max(0,part.hp-c.sabotage);
-    if(!part.hp) part.offline=true;
     fault(g,g.home,id,'Conduit');
   } else {
     target.hp=Math.max(0,target.hp-c.wound);

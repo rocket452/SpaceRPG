@@ -86,9 +86,6 @@ function consoleAt(g,{role,x,z,w,d}) {
 
 function roomSigns(g) {
   // Put the room name and the way back to the loop in sight from each station.
-  box(g,edge,-2.45,2.07,17.92,4.25,1.28,0.18);
-  label(g,'ENGINEERING',-2.45,2.23,17.81,3.6,0.5,white,Math.PI);
-  label(g,'←   REACTOR',-2.45,1.78,17.81,2.4,0.26,config.crew[2].color,Math.PI);
   box(g,edge,3.33,1.84,-1.7,0.15,0.85,2.62);
   label(g,'ARMORY',3.23,1.96,-1.7,1.76,0.24,white,-Math.PI/2);
   label(g,'AIRLOCK   →',3.23,1.68,-1.7,1.26,0.16,config.crew[3].color,-Math.PI/2);
@@ -103,12 +100,7 @@ function equipment(g) {
       for (const y of [0.12,2.52]) box(g,edge,x,y,z,w+0.02,0.24,d+0.02);
       box(g,gold,x,1.9,z,w+0.025,0.07,d+0.025);
     }
-    if (type==='core') {
-      box(g,edge,x,2,z,w*0.73,4,d*0.73);
-      for (const y of [0.3,1,3,3.7]) box(g,trim,x,y,z,w,0.52,d);
-      for (const y of [1.45,1.81,2.17,2.53]) box(g,mint,x,y,z,w*0.86,0.21,d*0.86,true);
-      label(g,'REACTOR',x,3,z-d/2-0.01,2,0.32,white,Math.PI);
-    }
+
   }
 }
 
@@ -119,8 +111,8 @@ export function buildInterior(scene) {
   bridgeWindow(g);
   equipment(g);
   roomSigns(g);
-  box(g,'#364658',0,-0.08,0,14,0.16,36);
-  box(g,trim,0,height+0.08,0,14,0.16,36);
+  box(g,'#364658',0,-0.08,0,31,0.16,36);
+  box(g,trim,0,height+0.08,0,31,0.16,36);
   for(let z=-18; z<=18; z+=2) {
     box(g,edge,0,0.002,z,14,0.004,0.03);
     box(g,edge,0,3.97,z,14,0.06,0.11);

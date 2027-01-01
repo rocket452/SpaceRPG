@@ -19,49 +19,37 @@ export function tone(hz,end,duration,level=0.05) {
 }
 
 import {config} from './config.js';
-import {problems} from './damage.js';
-import {sockets} from './engineering.js';
 import {distance} from './navigation.js';
-import {powered} from './power.js';
-import {roomAt} from './deck.js';
+import {allocation,delivered} from './engineering.js';
+import {core} from './layout.js';
 
-let hum;
-const c=config.engineering;
+let hum,gain;
 export function damageAudio(g) {
   if(!audio) return;
-  const b=g.deck.bodies[g.deck.active];
-  const audible=!g.deck.paused && !g.result && !g.deck.exterior;
-  const volume=p=>roomAt(p)===roomAt(b)?Math.max(0,1-distance(p,b)/c.audioRange):0;
-  const alarms=g.engineering.alarms;
-  for(const type of alarms) {
-    const cue=c.sounds[type];
-    if(cue) tone(...cue.alarm,c.alarmVolume);
-  }
-  alarms.length=0;
-  // A quiet, continuous motor hum follows live equipment. Failed equipment
-  // falls silent, with separate incidental sounds at the damaged site.
+  const c=config.laser,n=g.home.net,b=g.deck.bodies[g.deck.active];
   if(!hum) {
-    const osc=audio.createOscillator();
-    hum=audio.createGain();
-    hum.gain.value=0;
-    osc.frequency.value=c.humHz;
-    osc.connect(hum).connect(audio.destination);
-    osc.start();
+    hum=audio.createOscillator();
+    gain=audio.createGain();
+    gain.gain.value=0;
+    hum.connect(gain).connect(audio.destination);
+    hum.start();
   }
+  const audible=!g.deck.paused && !g.deck.exterior && !g.result;
+  const near=d=>Math.max(0,1-distance(b,d)/c.audioRange);
   let level=0;
-  if(audible) {
-    for(const [id,p] of Object.entries(sockets)) {
-      const part=g.home.parts[id];
-      if(!part.offline && !part.fault && (id==='Reactor' || powered(g.home,id))) level=Math.max(level,volume(p));
-    }
-    for(const job of problems(g)) {
-      const cue=c.sounds[job.type];
-      const source=g.home.parts[job.id] || g.rooms.Corridor;
-      if(!cue || !volume(job.point) || source.nextSound>g.time || source.empty || source.closed) continue;
-      const [start,end,length]=cue.local;
-      tone(start*(1+Math.random()*c.pitchVariation),end,length,c.ambientVolume*volume(job.point));
-      source.nextSound=g.time+cue.period;
+  for(const feed of Object.values(n.feeds)) {
+    level+=near(core)*allocation(feed)/c.total;
+    for(const d of feed.pillars) level+=near(d)*delivered(feed)/feed.pillars.length;
+    if(audible && allocation(feed)) {
+      for(const d of [...feed.pillars,...feed.walls]) {
+        if(!d.cracked || !near(d) || d.nextSound>g.time) continue;
+        const [from,to,length,volume]=c.spark;
+        tone(from,to,length,near(d)*volume);
+        d.nextSound=g.time+c.crackle;
+      }
     }
   }
-  hum.gain.setTargetAtTime(level*c.humVolume,audio.currentTime,c.humFade);
+  hum.frequency.setTargetAtTime(c.hum+level*c.pitch,audio.currentTime,c.soundFade);
+  gain.gain.setTargetAtTime(audible?level*c.volume:0,audio.currentTime,c.soundFade);
+  if(g.thunk) {tone(...c.thunk);g.thunk=false;}
 }

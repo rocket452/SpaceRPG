@@ -5,7 +5,8 @@ import { possess, look, roomAt } from './deck.js';
 import { createView } from './view.js';
 
 import {bindTerminal,renderTerminal} from './terminal-ui.js';
-import {createGame,order,tick,powerOrder,atConsole} from './battle.js';
+import {use,release} from './engineering.js';
+import {createGame,order,tick,atConsole} from './battle.js';
 import {combatHud,endScreen} from './hud.js';
 let game=createGame(), deck=game.deck;
 let started=false;
@@ -167,9 +168,12 @@ window.addEventListener('keydown',e => {
   else if (e.code==='Tab') selectCrew(nextLiving(deck));
   else if (e.code==='KeyV') switchView();
   else if (e.code==='KeyH') controls();
-  else { if(rifleOrder(game,e.code)) return; powerOrder(game,e.code); order(game,e.code); keys.add(e.code); }
+  else { if(e.code==='KeyE' && use(game)) return; if(rifleOrder(game,e.code)) return; order(game,e.code); keys.add(e.code); }
 });
-window.addEventListener('keyup',e => keys.delete(e.code));
+window.addEventListener('keyup',e=>{
+  if(e.code==='KeyE' && keys.has(e.code)) release(game);
+  keys.delete(e.code);
+});
 
 let previous = performance.now();
 function frame() {

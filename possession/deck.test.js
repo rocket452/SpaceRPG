@@ -20,7 +20,7 @@ test('both paths from the bow to the stern fit the sprint budget', () => {
     const captain = deck.bodies[0];
     Object.assign(captain,{x:0.35,z:-17.5});
     let seconds = 0;
-    for (const [x,z] of [[0.35,-6.4],[side*5.3,-6.4],[side*5.3,6.4],[-0.4,6.4],[-0.4,17.5]]) {
+    for (const [x,z] of [[0.35,-6.4],[side*5.3,-6.4],[side*5.3,6.4],[side*1.1,6.4],[side*1.1,9],[side*1.9,10.8],[side*1.9,17.5]]) {
       seconds += sprint(deck,x,z);
     }
     assert.equal(roomAt(captain),'Engineering');

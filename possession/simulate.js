@@ -1,11 +1,8 @@
 import {config} from './config.js';
 import {createGame, tick, target, launch, order, atConsole} from './battle.js';
-import {prioritize} from './power.js';
 import {possess} from './deck.js';
 import {rifleOrder,rack} from './boarding.js';
 import {route,clear,distance} from './navigation.js';
-import {problems} from './damage.js';
-import {interaction} from './engineering.js';
 
 const c=config.simulation;
 const policy=process.argv[2]||'ai';
@@ -42,14 +39,6 @@ function crewOrders(g,keys) {
     else defend(g,keys);
     return;
   }
-  // Leave tool runs and unfinished sockets to the AI Engineer. Take over
-  // for a single patch only when the actual repair prompt is available.
-  const repair=interaction(g,problems(g));
-  if(deck.bodies[2].hp && repair?.job && repair.job.type!=='Damage') {
-    if(deck.active!==2) possess(deck,2);
-    else keys.add('KeyJ');
-    return;
-  }
   if(deck.bodies[1].hp && !home.modWait && !home.modulation && !home.scanned && home.shield) {
     if(deck.active!==1) possess(deck,1);
     else if(atConsole(deck,1)) {
@@ -74,8 +63,6 @@ function fight(seed) {
   if(policy==='captain') {
     target(home,'Reactor');
     order(g,'KeyF');
-    prioritize(home,0);
-    prioritize(home,0);
   }
   while(!g.result && g.time<c.limit) {
     if(policy==='captain' && atConsole(g.deck,0) && enemy.shield<config.battle.torpedoDamage) launch(g,home);

@@ -37,58 +37,8 @@ test('captain can escape from the original position',()=>{
   assert.equal(g.result,'Escaped');
 });
 
-import {adjust,capacity,effective,powered,overclock} from './power.js';
-import {powerOrder} from './battle.js';
-test('spooling, losing capacity, overclocking and venting',()=>{
-  const g=createGame(),s=g.home;
-  adjust(s,0,1);
-  assert.equal(powered(s,'Weapons'),3);
-  tick(g,2);
-  assert.equal(powered(s,'Weapons'),4);
-  assert.ok(s.power.heat>0);
-  overclock(s);
-  assert.equal(powered(s,'Weapons'),6);
-  s.parts.Reactor.hp/=2;
-  assert.ok(effective(s).reduce((a,b)=>a+b)<=capacity(s)-1);
-  g.deck.active=2;
-  Object.assign(g.deck.bodies[2],{x:1,z:12});
-  powerOrder(g,'KeyZ');
-  assert.equal(powered(s,'Weapons'),0);
-  tick(g,1);
-  assert.equal(s.power.heat,0);
-});
-
-import {fault,damageControl,points} from './damage.js';
-import {route} from './navigation.js';
-test('engineer can route between all service points',()=>{
-  for (const a of Object.values(points)) for(const b of Object.values(points)) assert.ok(route(a,b).length);
-});
-test('AI reaches a remote fault and repairs it',()=>{
-  const g=createGame();
-  fault(g,g.home,'Shields','Conduit');
-  assert.equal(powered(g.home,'Shields'),0);
-  for(let i=0;i<600;i++) damageControl(g,0.05,new Set());
-  assert.equal(powered(g.home,'Shields'),3);
-});
-test('fire spreads, a local jury-rig restores service, and a breach drains oxygen',()=>{
-  const g=createGame({random:()=>0});
-  const p=g.home.parts.Weapons;
-  Object.assign(p,{offline:true,hp:0});
-  fault(g,g.home,'Weapons','Fire');
-  fault(g,g.home,'Shields','Breach');
-  g.deck.active=2;
-  g.deck.bodies[3].busy=true;
-  for(let i=0;i<config.damage.spread*20+2;i++) damageControl(g,0.05,new Set());
-  assert.ok(g.rooms.Corridor.fire && g.rooms.Bridge.oxygen<0.1);
-  g.deck.active=3;
-  for(let i=0;i<48;i++) damageControl(g,0.05,new Set(['KeyJ']));
-  assert.equal(p.fault,'Fire');
-  g.deck.active=2;
-  Object.assign(g.deck.bodies[2],points.Weapons,{carried:'Extinguisher'});
-  for(let i=0;i<48;i++) damageControl(g,0.05,new Set(['KeyJ']));
-  assert.ok(p.jury && !p.offline && p.hp===p.max*config.damage.partial);
-});
-
+import {powered,capacity} from './power.js';
+import {points} from './damage.js';
 import {command,completion,terminalTick} from './terminal.js';
 test('terminal rejects unapproved uploads, supports abbreviations and transfers to AI',()=>{
   const g=createGame();
@@ -177,22 +127,6 @@ test('Security can escort a wounded crewmate, then release them to their station
   assert.ok(g.patient.z> -1);
   tick(g,0.1);
   assert.equal(g.patient,null);
-});
-
-test('a power cut, a vent and a weapons hit interrupt automatic fire',()=>{
-  for(const reason of ['Conduit','Vent','Offline']) {
-    const g=createGame();
-    g.home.charge=1;
-    if(reason==='Conduit') fault(g,g.home,'Weapons','Conduit');
-    if(reason==='Offline') g.home.parts.Weapons.offline=true;
-    if(reason==='Vent') {
-      g.deck.active=2;
-      Object.assign(g.deck.bodies[2],points.Reactor);
-      powerOrder(g,'KeyZ');
-    }
-    tick(g,0.1);
-    assert.equal(g.shots.length,0);
-  }
 });
 
 test('Engineer can physically purge an infection and a delayed upload can be purged by the enemy',()=>{

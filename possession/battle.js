@@ -2,7 +2,7 @@ import {boardTick,casualties} from './boarding.js';
 import {terminalState,terminalTick} from './terminal.js';
 import {engineeringState} from './engineering.js';
 import {damageState,damageControl,fault,rooms,points} from './damage.js';
-import {plant, multiplier, powered, circuits, adjust, prioritize, updatePlant, overclock} from './power.js';
+import {plant, powered, circuits, prioritize, updatePlant} from './power.js';
 import { config } from './config.js';
 import { advance, createDeck, fixtures } from './deck.js';
 
@@ -32,8 +32,9 @@ function newShip(scale, damage) {
 
 export function createGame({hp=c.enemyHP,damage=c.enemyDamage,random=Math.random}={}) {
   const home = newShip(1,1), enemy = newShip(hp,damage);
+  home.net=engineeringState();
   return {deck:createDeck(),home,enemy,random,settings:{hp,damage},
-    boarded:false,boarders:[],terminal:terminalState(),rooms:damageState(),engineering:engineeringState(),ventRoom:3,time:0,decision:c.firstDecision,shots:[],result:'',notice:'',noticeUntil:0,
+    boarded:false,boarders:[],terminal:terminalState(),rooms:damageState(),ventRoom:3,time:0,decision:c.firstDecision,shots:[],result:'',notice:'',noticeUntil:0,
     weak:systems[Math.floor(random()*systems.length)]};
 }
 
@@ -44,7 +45,7 @@ export function tell(g,message) {
 
 export function atConsole(deck,role=deck.active) {
   const desk = fixtures.find(item=>item.role===role);
-  return !deck.exterior && deck.active===role && range(deck.bodies[role],desk)<=config.reach;
+  return !!desk && !deck.exterior && deck.active===role && range(deck.bodies[role],desk)<=config.reach;
 }
 
 export function target(ship,key) {
@@ -104,7 +105,7 @@ function decide(g,s,foe) {
   s.stance=pick(['Close','Evasive','Hold range','Protect side']);
   changeMode(s,pick(foe.shield>foe.maxShield*c.volleyAt?modes.slice(0,2):modes));
   const priority=s.shield<s.maxShield*c.volleyAt && s.power.demand[0]>=c.aiWeapons ? 1 : 0;
-  if(s.power.demand[priority]<c.aiWeapons) prioritize(s,priority);
+  if(!s.net && s.power.demand[priority]<c.aiWeapons) prioritize(s,priority);
   if (foe.shield<foe.maxShield*c.volleyAt || !online(foe,'Weapons')) launch(g,s);
 }
 
@@ -121,8 +122,14 @@ export function hit(g,defender,key,damage,disable=false) {
   if (through<1e-6) return;
   const part=defender.parts[key];
   const protection = defender.stance==='Protect side' ? c.protect : 1;
+  if(defender.net) {
+    defender.hull=Math.max(0,defender.hull-through);
+    if(protection===1 || g.random()<protection) fault(g,defender,key);
+    if(disable && g.random()<c.disableShare-1) fault(g,defender,key);
+    return;
+  }
   part.hp = Math.max(0,part.hp-through*c.systemShare*protection*(disable?c.disableShare:1));
-  if(defender===g.home || through>=part.max*config.damage.hazardThreshold || !part.hp) fault(g,defender,key);
+  if(through>=part.max*config.damage.hazardThreshold || !part.hp) fault(g,defender,key);
   defender.hull = Math.max(0,defender.hull-through);
   if (!part.hp) {
     part.offline=true;
@@ -133,7 +140,7 @@ export function hit(g,defender,key,damage,disable=false) {
 function fire(g,s,foe) {
   const close = s.stance==='Close' || foe.stance==='Close';
   const dodge = powered(foe,'Engines') ? c.dodge*output(foe,2)+(foe.stance==='Evasive'?c.evade:0)+(foe.turn?c.turnDodge:0) : 0;
-  const accuracy = c.accuracy + s.lock*c.lockAccuracy + (close?c.closeAccuracy:0)
+  const accuracy = c.accuracy + s.lock*c.lockAccuracy*sensorPower(s) + (close?c.closeAccuracy:0)
     - (s.stance==='Evasive'?c.evadePenalty:0);
   const miss = g.random()>=clamp(accuracy-dodge);
   g.shots.push({from:s,miss,left:c.beamTime});
@@ -144,35 +151,16 @@ function fire(g,s,foe) {
 }
 
 function output(s,i) {
-  const boost=multiplier(s,circuits[i]);
-  const ratio=powered(s,circuits[i])/config.power.baseline[i]/boost;
-  return boost*(ratio>1 ? 1+(ratio-1)*c.highDraw : ratio);
+  const baseline=s.net?config.laser.rated:config.power.baseline;
+  const ratio=powered(s,circuits[i])/baseline[i];
+  return ratio>1?1+(ratio-1)*c.highDraw:ratio;
 }
-export function nearCore(deck) {
-  return !deck.exterior && range(deck.bodies[deck.active],fixtures.find(f=>f.type==='core'))<config.reach+1;
-}
-export function powerOrder(g,code) {
-  const {deck,home:s}=g, p=s.power;
-  if (deck.transfer || ![0,2].includes(deck.active)) return;
-  if (code==='KeyP') g.panel=!g.panel;
-  if (deck.active===2 && code==='KeyZ' && !p.vent && nearCore(deck)) p.vent=config.power.ventTime;
-  if (!g.panel && !atConsole(deck,2)) return;
-  if (code==='ArrowUp') p.selected=(p.selected+3)%4;
-  if (code==='ArrowDown') p.selected=(p.selected+1)%4;
-  if (code==='ArrowRight') adjust(s,p.selected,1);
-  if (code==='ArrowLeft') adjust(s,p.selected,-1);
-  if (code==='KeyB') prioritize(s,p.selected);
-  if(atConsole(deck,2)) {
-    const key=circuits[p.selected];
-    if(code==='KeyU') p.bypass=p.bypass===key?null:key;
-    if(code==='KeyO' && !p.vent && !s.parts.Reactor.offline) p.coreBoost=!p.coreBoost;
-  }
-  if (code==='KeyX' && deck.active===2) overclock(s);
+function sensorPower(s) {
+  return s.net?powered(s,'Sensors')/config.laser.rated[4]:1;
 }
 
 function tickShip(g,s,foe,dt) {
-  if (s===g.home && (g.deck.active!==2 || !nearCore(g.deck))) s.power.vent=0;
-  const failed=updatePlant(s,dt,g.random);
+  const failed=!s.net && updatePlant(s,dt,g.random);
   if (failed) {
     fault(g,s,failed,s.power.heat>=config.power.critical?'Fire':'Conduit');
     if(s===g.home) tell(g,'Alarm · '+failed);
@@ -183,7 +171,7 @@ function tickShip(g,s,foe,dt) {
   s.received=s===g.home && s.siphon>0?config.terminal.stolen:0;
   const manual = s===g.home && atConsole(g.deck,1);
   const tactical=s===g.enemy || g.deck.bodies[1].hp ? 1 : config.boarding.fallback;
-  s.lock=clamp(s.lock+dt*(manual?c.lockBoost:c.lockRate)*tactical);
+  s.lock=clamp(s.lock+dt*(manual?c.lockBoost:c.lockRate)*tactical*sensorPower(s));
   s.quiet+=dt;
   if (s.quiet>c.shieldDelay && powered(s,'Shields')) s.shield=clamp(s.shield+c.shieldRate*dt*output(s,1),s.maxShield);
   if (s.stance==='Retreat' && powered(s,'Engines')) s.escape=clamp(s.escape+dt*output(s,2)/c.escapeTime);

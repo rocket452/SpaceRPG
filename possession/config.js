@@ -39,25 +39,14 @@ export const config = {
     oxygenGain:0.08, thinAir:0.32, suffocate:3, enemyRepair:20, hazardThreshold:0.08,
     ventRoom:8, arrival:0.28
   },
-  engineering: {
-    valveTime:1.8, steamFill:3, steamClear:1.1, fogDensity:0.94,
-    leakWarmup:10, leakDamage:8, leakCool:5, thermalLimit:100,
-    lineHeat:4, lineCool:6, bypass:1.3, blowoutRate:0.018,
-    coreBoost:1.3, coreHeat:2.8, coreDamage:13, burnThrough:10, fireRadius:1.55,
-    valves:{
-      Weapons:{x:-2.55,z:-2.6},Shields:{x:4.9,z:-11.8},Engines:{x:-4.4,z:10.6},
-      Reactor:{x:2.35,z:10.1},'Life Support':{x:1.95,z:3.4}
-    },
-    spares:3, carrySpeed:0.84, pullTime:1.2, salvageTime:2.4,
-    spliceTime:3.6, rerouteTime:11, rerouteEfficiency:0.8, inspectRange:5,
-    storage:{x:4.55,z:14.6}, hall:{x:0,z:-6.4},
-    audioRange:6, humFade:0.09, pitchVariation:0.28, humHz:88, humVolume:0.019, alarmVolume:0.065, ambientVolume:0.055,
-    sounds:{
-      'Coolant leak':{alarm:[890,870,0.65],local:[2400,1450,0.24],period:0.23},
-      Conduit:{alarm:[1180,510,0.24],local:[1560,220,0.07],period:0.29},
-      Component:{alarm:[420,135,0.75],local:[270,63,0.32],period:1.8},
-      Fire:{alarm:[570,1060,0.55],local:[125,42,0.16],period:0.14}
-    }
+  laser:{
+    total:10, bonus:2, slots:4, spacing:0.87, initial:[3,3,2,1,1], rated:[3,3,2,1,1],
+    repair:3, align:1, aiRepair:5, aiRebuild:10, aiAlign:6, carrySpeed:0.84,
+    reach:2.85, aim:0.36, heatRate:3, cooling:5, hot:75, cap:100, heatInterval:6,
+    wallChance:0.38, skewChance:0.19, targetWeight:4, hotWeight:0.55, repeatWeight:2,
+    flash:0.45, sputter:19, hum:62, pitch:9, volume:0.018, crackle:0.34, audioRange:6,
+    tap:0.27, soundFade:0.1, thunk:[145,32,0.25,0.19], spark:[1750,170,0.065,0.06],
+    pulse:0.68, radius:0.055, surge:1.35
   },
   terminal: {
     trace:1.7, penalty:12, mask:24, maskCooldown:15, cap:100, firewallStep:0.2,
@@ -77,7 +66,7 @@ export const config = {
   crew: [
     { name: 'Captain', color: '#ffbf50', x: -1.55, z: -10.1, yaw: 0.04 },
     { name: 'Tactical', color: '#44dacf', x: 2.1, z: -13.7, yaw: 0 },
-    { name: 'Engineer', color: '#fb875b', x: -2.6, z: 12.4, yaw: Math.PI },
+    { name: 'Engineer', color: '#fb875b', x: 0, z: 9.65, yaw: Math.PI },
     { name: 'Security', color: '#aa9afe', x: 1.6, z: -1.7, yaw: Math.PI / 2 }
   ]
 };
