@@ -47,8 +47,8 @@ export const config = {
     reach:2.85, aim:0.36, heatRate:3, cooling:5, hot:75, cap:100, heatInterval:6,
     wallChance:0.38, skewChance:0.19, targetWeight:4, hotWeight:0.55, repeatWeight:2,
     flash:0.45, sputter:19, hum:62, pitch:9, volume:0.018, crackle:0.34, audioRange:6,
-    tap:0.27, soundFade:0.1, thunk:[145,32,0.25,0.19], spark:[1750,170,0.065,0.06],
-    pulse:0.68, radius:0.055, surge:1.35
+    soundFade:0.1, thunk:[145,32,0.25,0.19], spark:[1750,170,0.065,0.06],
+    warningHz:1.4, pulse:0.68, radius:0.055, surge:1.35
   },
   terminal: {
     trace:1.7, penalty:12, mask:24, maskCooldown:15, cap:100, firewallStep:0.2,

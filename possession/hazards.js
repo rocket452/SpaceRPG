@@ -155,7 +155,7 @@ function device(scene,h,i) {
   return (g,aim)=>{
     const n=g.home.net,d=n.devices[i],time=g.time+i*0.17;
     const input=allocation(n.feeds[h.id]);
-    const power=wall?(d.order && d.path.length?share(d):0):input*d.blocks/2*(d.cracked?0.5:1);
+    const power=wall?(d.path.length?share(d):0):input*d.blocks/2*(d.cracked?0.5:1);
     const y=wall?mount:d.blocks*0.96+0.12;
     selected.visible=d===aim;
     blocks.forEach((m,j)=>m.visible=j<d.blocks);
@@ -287,11 +287,13 @@ function relay(scene,color) {
   band.material=band.material.clone();
   box(body,steel,0,0.59,0,0.78,0.22,0.78);
   arrow(body,'#ffffff').position.y=gridConfig.height;
-  box(body,color,0,0.61,-0.41,0.36,0.13,0.06,true);
+  const port=box(body,color,0,0.61,-0.41,0.36,0.13,0.06,true);
+  body.remove(port);
+  port.material=band.material;
   body.remove(band);
   batch(body);
   // Keep the live band independent from the static casing.
-  body.add(band);
+  body.add(band,port);
   const gap=gridConfig.pitch-gridConfig.height;
   const collar=box(body,steel,0,gridConfig.height+gap/2,0,0.74,gap+0.05,0.74);
   return {body,band,collar};
@@ -360,15 +362,9 @@ function drawGrid(scene,bay) {
       }
     }
     if(bay===core) {
-      for(const wall of feed.walls) if(wall.order) {
-        illuminate(wall.path,net.feeds[wall.id].bay.color,share(wall),wall.cracked);
-      }
-      // A return circulates back into the same pool. Only disconnected
-      // allocations supply stray beams that terminate against a wall.
-      for(const path of feed.returns) illuminate(path,core.color,1);
-      const missing=feed.walls.filter(w=>w.order && !w.path.length);
-      for(let i=0;i<Math.min(missing.length,feed.openPaths.length);i++) {
-        illuminate(feed.openPaths[i],net.feeds[missing[i].id].bay.color,share(missing[i]));
+      for(const {path,receiver} of feed.routes) {
+        // Receiver damage reduces the output after impact, never the incoming beam.
+        illuminate(path,receiver?net.feeds[receiver.id].bay.color:core.color,1);
       }
     } else {
       const input=allocation(feed);
@@ -400,7 +396,13 @@ function drawGrid(scene,bay) {
       body.visible=relayVisible(viewer,bay,block);
       body.position.set(pos.x,block.layer*pitch,pos.z);
       body.rotation.y=-block.dir*Math.PI/2;
-      band.material.color.set(energized.get(block)??'#34465a');
+      const power=energized.get(block);
+      band.material.color.set(power??'#ff9f21');
+      if(!power) {
+        const waiting=bay===core && feed.sources.includes(block);
+        const pulse=Math.sin(g.time*c.warningHz*2*Math.PI);
+        band.material.color.multiplyScalar(waiting?0.68+0.32*pulse:0.32);
+      }
       index++;
     }
     for(;index<pool.length;index++) pool[index].body.visible=false;

@@ -6,23 +6,22 @@ import {walls} from './deck.js';
 
 const c=config.laser;
 export function engineeringState() {
-  const devices=hardware.map(h=>({...h,blocks:2,cracked:false,skew:false,order:0,progress:0}));
-  const net={devices,clocked:false,heat:0,serial:0,wait:0,feeds:{}};
+  const devices=hardware.map(h=>({...h,blocks:2,cracked:false,skew:false,progress:0}));
+  const net={devices,clocked:false,heat:0,wait:0,feeds:{}};
   bays.forEach(({id},i)=>{
     const walls=devices.filter(d=>d.id===id && d.kind==='wall');
     const pillars=devices.filter(d=>d.id===id && d.kind==='pillar');
     net.feeds[id]={walls,pillars};
     initializeGrid(net.feeds[id],bays[i]);
-    for(const d of walls.slice(0,c.initial[i])) if(free(net)>0) d.order=++net.serial;
   });
   net.reactor=reactorGrid(devices.filter(d=>d.kind==='wall'));
   return net;
 }
 export const limit=n=>c.total+(n.clocked?c.bonus:0);
-export const free=n=>limit(n)-n.devices.filter(d=>d.order).length;
+export const free=n=>limit(n)-n.reactor.routes.length;
 export const damaged=d=>d.blocks<2 || d.cracked || d.skew;
 export const share=d=>d.skew?0:d.blocks/2*(d.cracked?0.5:1);
-export const allocation=f=>f.walls.reduce((sum,d)=>sum+(d.order && d.path.length?share(d):0),0);
+export const allocation=f=>f.walls.reduce((sum,d)=>sum+(d.path.length?share(d):0),0);
 export function delivered(f,extra=0) {
   const input=allocation(f);
   return input?(input+extra)*f.pillars.reduce((sum,d)=>sum+(d.connected?share(d):0),0)/f.pillars.length:0;
@@ -30,11 +29,8 @@ export function delivered(f,extra=0) {
 export function toggle(net,d) {
   if(d===core) {
     net.clocked=!net.clocked;
-    const recent=net.devices.filter(p=>p.order).sort((a,b)=>b.order-a.order);
-    while(free(net)<0) recent.shift().order=0;
-  } else if(d.kind==='wall' && d.blocks) {
-    if(d.order) d.order=0;
-    else if(free(net)>0) d.order=++net.serial;
+    net.reactor.capacity=limit(net);
+    routeGrid(net.reactor);
   }
 }
 
@@ -54,7 +50,6 @@ export function strike(g,target,heat=false) {
   const d=available.find((_,i)=>(roll-=weights[i])<=0) || available.at(-1);
   if(d.cracked || d.blocks===1) {
     d.blocks=0;
-    d.order=0;
     d.cracked=d.skew=false;
   } else if(d.kind==='pillar' && !d.skew && g.random()<c.skewChance) d.skew=true;
   else d.cracked=true;
@@ -90,13 +85,8 @@ function finish(g,d,blocks=2) {
 }
 export function use(g) {
   const d=focus(g),b=g.deck.bodies[2];
-  g.pendingTap=null;
   if(!d) return false;
-  if(d.kind==='wall' && d.cracked) {
-    g.pendingTap={device:d,time:g.time,progress:d.progress};
-    return false;
-  }
-  if(d===core || (d.kind==='wall' && !damaged(d))) {
+  if(d===core) {
     toggle(g.home.net,d);
   } else if(d===storage) b.carried=b.carried?null:'Block';
   else if(d.kind==='pillar' && d.blocks<2 && b.carried) {
@@ -106,18 +96,6 @@ export function use(g) {
   g.thunk=true;
   return true;
 }
-export function release(g) {
-  const tap=g.pendingTap;
-  g.pendingTap=null;
-  if(!tap || g.deck.paused || g.result || g.time-tap.time>c.tap) return;
-  const d=tap.device;
-  if(d===focus(g) && d.cracked) {
-    d.progress=tap.progress;
-    toggle(g.home.net,d);
-    g.thunk=true;
-  }
-}
-
 export function engineeringTick(g,dt,keys) {
   const net=g.home.net,b=g.deck.bodies[2];
   net.heat=Math.min(c.cap,Math.max(0,net.heat+dt*(net.clocked?c.heatRate:-c.cooling)));

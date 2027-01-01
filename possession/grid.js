@@ -1,5 +1,5 @@
 import {config} from './config.js';
-import {core,machineRadius,machineWidth} from './layout.js';
+import {bays,core,machineRadius,machineWidth} from './layout.js';
 import {roomAt} from './deck.js';
 
 const c=config.grid;
@@ -51,10 +51,10 @@ export function initializeGrid(feed,bay) {
   routeGrid(feed);
 }
 
-// Twenty independent routes to the existing allocation switches. Each starts
+// Twenty independent starter routes to the wall receivers. Each starts
 // against a core face. Bends are ordinary removable, rotatable laser blocks.
 export function reactorGrid(walls) {
-  const feed={bay:core,walls,pillars:[],relays:new Map()};
+  const feed={bay:core,walls,pillars:[],relays:new Map(),capacity:config.laser.total};
   for(const s of [-1,1]) {
     const out=s<0?3:1;
     for(let z=-1;z<=1;z++) {
@@ -74,21 +74,52 @@ export function reactorGrid(walls) {
   for(let x=-1;x<=1;x++) put(feed,x,2,2);
   put(feed,-2,1,2,2);
   supportInitialLayout(feed);
+  // Seed the original combat split once. Thereafter priority belongs to the
+  // same physical lasers, even if the player redirects them into empty space.
+  const starters=new Map();
+  for(const block of feed.relays.values()) {
+    if(touchesCore(block)) starters.set(trace(feed,block).receiver,block);
+  }
+  feed.sources=[];
+  bays.forEach(({id},i)=>{
+    const bank=walls.filter(w=>w.id===id);
+    for(const wall of bank.slice(0,config.laser.initial[i])) {
+      const source=starters.get(wall);
+      if(source) feed.sources.push(source);
+    }
+  });
   routeGrid(feed);
   return feed;
 }
 
+function touchesCore(block) {
+  return steps.some(([dx,dz])=>onMachine(core,block.col+dx,block.row+dz));
+}
+
 function routeReactor(feed) {
+  // Keep existing draws stable. New outlets join the back of the queue.
+  const contacts=new Set([...feed.relays.values()].filter(touchesCore));
+  feed.sources=feed.sources.filter(b=>contacts.delete(b));
+  feed.sources.push(...contacts);
+  feed.routes=[];
+  feed.flow=new Map();
   for(const wall of feed.walls) wall.path=[];
-  feed.returns=[];
-  feed.openPaths=[];
-  for(const block of feed.relays.values()) {
-    if(!steps.some(([dx,dz])=>onMachine(core,block.col+dx,block.row+dz))) continue;
-    const {path,receiver,connected}=trace(feed,block);
-    if(receiver && !receiver.path.length) receiver.path=path;
-    if(connected) feed.returns.push(path);
-    else if(!receiver) feed.openPaths.push(path);
+  for(const source of feed.sources.slice(0,feed.capacity)) {
+    const route=trace(feed,source);
+    feed.routes.push(route);
+    for(const {from} of route.path) feed.flow.set(from,route);
+    // A receiver has one socket, even when several sources hit it.
+    if(route.receiver && !route.receiver.path.length) route.receiver.path=route.path;
   }
+}
+
+export function prioritize(feed,block) {
+  const index=feed.sources.indexOf(block);
+  if(index<0 || feed.sources.length<=feed.capacity) return;
+  feed.sources.splice(index,1);
+  if(index<feed.capacity) feed.sources.push(block);
+  else feed.sources.unshift(block);
+  routeReactor(feed);
 }
 
 // Select one outlet per conduit. A second path can take over but cannot
@@ -144,8 +175,13 @@ function trace(feed,current) {
       z+=dz;
       if(!inside(feed.bay,x,z)) {
         if(feed.bay===core) receiver=feed.walls.find(w=>w.col===x && w.row===z);
-        x-=dx*0.55;
-        z-=dz*0.55;
+        if(feed.bay===core) {
+          if(dx) x=dx*7/c.pitch;
+          if(dz) z=dz*5/c.pitch;
+        } else {
+          x-=dx*0.55;
+          z-=dz*0.55;
+        }
         break;
       }
       if(onMachine(feed.bay,x,z)) break;
@@ -158,7 +194,7 @@ function trace(feed,current) {
     if(onMachine(feed.bay,x,z)) return {path,connected:true};
     current=next;
   }
-  return {path,connected:false};
+  return {path,connected:false,loop:!!current};
 }
 export function activeBay(g) {
   const d=g.deck;
@@ -227,6 +263,13 @@ export function buildAction(g,action) {
   const cell=targetCell(g);
   if(!cell) return;
   const {feed,col,row,id,block,covered,placeLayer}=cell;
+  if(action==='priority') {
+    if(feed.bay===core && feed.sources.includes(block)) {
+      prioritize(feed,block);
+      g.thunk=true;
+    }
+    return;
+  }
   if(action==='rotate' && !block) {
     if(!g.supportMode) g.direction=((g.direction||0)+1)%steps.length;
     return;

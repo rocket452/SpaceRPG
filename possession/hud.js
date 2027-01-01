@@ -1,7 +1,7 @@
 import {distance,route} from './navigation.js';
 import {rack,patient} from './boarding.js';
 import {activeBay,targetCell} from './grid.js';
-import {focus,free,damaged} from './engineering.js';
+import {focus,limit,damaged} from './engineering.js';
 import {rooms,closeTo} from './damage.js';
 import {bays} from './layout.js';
 import {roomAt} from './deck.js';
@@ -98,6 +98,7 @@ export function endScreen(g,restart) {
 function grid(g) {
   const n=g.home.net;
   return '<div class="line"><strong>Reactor</strong>'+(n.clocked?'Overclock':'Online')+'</div>'+
+    (g.build && activeBay(g)===n.reactor?'<div class="line">Core lasers <strong>'+n.reactor.routes.length+' / '+limit(n)+'</strong></div>':'')+
     meter('Heat',n.heat,config.laser.cap,n.heat>=config.laser.hot?'#ff6b48':'#57e9ff');
 }
 function damageHud(g) {
@@ -158,7 +159,20 @@ function workPrompt(g) {
     if(placeLayer!==null) actions.push('Click　'+(placeLayer?'Stack ':'Place ')+(g.supportMode?'support':'laser'));
     if(block?!block.support:!g.supportMode) actions.push('R　Rotate');
     if(block) actions.push(covered?'Remove top first':'RMB　Remove');
-    return actions.join('　·　');
+    const hint=actions.join('　·　');
+    const feed=cell.feed;
+    if(!block || block.support || feed!==g.home.net.reactor) return hint;
+    const route=feed.flow.get(block);
+    const index=feed.sources.indexOf(block);
+    const waiting=index>=feed.capacity;
+    const state=route?(route.receiver?route.receiver.id+(route.receiver.blocks?'':' · Destroyed'):
+      route.connected?'Back to core':route.loop?'Loop':'Blank wall'):
+      waiting?'Waiting · Core at capacity':'No incoming beam';
+    const donor=feed.routes[feed.capacity-1]?.receiver;
+    const displaced=donor?.blocks?' · replaces '+donor.id+' beam':'';
+    const control=index>=0 && feed.sources.length>feed.capacity?
+      (waiting?'　E　Prioritize'+displaced:'　E　Yield power'):'';
+    return hint+'<br><span style="color:'+(route?'#9cf5e4':'#ffb750')+'">'+state+control+'</span>';
   }
   const d=focus(g);
   if(!d) return '';
@@ -166,8 +180,7 @@ function workPrompt(g) {
   if(d.kind==='storage') return carrying?'E　Return block':'E　Take block';
   if(d.kind==='core') return g.home.net.clocked?'E　Cool down':'E　Overclock';
   if(d.kind==='pillar' && d.blocks<2) return carrying?'E　Place block':'▣　Engineering storage';
-  if(d.kind==='wall' && d.cracked) return (d.order?'E　Release':'E　Connect')+'　·　Hold E　Repair';
   if(damaged(d)) return d.skew?'Hold E　Realign':'Hold E　Repair';
-  if(d.kind==='wall') return d.order?'E　Release':free(g.home.net)?'E　Connect':'Pool empty';
+  if(d.kind==='wall') return d.path.length?'Receiving power':'No incoming beam';
   return '';
 }

@@ -6,7 +6,7 @@ import { createView } from './view.js';
 
 import {bindTerminal,renderTerminal} from './terminal-ui.js';
 import {activeBay,buildAction} from './grid.js';
-import {use,release} from './engineering.js';
+import {use} from './engineering.js';
 import {createGame,order,tick,atConsole} from './battle.js';
 import {combatHud,endScreen} from './hud.js';
 let game=createGame(), deck=game.deck;
@@ -189,6 +189,7 @@ window.addEventListener('keydown',e => {
     game.supportMode=!game.supportMode;
     return;
   }
+  if(game.build && e.code==='KeyE' && activeBay(game)===game.home.net.reactor) return buildAction(game,'priority');
   if(game.build && e.code==='KeyR') return buildAction(game,'rotate');
   if(e.code==='KeyC' && !deck.transfer && atConsole(deck,1)) {e.preventDefault();return openTerminal();}
   if (/^Digit[1-4]$/.test(e.code)) selectCrew(Number(e.code.at(-1))-1);
@@ -198,7 +199,6 @@ window.addEventListener('keydown',e => {
   else { if(e.code==='KeyE' && use(game)) return; if(rifleOrder(game,e.code)) return; order(game,e.code); keys.add(e.code); }
 });
 window.addEventListener('keyup',e=>{
-  if(e.code==='KeyE' && keys.has(e.code)) release(game);
   keys.delete(e.code);
 });
 

@@ -1,8 +1,8 @@
-import {buildAction,routeGrid,targetCell,key,world} from "./grid.js";
+import {buildAction,prioritize,routeGrid,targetCell,key,world} from "./grid.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createGame,hit,tick} from './battle.js';
-import {engineeringTick,free,toggle,limit,strike,use,focus} from './engineering.js';
+import {engineeringTick,allocation,free,toggle,limit,strike,use,focus} from './engineering.js';
 import {core,storage,hardware,machineWidth} from './layout.js';
 import {route} from './navigation.js';
 import {powered} from './power.js';
@@ -26,23 +26,31 @@ test('every receiver and conduit is accessible and individually selectable',()=>
     face(g,d);
   }
 });
-test('allocation is conserved through overclock, release and shutdown',()=>{
-  const g=setup(),n=g.home.net;
-  const slots=n.devices.filter(d=>d.kind==='wall'&&!d.order);
-  toggle(n,slots[0]);
-  assert.equal(free(n),0);
-  assert.ok(!slots[0].order);
-  toggle(n,core);
-  assert.equal(limit(n),12);
-  for(const slot of slots) toggle(n,slot);
+test('core draws are conserved through priority changes and overclock',()=>{
+  const n=setup().home.net,r=n.reactor;
+  assert.deepEqual(Object.values(n.feeds).map(allocation),config.laser.initial);
+  const waiting=r.sources[limit(n)],last=r.sources[limit(n)-1];
+  assert.ok(!r.flow.has(waiting));
+  prioritize(r,waiting);
+  assert.ok(r.flow.has(waiting) && !r.flow.has(last));
   assert.equal(free(n),0);
   toggle(n,core);
-  assert.ok(!slots[0].order && !slots[1].order);
-  assert.equal(free(n),0);
-  face(g,n.devices[0]);
-  use(g);
-  assert.equal(free(n),1);
+  assert.equal(r.routes.length,12);
+  assert.ok(r.flow.has(last));
+  toggle(n,core);
+  assert.equal(r.routes.length,10);
+  assert.ok(!r.flow.has(last));
+  prioritize(r,waiting);
+  assert.ok(!r.flow.has(waiting) && r.flow.has(last));
 });
+
+function redirectIntoCore(n,id) {
+  for(const wall of n.feeds[id].walls) {
+    const source=wall.path[0]?.from;
+    if(source) source.dir=Math.abs(source.col)===2?(source.col<0?1:3):0;
+  }
+  routeGrid(n.reactor);
+}
 test('damage multiplies across both stages and zero allocation is dark',()=>{
   const g=setup(),f=g.home.net.feeds.Weapons;
   const watts=()=>powered(g.home,'Weapons');
@@ -55,10 +63,11 @@ test('damage multiplies across both stages and zero allocation is dark',()=>{
   for(const d of f.pillars) d.blocks=0;
   assert.equal(watts(),0);
   f.pillars[0].blocks=2;
-  for(const d of f.walls) d.order=0;
+  redirectIntoCore(g.home.net,'Weapons');
+  assert.equal(allocation(f),0);
   assert.equal(watts(),0);
 });
-test('shielded shots spare hardware and broken receivers release their beam',()=>{
+test('broken receivers keep their incoming beam and automatically recover on repair',()=>{
   const g=setup(),n=g.home.net;
   hit(g,g.home,'Weapons',1);
   assert.ok(!n.devices[0].cracked);
@@ -66,11 +75,12 @@ test('shielded shots spare hardware and broken receivers release their beam',()=
   hit(g,g.home,'Weapons',10);
   assert.ok(n.devices[0].cracked);
   strike(g,'Weapons');
-  assert.equal(free(n),1);
+  assert.equal(free(n),0);
+  assert.equal(allocation(n.feeds.Weapons),2);
+  assert.ok(n.devices[0].path.length);
   face(g,n.devices[0]);
   engineeringTick(g,3,new Set(['KeyE']));
-  assert.equal(free(n),1);
-  use(g);
+  assert.equal(allocation(n.feeds.Weapons),3);
   assert.equal(free(n),0);
 });
 test('two storage trips restore a destroyed pillar with immediate half share',()=>{
@@ -102,7 +112,7 @@ test('heat damages receivers and AI rebuilds without reallocating',()=>{
 });
 test('sensor output controls lock acquisition',()=>{
   const g=setup();
-  for(const d of g.home.net.feeds.Sensors.walls) d.order=0;
+  redirectIntoCore(g.home.net,'Sensors');
   tick(g,1);
   assert.equal(g.home.lock,0);
 });
@@ -146,7 +156,7 @@ test('all power lanes start at lasers and follow one axis',()=>{
   const g=setup();
   for(const feed of Object.values(g.home.net.feeds)) {
     for(const wall of feed.walls) {
-      assert.ok(wall.path.length);
+      if(!wall.path.length) continue;
       const first=wall.path[0].from;
       assert.equal(Math.max(0,Math.abs(first.col)-1)+Math.max(0,Math.abs(first.row)-1),1);
       for(const {from,to} of wall.path) {
@@ -234,7 +244,8 @@ test('three distinct elevations reach shield and core without creating power',()
     assert.equal(powered(g.home,'Shields'),0.75);
     n.reactor.relays.set(key(0,-2,layer),{col:0,row:-2,layer,dir:2});
     routeGrid(n.reactor);
-    assert.equal(n.reactor.returns.length,layer+1);
+    prioritize(n.reactor,n.reactor.relays.get(key(0,-2,layer)));
+    assert.equal(n.reactor.routes.filter(r=>r.connected).length,layer+1);
     assert.equal(free(n),0);
   }
 });
@@ -242,9 +253,11 @@ test('three distinct elevations reach shield and core without creating power',()
 test('removing reactor contact cuts the route to an allocated receiver',()=>{
   const g=setup(),n=g.home.net;
   const first=n.feeds.Weapons.walls[0].path[0].from;
+  const waiting=n.reactor.sources[limit(n)];
   n.reactor.relays.delete(key(first.col,first.row,first.layer));
   routeGrid(n.reactor);
-  assert.equal(powered(g.home,'Weapons'),2);
+  assert.equal(n.feeds.Weapons.walls[0].path.length,0);
+  assert.ok(n.reactor.flow.has(waiting));
   assert.equal(free(n),0);
 });
 
@@ -312,4 +325,47 @@ test('no laser survives midair or remains powered after losing its support',()=>
   routeGrid(feed);
   assert.ok(feed.relays.has(key(5,3,2)));
   assert.equal(powered(g.home,'Shields'),3);
+});
+
+test('a live laser fires at blank walls, turns through a relay, and powers any receiver it hits',()=>{
+  const n=setup().home.net,r=n.reactor;
+  r.relays.clear();
+  r.supports.clear();
+  const source={col:0,row:-2,dir:0,layer:0};
+  r.relays.set(key(0,-2),source);
+  routeGrid(r);
+  assert.equal(free(n),9);
+  assert.deepEqual(r.flow.get(source).path[0].to,{x:0,z:8});
+  assert.equal(r.flow.get(source).receiver,undefined);
+  const elbow={col:0,row:-3,dir:1,layer:0};
+  r.relays.set(key(0,-3),elbow);
+  routeGrid(r);
+  assert.equal(r.flow.get(elbow).path.length,2);
+  assert.equal(r.flow.get(elbow).path.at(-1).to.x,7);
+  source.dir=1;
+  routeGrid(r);
+  assert.ok(!r.flow.has(elbow));
+  assert.equal(allocation(n.feeds.Sensors),1);
+  source.dir=3;
+  routeGrid(r);
+  assert.equal(allocation(n.feeds.Sensors),0);
+  assert.equal(allocation(n.feeds['Life Support']),1);
+  assert.equal(free(n),9);
+});
+
+test('merged beams cannot double a receiver or create free energy in a loop',()=>{
+  const n=setup().home.net,r=n.reactor;
+  r.relays.clear();
+  r.supports.clear();
+  const a={col:0,row:-2,dir:1,layer:0},b={col:1,row:-2,dir:1,layer:0};
+  r.relays.set(key(0,-2),a);
+  r.relays.set(key(1,-2),b);
+  routeGrid(r);
+  assert.equal(free(n),8);
+  assert.equal(allocation(n.feeds.Sensors),1);
+  b.dir=3;
+  routeGrid(r);
+  assert.equal(free(n),8);
+  assert.equal(allocation(n.feeds.Sensors),0);
+  assert.ok(r.routes.every(route=>route.loop && route.path.length===2));
 });
