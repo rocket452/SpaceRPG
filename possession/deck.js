@@ -6,7 +6,7 @@ function wall(x1, z1, x2, z2) {
   walls.push({ x1, z1, x2, z2 });
 }
 
-import {bays,hardware,core,storage} from './layout.js';
+import {machineWidth,bays,hardware,core,storage} from './layout.js';
 for(const side of [-1,1]) {
   const x=side*7.13;
   const rooms=bays.filter(b=>Math.sign(b.x)===side).sort((a,b)=>a.z-b.z);
@@ -45,7 +45,7 @@ export const fixtures = [
   { type: 'console', role: 3, x: 2.98, z: -1.7, w: 0.84, d: 2.5 },
   {type:'core',x:core.x,z:core.z,w:1.95,d:1.95},
   {type:'storage',x:storage.x,z:storage.z,w:2,d:0.8},
-  ...bays.map(b=>({...b,type:'machine',w:0.94,d:0.94})),
+  ...bays.map(b=>({...b,type:'machine',w:machineWidth(b),d:machineWidth(b)})),
   ...hardware.filter(h=>h.kind==='pillar').map(h=>({...h,type:'pillar',w:0.9,d:0.9})),
   { type: 'locker', x: -2.76, z: 0.53, w: 1.2, d: 1.4 }
 ];

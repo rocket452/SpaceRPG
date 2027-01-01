@@ -148,7 +148,6 @@ function workPrompt(g) {
   if(g.build && activeBay(g)) {
     const cell=targetCell(g);
     if(!cell) return 'Aim at a floor tile';
-    if(cell.source) return 'Emitter · R　Rotate';
     return cell.block?'R　Rotate　·　RMB　Remove':'Click　Place　·　R　Rotate';
   }
   const d=focus(g);

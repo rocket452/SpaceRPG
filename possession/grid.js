@@ -1,5 +1,6 @@
 import {config} from './config.js';
 
+import {machineRadius,machineWidth} from './layout.js';
 import {roomAt} from './deck.js';
 
 const c=config.grid;
@@ -15,48 +16,61 @@ export function initializeGrid(feed,bay) {
     source.col=Math.sign(source.x-bay.x)*c.edge;
     source.row=Math.sign(source.z-bay.z)*c.edge;
     const {col:x,row:z}=source;
-    source.dir=x===z?(x<0?1:3):(x<0?0:2);
-    const col=x===z?0:x,row=x===z?z:0;
-    const dir=col===0?(row<0?2:0):(col<0?1:3);
+    const forward=x===z?(x<0?1:3):(x<0?0:2);
+    const [dx,dz]=steps[forward];
+    const first={col:x+dx,row:z+dz,dir:forward};
+    feed.relays.set(key(first.col,first.row),first);
+    const offset=-machineRadius(bay);
+    const col=x===z?Math.sign(x)*offset:x,row=x===z?z:Math.sign(z)*offset;
+    const dir=x===z?(row<0?2:0):(col<0?1:3);
     feed.relays.set(key(col,row),{col,row,dir});
   }
   routeGrid(feed);
 }
 
-// Each source has one path. Shared relays combine power without duplicating it.
-// Cache paths until an edit. Damage and allocation still affect them every tick.
+function onMachine(bay,x,z) {
+  return Math.max(Math.abs(x),Math.abs(z))<=machineRadius(bay);
+}
+
+// Only a block touching a conduit can draw its share. Prefer a working
+// outlet if both adjacent cells have lasers, never duplicate the share.
 export function routeGrid(feed) {
   for(const source of feed.pillars) {
     source.path=[];
     source.connected=false;
-    let current=source;
-    const visited=new Set();
-    while(!visited.has(current)) {
-      visited.add(current);
-      const [dx,dz]=steps[current.dir];
-      let x=current.col,z=current.row;
-      let next;
-      for(;;) {
-        x+=dx;
-        z+=dz;
-        if(Math.abs(x)>c.edge || Math.abs(z)>c.edge) {
-          x-=dx*0.55;
-          z-=dz*0.55;
-          break;
-        }
-        if(x===0 && z===0) {
-          source.connected=true;
-          break;
-        }
-        if(Math.abs(x)===c.edge && Math.abs(z)===c.edge) break;
-        next=feed.relays.get(key(x,z));
-        if(next) break;
-      }
-      source.path.push({from:world(feed.bay,current.col,current.row),to:world(feed.bay,x,z),next});
-      if(!next) break;
-      current=next;
+    for(const [dx,dz] of steps) {
+      const first=feed.relays.get(key(source.col+dx,source.row+dz));
+      if(!first) continue;
+      const route=trace(feed,first);
+      if(!source.path.length || route.connected) Object.assign(source,route);
+      if(route.connected) break;
     }
   }
+}
+
+function trace(feed,current) {
+  const path=[],visited=new Set();
+  while(current && !visited.has(current)) {
+    visited.add(current);
+    const [dx,dz]=steps[current.dir];
+    let x=current.col,z=current.row,next;
+    for(;;) {
+      x+=dx;
+      z+=dz;
+      if(Math.max(Math.abs(x),Math.abs(z))>c.edge) {
+        x-=dx*0.55;
+        z-=dz*0.55;
+        break;
+      }
+      if(onMachine(feed.bay,x,z) || (Math.abs(x)===c.edge && Math.abs(z)===c.edge)) break;
+      next=feed.relays.get(key(x,z));
+      if(next) break;
+    }
+    path.push({from:current,to:world(feed.bay,x,z)});
+    if(onMachine(feed.bay,x,z)) return {path,connected:true};
+    current=next;
+  }
+  return {path,connected:false};
 }
 export function activeBay(g) {
   const d=g.deck;
@@ -88,28 +102,28 @@ export function targetCell(g) {
     nearest=near;
     hit=block;
   }
-  intersect({col:0,row:0},0.47,2.8);
+  intersect({col:0,row:0},machineWidth(feed.bay)/2,2.8);
   for(const pillar of feed.pillars) intersect(pillar,0.43,pillar.blocks*0.96+0.22);
   for(const relay of feed.relays.values()) intersect(relay,0.4,c.height);
   const range=(0.063-config.eyeHeight)/slope;
   if(!hit && (slope>=0 || range>c.reach)) return;
   const col=hit?.col??Math.round((b.x+range*dx-feed.bay.x)/c.pitch);
   const row=hit?.row??Math.round((b.z+range*dz-feed.bay.z)/c.pitch);
-  if(Math.max(Math.abs(col),Math.abs(row))>c.edge || (!col && !row)) return;
+  if(Math.max(Math.abs(col),Math.abs(row))>c.edge || onMachine(feed.bay,col,row)) return;
   const id=key(col,row);
   const source=feed.pillars.find(p=>p.col===col && p.row===row);
-  return {feed,col,row,id,source,block:source || feed.relays.get(id)};
+  if(!source) return {feed,col,row,id,block:feed.relays.get(id)};
 }
 export function buildAction(g,action) {
   const cell=targetCell(g);
   if(!cell) return;
-  const {feed,col,row,id,source,block}=cell;
+  const {feed,col,row,id,block}=cell;
   if(action==='rotate' && !block) {
     g.direction=((g.direction||0)+1)%steps.length;
     return;
   }
   if(action==='rotate') block.dir=(block.dir+1)%steps.length;
-  else if(action==='remove' && !source && block) feed.relays.delete(id);
+  else if(action==='remove' && block) feed.relays.delete(id);
   else if(action==='place' && !block) feed.relays.set(id,{col,row,dir:g.direction||0});
   else return;
   routeGrid(feed);

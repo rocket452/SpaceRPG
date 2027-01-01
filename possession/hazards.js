@@ -1,8 +1,8 @@
 import * as T from 'three';
 import {box,label,batch} from './shapes.js';
-import {bays,hardware,core,storage} from './layout.js';
+import {machineWidth,bays,hardware,core,storage} from './layout.js';
 import {share,allocation,delivered,free,focus} from './engineering.js';
-import {targetCell,world} from './grid.js';
+import {targetCell,world,key} from './grid.js';
 import {powered} from './power.js';
 import {config} from './config.js';
 
@@ -33,10 +33,13 @@ function beam(scene,color) {
   });
   const pulse=box(line,'#ffffff',0,0,0,1.18,1.18,0.09,true);
   const axis=new T.Vector3(0,0,1),direction=new T.Vector3();
-  return (start,end,level,time,boost,cracked)=>{
+  const start=new T.Vector3(),end=new T.Vector3();
+  return (from,to,level,time,boost,cracked)=>{
     const flicker=cracked?Math.sin(time*c.sputter)*Math.cos(time*c.sputter*0.6):1;
     line.visible=level>0 && flicker>-0.42;
     if(!line.visible) return;
+    start.set(from.x,config.grid.beamY,from.z);
+    end.set(to.x,config.grid.beamY,to.z);
     const radius=c.radius*Math.sqrt(level)*(boost?c.surge:1)*(cracked?0.68+0.4*flicker:1);
     line.position.lerpVectors(start,end,0.5);
     line.quaternion.setFromUnitVectors(axis,direction.subVectors(end,start).normalize());
@@ -49,7 +52,20 @@ function beam(scene,color) {
 function machine(scene,bay) {
   const obj=group(scene,bay);
   const {color,x,z}=bay;
-  obj.scale.set(0.43,1,0.43);
+  const width=machineWidth(bay);
+  const base=group(scene,bay);
+  box(base,dark,0,0.46,0,width,0.9,width);
+  for(const side of [-1,1]) {
+    for(let i=-Math.floor(width/2);i<=Math.floor(width/2);i++) {
+      const offset=i*gridConfig.pitch;
+      box(base,steel,offset,0.5,side*width/2,0.86,0.77,0.03);
+      box(base,steel,side*width/2,0.5,offset,0.03,0.77,0.86);
+      box(base,color,offset,gridConfig.beamY,side*width/2,0.57,0.19,0.05,true);
+      box(base,color,side*width/2,gridConfig.beamY,offset,0.05,0.19,0.57,true);
+    }
+  }
+  batch(base);
+  obj.scale.set(width/2.44,1,width/2.44);
   cylinder(obj,dark,0.12,1.22,0.24);
   cylinder(obj,steel,1.38,0.89,2.5);
   const light=cylinder(obj,color,1.63,0.96,1.26,true);
@@ -65,7 +81,7 @@ function machine(scene,bay) {
   for(const s of [-1,1]) box(door,color,s*1.43,1.55,0,0.085,3.1,0.23,true);
   box(door,color,0,0.03,0,2.85,0.035,0.28,true);
   batch(door);
-  const sign=label(obj,bay.name.toUpperCase(),0,3.1,0,6.2,0.38,color);
+  const sign=label(base,bay.name.toUpperCase(),0,3.1,0,2.65,0.38,color);
   return (g,yaw)=>{
     sign.rotation.y=yaw;
     light.material.color.set(color).multiplyScalar(delivered(g.home.net.feeds[bay.id])/c.slots);
@@ -74,13 +90,12 @@ function machine(scene,bay) {
 function device(scene,h,i) {
   const bay=bays.find(b=>b.id===h.id),color=bay.color;
   const obj=group(scene,h),wall=h.kind==='wall';
-  const line=beam(scene,color);
-  const start=new T.Vector3(),end=new T.Vector3();
-  const mount=wall?1.72:0.11;
+  const line=wall?beam(scene,color):null;
+  const mount=wall?1.35:0.11;
   box(obj,dark,0,mount,0,wall?0.82:1,wall?1.89:0.22,wall?0.2:1);
   const blocks=[];
   if(wall) {
-    box(obj,color,0,0.65,0,0.69,0.08,0.2,true);
+    box(obj,color,0,gridConfig.beamY,0.12,0.69,0.15,0.2,true);
   } else {
     for(const y of [0.68,1.64]) {
       const block=group(obj,{x:0,z:0});
@@ -107,12 +122,11 @@ function device(scene,h,i) {
     }
   }
   const selected=box(obj,'#ffffff',0,wall?2.78:0.26,0,0.78,0.055,wall?0.14:1,true);
-  const burn=group(scene,{x:h.x,z:h.z});
-  if(!wall) {
-    burn.position.x=h.x+(bay.x-h.x)*0.55;
-    burn.position.z=h.z;
-    cylinder(burn,'#180e0f',0.045,0.38,0.025);
-    for(let j=0;j<6;j++) box(burn,'#ff9c39',Math.cos(j)*0.21,0,Math.sin(j)*0.21,0.04,0.16,0.04,true);
+  const laser=wall?relay(scene,color):null;
+  if(laser) {
+    const t=h.transmitter;
+    laser.body.position.set(t.x,0,t.z);
+    laser.body.rotation.y=-t.dir*Math.PI/2;
   }
   return (g,aim)=>{
     const n=g.home.net,d=n.devices[i],time=g.time+i*0.17;
@@ -129,20 +143,10 @@ function device(scene,h,i) {
     if(g.time-d.flash<c.flash) emitter.material.color.set('#ffffff');
     cracks.visible=d.cracked;
     if(d.cracked) cracks.children.forEach((m,j)=>m.visible=Math.floor(j/(wall?1:4))>=d.progress*6);
-    burn.visible=d.skew && !!power;
-    if(burn.visible) burn.children.slice(1).forEach((m,j)=>m.position.y=0.15+(time*2+j*0.18)%0.7);
-    if(wall) {
-      start.set(core.x,2.12,core.z);
-      end.set(d.x,y,d.z);
-    } else {
-      start.set(d.x,y,d.z);
-      if(d.skew) end.copy(burn.position);
-      else { line(start,end,0); return; }
+    if(laser) {
+      laser.band.material.color.set(power?color:'#34465a');
+      line(h.transmitter,h,power,time,n.clocked,d.cracked);
     }
-    if(d.kind==='pillar' && g.time-d.flash<c.flash) {
-      const burst=1-(g.time-d.flash)/c.flash;
-      line(start,end,power*(1+burst*c.surge),time,true,d.cracked);
-    } else line(start,end,power,time,n.clocked,d.cracked);
   };
 }
 export function hazards(scene,hull,camera) {
@@ -167,6 +171,15 @@ export function hazards(scene,hull,camera) {
   const devices=hardware.map((h,i)=>device(scene,h,i));
   const machines=bays.map(b=>machine(scene,b));
   const reactor=group(scene,core);
+  // The reactor base supplies sockets by contact, leaving a clear aisle above it.
+  const bus=group(scene,core);
+  box(bus,steel,0,0.095,0.7,12.65,0.19,0.68);
+  for(const side of [-1,1]) {
+    box(bus,steel,side*0.87,0.095,-1.14,0.38,0.19,3.3);
+    box(bus,'#70eaff',side*0.87,0.2,-1.14,0.08,0.025,3.3,true);
+    box(bus,'#70eaff',side*3.55,0.2,0.7,5.34,0.025,0.08,true);
+  }
+  batch(bus);
   cylinder(reactor,steel,2,0.67,4);
   const glow=cylinder(reactor,'#70eaff',2,0.72,3.2,true);
   for(const y of [0.25,0.54,1.12,2.82,3.43,3.78]) cylinder(reactor,dark,y,0.99,0.19);
@@ -259,7 +272,7 @@ function relay(scene,color) {
   const body=new T.Group();
   scene.add(body);
   box(body,dark,0,0.23,0,0.77,0.42,0.77);
-  const band=box(body,color,0,0.46,0,0.8,0.095,0.8,true);
+  const band=box(body,color,0,gridConfig.beamY,0,0.8,0.095,0.8,true);
   band.material=band.material.clone();
   box(body,steel,0,0.59,0,0.78,0.22,0.78);
   arrow(body,'#ffffff').position.y=gridConfig.height;
@@ -286,7 +299,14 @@ function drawGrid(scene,bay) {
   }
   const ghost=arrow(selection,'#ffd26c');
   const pool=[],lines=[];
-  const a=new T.Vector3(),b=new T.Vector3();
+  const scorches=new Map();
+  for(const col of [-edge,edge]) for(const row of [-edge,edge]) {
+    const spark=new T.Group();
+    scene.add(spark);
+    for(let j=0;j<6;j++) box(spark,'#ff9c39',Math.cos(j)*0.2,j*0.09-0.17,Math.sin(j)*0.2,0.04,0.15,0.04,true);
+    batch(spark);
+    scorches.set(key(col,row),spark);
+  }
   return (g,cell)=>{
     const feed=g.home.net.feeds[bay.id];
     const input=allocation(feed);
@@ -294,18 +314,29 @@ function drawGrid(scene,bay) {
     let used=0;
     for(const p of feed.pillars) {
       const level=input*share(p);
+      const spark=scorches.get(key(p.col,p.row));
+      spark.visible=!!(p.skew && input && p.path.length);
+      if(spark.visible) {
+        // A jammed socket fires out toward the nearest bulkhead.
+        const first=p.path[0].from;
+        const a=world(bay,first.col,first.row);
+        const b=world(bay,first.col*(1+(Math.abs(first.col)===edge?0.72/edge:0)),
+          first.row*(1+(Math.abs(first.row)===edge?0.72/edge:0)));
+        spark.position.set(b.x,gridConfig.beamY,b.z);
+        spark.rotation.y=g.time*4;
+        energized.add(first);
+        const ray=lines[used++]??=beam(scene,bay.color);
+        ray(a,b,input*p.blocks/2,g.time,false,p.cracked);
+      }
       if(!level) continue;
-      for(const [i,segment] of p.path.entries()) {
-        const {from,to,next}=segment;
-        if(next) energized.add(next);
-        a.set(from.x,i?0.46:p.blocks*0.96+0.12,from.z);
-        b.set(to.x,to.x===bay.x && to.z===bay.z?1.55:0.46,to.z);
-        const ray=lines[used]??=beam(scene,bay.color);
-        ray(a,b,level,g.time-i*0.45,g.home.net.clocked,p.cracked);
-        used++;
+      for(const [i,{from,to}] of p.path.entries()) {
+        energized.add(from);
+        const ray=lines[used++]??=beam(scene,bay.color);
+        ray(world(bay,from.col,from.row),to,level,g.time-i*0.45,
+          g.home.net.clocked || g.time-p.flash<c.flash,p.cracked);
       }
     }
-    for(let i=used;i<lines.length;i++) lines[i](a,b,0);
+    for(let i=used;i<lines.length;i++) lines[i](null,null,0);
     let index=0;
     for(const block of feed.relays.values()) {
       const {body,band}=pool[index]??=relay(scene,bay.color);
@@ -320,8 +351,8 @@ function drawGrid(scene,bay) {
     selection.visible=cell?.feed===feed;
     if(selection.visible) {
       const pos=world(bay,cell.col,cell.row);
-      selection.position.set(pos.x,cell.source?cell.source.blocks*0.96+0.32:cell.block?height+0.04:0.09,pos.z);
-      ghost.visible=!cell.block || !!cell.source;
+      selection.position.set(pos.x,cell.block?height+0.04:0.09,pos.z);
+      ghost.visible=!cell.block;
       ghost.rotation.y=-(cell.block?.dir??g.direction??0)*Math.PI/2;
     }
   };

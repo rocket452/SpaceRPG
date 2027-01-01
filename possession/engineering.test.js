@@ -1,9 +1,9 @@
-import {buildAction,routeGrid,targetCell} from "./grid.js";
+import {buildAction,routeGrid,targetCell,key,world} from "./grid.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createGame,hit,tick} from './battle.js';
 import {engineeringTick,free,toggle,limit,strike,use,focus} from './engineering.js';
-import {core,storage,hardware} from './layout.js';
+import {core,storage,hardware,machineWidth} from './layout.js';
 import {route} from './navigation.js';
 import {powered} from './power.js';
 import {config} from './config.js';
@@ -19,7 +19,7 @@ function face(g,d){
   b.yaw=Math.atan2(d.x-b.x,b.z-d.z);
   assert.equal(focus(g),d);
 }
-test('every receiver and emitter is accessible and individually selectable',()=>{
+test('every receiver and conduit is accessible and individually selectable',()=>{
   const g=setup();
   for(const d of [core,storage,...g.home.net.devices]) {
     assert.ok(route(config.crew[2],d.access).length,JSON.stringify(d));
@@ -118,16 +118,16 @@ test('editing a live relay disconnects and restores one quarter of Weapons',()=>
   buildAction(g,'rotate');
   assert.equal(powered(g.home,'Weapons'),2.25);
   buildAction(g,'remove');
-  assert.equal(feed.relays.size,3);
+  assert.equal(feed.relays.size,7);
   b.pitch=-0.475;
   assert.equal(targetCell(g).id,'3,0');
   for(let i=0;i<3;i++) buildAction(g,'rotate');
   buildAction(g,'place');
-  assert.equal(feed.relays.size,4);
+  assert.equal(feed.relays.size,8);
   assert.equal(powered(g.home,'Weapons'),3);
   g.deck.active=0;
   buildAction(g,'remove');
-  assert.equal(feed.relays.size,4);
+  assert.equal(feed.relays.size,8);
 });
 
 test('a relay loop terminates without generating power and can be redirected',()=>{
@@ -139,5 +139,54 @@ test('a relay loop terminates without generating power and can be redirected',()
   relay.dir=3;
   routeGrid(feed);
   assert.equal(powered(g.home,'Weapons'),3);
-  assert.equal(setup().home.net.feeds.Weapons.relays.size,4);
+  assert.equal(setup().home.net.feeds.Weapons.relays.size,8);
+});
+
+test('all power lanes start at lasers and follow one axis',()=>{
+  const g=setup();
+  for(const feed of Object.values(g.home.net.feeds)) {
+    for(const wall of feed.walls) {
+      const t=wall.transmitter;
+      assert.notEqual(t.x===wall.x,t.z===wall.z);
+      assert.notDeepEqual([t.x,t.z],[core.x,core.z]);
+    }
+    for(const p of feed.pillars) {
+      assert.ok(p.connected);
+      const first=p.path[0].from;
+      assert.equal(Math.abs(first.col-p.col)+Math.abs(first.row-p.row),1);
+      for(const {from,to} of p.path) {
+        assert.equal(feed.relays.get(key(from.col,from.row)),from);
+        const a=world(feed.bay,from.col,from.row);
+        assert.notEqual(a.x===to.x,a.z===to.z);
+      }
+    }
+  }
+});
+
+test('a conduit needs contact and two adjacent lasers cannot double its power',()=>{
+  const g=setup(),feed=g.home.net.feeds.Weapons;
+  const watts=()=>powered(g.home,'Weapons');
+  feed.relays.set('-3,-2',{col:-3,row:-2,dir:2});
+  routeGrid(feed);
+  assert.equal(watts(),3);
+  feed.relays.delete('-2,-3');
+  routeGrid(feed);
+  assert.equal(watts(),3);
+  feed.relays.delete('-3,-2');
+  feed.relays.set('-1,-3',{col:-1,row:-3,dir:1});
+  routeGrid(feed);
+  assert.equal(watts(),2.25);
+});
+
+test('shield generator occupies nine cells and receives off-centre shots',()=>{
+  const g=setup(),feed=g.home.net.feeds.Shields;
+  assert.equal(machineWidth(feed.bay),3*config.grid.pitch-0.04);
+  for(const p of feed.pillars) {
+    const {x,z}=p.path.at(-1).to;
+    assert.ok(Math.abs(Math.abs(x-feed.bay.x)-config.grid.pitch)<1e-6);
+    assert.ok(Math.abs(Math.abs(z-feed.bay.z)-config.grid.pitch)<1e-6);
+  }
+  g.build=true;
+  Object.assign(g.deck.bodies[2],{x:8.9,z:4.98,yaw:Math.PI/2,pitch:-0.75});
+  assert.equal(targetCell(g),undefined);
 });
