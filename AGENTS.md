@@ -48,6 +48,8 @@ The game is also published as a private claude.ai page called SpaceRPG. The owne
 
 ## Cruiser Duel
 
+Before building a new duel feature, read `docs/DESIGN_PILLARS.md`. If a request conflicts with it, say so and ask before building.
+
 One cruiser against an equal one, the test for the core of the game: slow ships, four independent shield sides and weapons that only reach part of the way round. `?duel` in the address opens it. The rules are in `src/game/duel/`:
 
 - `duelData.ts` holds every number: weapons and their arcs, the ship, the captains. Skill only changes how well a captain flies, never the strength of the ship. `care` matters most: how much it minds the state of its own shield.
